@@ -1,4 +1,4 @@
-# マイガジェット
+# ガジェットハブ
 
 所持しているスマートフォン・タブレット・周辺機器のスペックや運用メモをローカルで整理し、最大3台の比較・持ち物履歴の年表管理・RSSニュース収集まで完結できる Android アプリです。
 
@@ -33,6 +33,8 @@
   - マルチモーダル対応チャット「AIに質問」（画像添付・音声入力・Google Search Grounding・思考プロセス折りたたみ表示）
 - **ローカルバックアップ＆復元**
   - 端末データ・履歴・比較状態・設定を JSON 形式で書き出し、追加マージまたは上書き復元
+- **アプリの更新（GitHub Releases 直接配布）**
+  - 設定画面から GitHub Releases（`xiaomi-ops710/GadgetHub`）の最新バージョンを確認し、新バージョン検出時は APK を自動ダウンロードしてシステムインストーラーから更新できます
 
 > ※ AI関連のボタンや「AIに質問」は、設定画面で「AI機能を使う」をONにした場合のみ表示されます。
 
@@ -43,7 +45,7 @@
 ### 必要環境
 - Android Studio（Ladybug / Meerkat 以降推奨）
 - JDK 17
-- Android SDK（`compileSdk = 36`, `minSdk = 26`, `targetSdk = 36`）
+- Android SDK（`compileSdk = 37`, `minSdk = 24`, `targetSdk = 37`）
 
 ### ビルド手順
 1. リポジトリをクローンし、Android Studio でプロジェクトを開きます。

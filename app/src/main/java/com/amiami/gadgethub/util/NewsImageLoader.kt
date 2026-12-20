@@ -1,0 +1,145 @@
+package com.amiami.gadgethub.util
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
+
+/**
+ * Lightweight Coroutine + LruCache + `filesDir/news_image_cache/` news thumbnail loader.
+ *
+ * Avoids Coil 3 / Kotlin 2.4 version conflicts while guaranteeing public-URL validation,
+ * bounded downsampling, disk persistence across restarts, and clean cache clearing from Settings.
+ */
+object NewsImageCache {
+    private const val CACHE_DIR_NAME = "news_image_cache"
+    private const val MAX_DISK_FILES = 80
+    private const val MAX_THUMB_SIDE_PX = 640
+
+    private val memoryCache = object : LruCache<String, ImageBitmap>(48) {}
+
+    fun getCacheDir(context: Context): File {
+        val dir = File(context.filesDir, CACHE_DIR_NAME)
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
+
+    suspend fun loadNewsImage(context: Context, imageUrl: String): ImageBitmap? {
+        val trimmed = imageUrl.trim()
+        if (trimmed.isBlank()) return null
+
+        memoryCache.get(trimmed)?.let { return it }
+
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val cacheFile = cacheFileForUrl(context, trimmed)
+                if (cacheFile != null && cacheFile.exists()) {
+                    if (cacheFile.length() > 0L) {
+                        val diskBitmap = decodeFileBounded(cacheFile)
+                        if (diskBitmap != null) {
+                            val img = diskBitmap.asImageBitmap()
+                            memoryCache.put(trimmed, img)
+                            return@runCatching img
+                        }
+                    }
+                    // Delete corrupt or empty cached file so we never repeatedly fail decoding it
+                    runCatching { cacheFile.delete() }
+                }
+
+                val downloaded = ExternalUrlGuard
+                    .downloadBoundedBitmap(trimmed, maxSidePx = MAX_THUMB_SIDE_PX)
+                    .getOrNull() ?: return@runCatching null
+
+                if (cacheFile != null) {
+                    runCatching {
+                        FileOutputStream(cacheFile).use { out ->
+                            downloaded.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                        }
+                        pruneDiskCacheIfNeeded(getCacheDir(context))
+                    }
+                }
+
+                val img = downloaded.asImageBitmap()
+                memoryCache.put(trimmed, img)
+                img
+            }.getOrNull()
+        }
+    }
+
+    suspend fun clearCache(context: Context): Int = withContext(Dispatchers.IO) {
+        memoryCache.evictAll()
+        val dir = getCacheDir(context)
+        var removed = 0
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile && file.delete()) {
+                removed++
+            }
+        }
+        removed
+    }
+
+    private fun cacheFileForUrl(context: Context, url: String): File? = runCatching {
+        val dir = getCacheDir(context)
+        val hash = sha256Hex(url)
+        val file = File(dir, "thumb_$hash.jpg")
+        val baseCanonical = dir.canonicalPath + File.separator
+        if (file.canonicalPath.startsWith(baseCanonical)) file else null
+    }.getOrNull()
+
+    private fun decodeFileBounded(file: File): Bitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = DeviceImageProcessor.calculateInSampleSize(
+                bounds.outWidth,
+                bounds.outHeight,
+                MAX_THUMB_SIDE_PX,
+            )
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        BitmapFactory.decodeFile(file.absolutePath, opts)
+    }.getOrNull()
+
+    private fun pruneDiskCacheIfNeeded(dir: File) {
+        val files = dir.listFiles()?.filter { it.isFile } ?: return
+        if (files.size <= MAX_DISK_FILES) return
+        files.sortedBy { it.lastModified() }
+            .take(files.size - MAX_DISK_FILES)
+            .forEach { it.delete() }
+    }
+
+    private fun sha256Hex(input: String): String {
+        val bytes = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        return bytes.joinToString("") { "%02x".format(it) }.take(32)
+    }
+}
+
+@Composable
+fun rememberNewsImageBitmap(imageUrl: String): ImageBitmap? {
+    val context = LocalContext.current
+    var bitmap by remember(imageUrl) { mutableStateOf<ImageBitmap?>(null) }
+
+    LaunchedEffect(imageUrl) {
+        bitmap = if (imageUrl.isBlank()) {
+            null
+        } else {
+            NewsImageCache.loadNewsImage(context, imageUrl)
+        }
+    }
+    return bitmap
+}

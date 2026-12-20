@@ -48,4 +48,4 @@ captures/
 Thumbs.db
 
 # Reference media uploaded during development (not part of app source)
-public/assets/aistudio/
+public/assets/

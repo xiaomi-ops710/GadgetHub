@@ -9,15 +9,15 @@ plugins {
 }
 
 android {
-  namespace = "com.example"
+  namespace = "com.amiami.gadgethub"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.gadgethub.kqmzvx"
+    applicationId = "com.amiami.gadgethub"
     minSdk = 24
     targetSdk = 37
-    versionCode = 15
-    versionName = "15.0"
+    versionCode = 1
+    versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
