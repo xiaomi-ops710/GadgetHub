@@ -1,0 +1,218 @@
+package com.example.data
+
+import kotlinx.coroutines.flow.Flow
+
+class GadgetRepository(
+    private val deviceDao: DeviceDao,
+    private val newsArticleDao: NewsArticleDao,
+    private val ownershipHistoryDao: OwnershipHistoryDao,
+    private val aiChatDao: AiChatDao,
+    private val preferencesRepository: AppPreferencesRepository,
+    private val specDraftProvider: SpecDraftProvider = LocalPresetSpecDraftProvider(),
+) {
+    val allDevices: Flow<List<DeviceEntity>> = deviceDao.observeAllDevices()
+    val ownedDevices: Flow<List<DeviceEntity>> = deviceDao.observeOwnedDevices()
+    val candidateDevices: Flow<List<DeviceEntity>> = deviceDao.observeCandidateDevices()
+    val newsArticles: Flow<List<NewsArticleEntity>> = newsArticleDao.observeAllArticles()
+    val historyEntries: Flow<List<OwnershipHistoryEntity>> = ownershipHistoryDao.observeAllHistory()
+    val aiChatThreads: Flow<List<AiChatThreadEntity>> = aiChatDao.observeAllThreads()
+    val settings: Flow<AppSettings> = preferencesRepository.settingsFlow
+
+    suspend fun ensureSeeded() {
+        if (!preferencesRepository.isInitialSeedDone()) {
+            preferencesRepository.markInitialSeedDone()
+        }
+    }
+
+    suspend fun replaceNewsArticles(articles: List<NewsArticleEntity>) {
+        newsArticleDao.deleteAllArticles()
+        if (articles.isNotEmpty()) {
+            newsArticleDao.insertArticles(articles)
+        }
+    }
+
+    suspend fun updateNewsArticleImageUrl(sourceUrl: String, imageUrl: String) {
+        newsArticleDao.updateImageUrlBySourceUrl(sourceUrl, imageUrl)
+    }
+
+    suspend fun countCachedNews(): Int = newsArticleDao.countArticles()
+
+    suspend fun saveDevice(device: DeviceEntity): Long {
+        val resolvedStatus = device.statusEnum
+        val stamped = device.copy(
+            ownershipStatus = resolvedStatus.name,
+            isOwned = resolvedStatus == DeviceOwnershipStatus.OWNED,
+            updatedAt = System.currentTimeMillis(),
+        )
+        return if (stamped.id == 0L) {
+            deviceDao.insertDevice(stamped)
+        } else {
+            deviceDao.updateDevice(stamped)
+            stamped.id
+        }
+    }
+
+    suspend fun deleteDevice(device: DeviceEntity) {
+        deviceDao.deleteDevice(device)
+    }
+
+    suspend fun resolveSpecDraft(modelName: String): SpecDraftResult {
+        val localDevices = deviceDao.getAllDevicesOnce()
+        return specDraftProvider.resolveByModelName(modelName, localDevices)
+    }
+
+    suspend fun setDynamicColorEnabled(enabled: Boolean) {
+        preferencesRepository.setDynamicColorEnabled(enabled)
+    }
+
+    suspend fun setAccentPreset(preset: AccentColorPreset) {
+        preferencesRepository.setAccentPreset(preset)
+    }
+
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        preferencesRepository.setThemeMode(mode)
+    }
+
+    suspend fun setDarkBackgroundStyle(style: DarkBackgroundStyle) {
+        preferencesRepository.setDarkBackgroundStyle(style)
+    }
+
+    suspend fun setDeviceDetailStyle(style: DeviceDetailStyle) {
+        preferencesRepository.setDeviceDetailStyle(style)
+    }
+
+    suspend fun setColorOsHeroBgPath(path: String) {
+        preferencesRepository.setColorOsHeroBgPath(path)
+    }
+
+    suspend fun setColorOsHeroBgScrimAlpha(alpha: Float) {
+        preferencesRepository.setColorOsHeroBgScrimAlpha(alpha)
+    }
+
+    suspend fun resetColorOsHeroBackground() {
+        preferencesRepository.resetColorOsHeroBackground()
+    }
+
+    suspend fun setHapticsEnabled(enabled: Boolean) {
+        preferencesRepository.setHapticsEnabled(enabled)
+    }
+
+    suspend fun setExpressiveMotionEnabled(enabled: Boolean) {
+        preferencesRepository.setExpressiveMotionEnabled(enabled)
+    }
+
+    suspend fun setAiEnabled(enabled: Boolean) {
+        preferencesRepository.setAiEnabled(enabled)
+    }
+
+    suspend fun setNeuralGlowEnabled(enabled: Boolean) {
+        preferencesRepository.setNeuralGlowEnabled(enabled)
+    }
+
+    suspend fun setGeminiModelId(modelId: String) {
+        preferencesRepository.setGeminiModelId(modelId)
+    }
+
+    suspend fun setGeminiGroundingEnabled(enabled: Boolean) {
+        preferencesRepository.setGeminiGroundingEnabled(enabled)
+    }
+
+    suspend fun saveRssFeeds(feeds: List<RssFeedSource>) {
+        preferencesRepository.saveRssFeeds(feeds)
+    }
+
+    suspend fun saveNewsNgWords(words: List<String>) {
+        preferencesRepository.saveNewsNgWords(words)
+    }
+
+    suspend fun saveBookmarkedNews(articles: List<BookmarkedNewsArticle>) {
+        preferencesRepository.saveBookmarkedNews(articles)
+    }
+
+    suspend fun setReturnTarget(label: String, dateIso: String) {
+        preferencesRepository.setReturnTarget(label, dateIso)
+    }
+
+    suspend fun resetAppearanceDefaults() {
+        preferencesRepository.resetAppearanceDefaults()
+    }
+
+    suspend fun getAllDevicesOnce(): List<DeviceEntity> = deviceDao.getAllDevicesOnce()
+
+    suspend fun deleteAllDevices() {
+        deviceDao.deleteAllDevices()
+    }
+
+    suspend fun getSavedCompareSlots(): List<PersistedCompareSlot> =
+        preferencesRepository.getSavedCompareSlots()
+
+    suspend fun saveCompareSlots(slots: List<PersistedCompareSlot>) {
+        preferencesRepository.saveCompareSlots(slots)
+    }
+
+    suspend fun applySettingsSnapshot(settings: AppSettings) {
+        preferencesRepository.applySettingsSnapshot(settings)
+    }
+
+    suspend fun getAllHistoryOnce(): List<OwnershipHistoryEntity> =
+        ownershipHistoryDao.getAllHistoryOnce()
+
+    suspend fun saveHistoryEntry(entry: OwnershipHistoryEntity): Long {
+        val stamped = entry.copy(updatedAt = System.currentTimeMillis())
+        return if (stamped.id == 0L) {
+            ownershipHistoryDao.insertHistory(stamped)
+        } else {
+            ownershipHistoryDao.updateHistory(stamped)
+            stamped.id
+        }
+    }
+
+    suspend fun insertHistoryEntries(entries: List<OwnershipHistoryEntity>) {
+        if (entries.isNotEmpty()) {
+            ownershipHistoryDao.insertHistoryEntries(entries)
+        }
+    }
+
+    suspend fun deleteHistoryEntry(entry: OwnershipHistoryEntity) {
+        ownershipHistoryDao.deleteHistory(entry)
+    }
+
+    suspend fun deleteAllHistory() {
+        ownershipHistoryDao.deleteAllHistory()
+    }
+
+    fun observeAiChatMessages(threadId: Long): Flow<List<AiChatMessageEntity>> =
+        aiChatDao.observeMessagesForThread(threadId)
+
+    suspend fun getAiChatMessagesOnce(threadId: Long): List<AiChatMessageEntity> =
+        aiChatDao.getMessagesForThreadOnce(threadId)
+
+    suspend fun createAiChatThread(title: String): Long {
+        val now = System.currentTimeMillis()
+        return aiChatDao.insertThread(
+            AiChatThreadEntity(
+                title = title,
+                createdAt = now,
+                updatedAt = now,
+            ),
+        )
+    }
+
+    suspend fun appendAiChatMessage(message: AiChatMessageEntity): Long {
+        val id = aiChatDao.insertMessage(message)
+        aiChatDao.touchThread(message.threadId, message.createdAt)
+        return id
+    }
+
+    suspend fun deleteAiChatMessage(messageId: Long) {
+        aiChatDao.deleteMessageById(messageId)
+    }
+
+    suspend fun deleteAiChatThread(threadId: Long): List<String> {
+        val messages = aiChatDao.getMessagesForThreadOnce(threadId)
+        val imagePaths = messages.flatMap { it.imagePaths }
+        aiChatDao.deleteMessagesForThread(threadId)
+        aiChatDao.deleteThreadById(threadId)
+        return imagePaths
+    }
+}

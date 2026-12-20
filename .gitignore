@@ -1,0 +1,51 @@
+# Built application files
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Files for the ART/Dalvik VM
+*.class
+
+# Generated & build files
+bin/
+gen/
+out/
+release/
+build/
+*/build/
+.build-outputs/
+.android-preview/
+
+# Gradle files
+.gradle/
+.kotlin/
+
+# Local configuration & secrets
+local.properties
+.env
+*.jks
+*.keystore
+*.p12
+google-services.json
+
+# IDE & editor files
+.idea/
+*.iml
+*.ipr
+*.iws
+.navigation/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Profiling & logs
+*.hprof
+*.log
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Reference media uploaded during development (not part of app source)
+public/assets/aistudio/

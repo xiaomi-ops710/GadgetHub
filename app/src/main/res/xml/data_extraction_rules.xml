@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- Exclude encrypted Gemini API key preferences (Android Keystore-bound) -->
+        <exclude domain="sharedpref" path="gadget_hub_secure_ai_store.xml" />
+        <!-- Exclude local-only caches and generated media -->
+        <exclude domain="cache" path="." />
+        <exclude domain="file" path="ai_chat_images" />
+        <exclude domain="file" path="coloros_hero_bg" />
+    </cloud-backup>
+    <device-transfer>
+        <!-- Exclude hardware-bound encrypted API key preferences from device-to-device transfer -->
+        <exclude domain="sharedpref" path="gadget_hub_secure_ai_store.xml" />
+        <exclude domain="cache" path="." />
+    </device-transfer>
+</data-extraction-rules>

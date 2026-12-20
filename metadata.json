@@ -1,0 +1,6 @@
+{
+  "name": "マイガジェット＆比較ハブ",
+  "description": "所持しているスマホ・タブレットの管理、返却予定カウントダウン、スペック横並び比較を完全オフラインで行えるMaterial 3 Expressive対応Androidアプリ。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

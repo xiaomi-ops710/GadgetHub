@@ -1,0 +1,2322 @@
+package com.example.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.AccentColorPreset
+import com.example.data.AiChatCodec
+import com.example.data.AiChatMessageEntity
+import com.example.data.AiChatThreadEntity
+import com.example.data.AiDeviceSpecDraft
+import com.example.data.AppPreferencesRepository
+import com.example.data.AppSettings
+import com.example.data.AppThemeMode
+import com.example.data.BackupRestoreMode
+import com.example.data.CompareSpecDraft
+import com.example.data.DarkBackgroundStyle
+import com.example.data.DeviceCategory
+import com.example.data.DeviceDetailStyle
+import com.example.data.DeviceEntity
+import com.example.data.DeviceOwnershipStatus
+import com.example.data.GadgetBackupManager
+import com.example.data.GadgetBackupPayload
+import com.example.data.GadgetDatabase
+import com.example.data.GadgetRepository
+import com.example.data.GeminiChatInlineImage
+import com.example.data.GeminiChatService
+import com.example.data.GeminiChatTurn
+import com.example.data.GeminiConnectionTestResult
+import com.example.data.GeminiModelOption
+import com.example.data.GeminiSpecService
+import com.example.data.NewsArticleEntity
+import com.example.data.NewsCategories
+import com.example.data.OwnershipHistoryEntity
+import com.example.data.OwnershipHistoryFormatter
+import com.example.data.PersistedCompareSlot
+import com.example.data.RssFeedSource
+import com.example.data.RssNewsRepository
+import com.example.data.SecureApiKeyStore
+import com.example.data.SpecDraftResult
+import com.example.data.toBookmarkedNewsArticle
+import com.example.data.toCompareSpecDraft
+import com.example.ui.components.DeviceImageMemoryCache
+import com.example.util.AiChatImageHelper
+import com.example.util.CompareWeights
+import com.example.util.DeviceFeatureTag
+import com.example.util.NewsImageCache
+import com.example.util.NewsSearchFilter
+import com.example.util.PendingChatImage
+import com.example.util.ScoreAxis
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
+
+enum class AppTab(val label: String) {
+    HOME("ホーム"),
+    DEVICES("一覧"),
+    COMPARE("比較"),
+}
+
+enum class DedicatedRoute {
+    NONE,
+    SETTINGS,
+    HISTORY,
+    NEWS,
+    AI_CHAT,
+}
+
+enum class DeviceListFilter(val label: String) {
+    OWNED("持ってる"),
+    WISHLIST("ほしい"),
+    PAST("持ってた"),
+    ALL("すべて"),
+}
+
+enum class CompareSlotMode(val label: String) {
+    OWNED_PICKER("一覧から選ぶ"),
+    MODEL_INPUT("機種名を入力"),
+}
+
+enum class CompareDraftSource(val label: String) {
+    OWNED("持ってる"),
+    PRESET_MATCH("一覧から追加"),
+    AI_DRAFT("AI下書き"),
+    MANUAL_ENTRY("手入力"),
+    EMPTY("未選択"),
+}
+
+data class CompareSlotState(
+    val slotIndex: Int,
+    val mode: CompareSlotMode = CompareSlotMode.OWNED_PICKER,
+    val selectedDeviceId: Long? = null,
+    val modelInputText: String = "",
+    val spec: CompareSpecDraft = CompareSpecDraft(),
+    val source: CompareDraftSource = CompareDraftSource.EMPTY,
+)
+
+internal fun CompareSlotState.toPersisted(): PersistedCompareSlot = PersistedCompareSlot(
+    selectedDeviceId = selectedDeviceId,
+    mode = mode.name,
+    modelInputText = modelInputText,
+    source = source.name,
+    spec = spec,
+)
+
+internal fun resolvePersistedCompareSlots(
+    saved: List<PersistedCompareSlot>,
+    allDevices: List<DeviceEntity>,
+): List<CompareSlotState> {
+    val deviceById = allDevices.associateBy { it.id }
+    val restored = mutableListOf<CompareSlotState>()
+    for (entry in saved) {
+        if (restored.size >= 3) break
+        if (entry.selectedDeviceId != null) {
+            val device = deviceById[entry.selectedDeviceId] ?: continue
+            restored += CompareSlotState(
+                slotIndex = restored.size,
+                mode = CompareSlotMode.OWNED_PICKER,
+                selectedDeviceId = device.id,
+                modelInputText = device.name,
+                spec = device.toCompareSpecDraft(),
+                source = if (device.statusEnum == DeviceOwnershipStatus.OWNED) {
+                    CompareDraftSource.OWNED
+                } else {
+                    CompareDraftSource.PRESET_MATCH
+                },
+            )
+        } else if (entry.spec.name.isNotBlank()) {
+            val mode = CompareSlotMode.entries.firstOrNull {
+                it.name.equals(entry.mode, ignoreCase = true)
+            } ?: CompareSlotMode.MODEL_INPUT
+            val source = CompareDraftSource.entries.firstOrNull {
+                it.name.equals(entry.source, ignoreCase = true)
+            } ?: CompareDraftSource.MANUAL_ENTRY
+            restored += CompareSlotState(
+                slotIndex = restored.size,
+                mode = mode,
+                selectedDeviceId = null,
+                modelInputText = entry.modelInputText.ifBlank { entry.spec.name },
+                spec = entry.spec,
+                source = source,
+            )
+        }
+    }
+    return restored
+}
+
+sealed interface SnackbarActionEvent {
+    data class Plain(val message: String) : SnackbarActionEvent
+    data class WithUndo(
+        val message: String,
+        val actionLabel: String = "元に戻す",
+        val onUndo: () -> Unit,
+    ) : SnackbarActionEvent
+}
+
+private data class LocalUiOverrides(
+    val selectedTab: AppTab = AppTab.HOME,
+    val detailDeviceId: Long? = null,
+    val dedicatedRoute: DedicatedRoute = DedicatedRoute.NONE,
+    val selectedNewsCategory: String = NewsCategories.ALL,
+    val newsSearchQuery: String = "",
+    val newsSelectedSource: String? = null,
+    val deviceListFilter: DeviceListFilter = DeviceListFilter.OWNED,
+    val selectedFeatureTags: Set<DeviceFeatureTag> = emptySet(),
+    val deviceSearchQuery: String = "",
+    val compareDiffOnly: Boolean = false,
+    val compareWeights: CompareWeights = CompareWeights(),
+    val comparisonSlots: List<CompareSlotState> = emptyList(),
+    val hasGeminiApiKey: Boolean = false,
+    val isRefreshingNews: Boolean = false,
+    val newsErrorMessage: String? = null,
+    val availableGeminiModels: List<GeminiModelOption> = emptyList(),
+    val isLoadingGeminiModels: Boolean = false,
+    val geminiConnectionTest: GeminiConnectionTestResult? = null,
+    val isTestingGeminiConnection: Boolean = false,
+    val aiStatusMessage: String? = null,
+    val aiFetchingCompareSlot: Int? = null,
+    val isAiAddingCompareSlot: Boolean = false,
+    val isAiCompletingDetail: Boolean = false,
+)
+
+data class MainUiState(
+    val isLoading: Boolean = true,
+    val selectedTab: AppTab = AppTab.HOME,
+    val detailDevice: DeviceEntity? = null,
+    val dedicatedRoute: DedicatedRoute = DedicatedRoute.NONE,
+    val isSettingsOpen: Boolean = false,
+    val ownedDevices: List<DeviceEntity> = emptyList(),
+    val wishlistDevices: List<DeviceEntity> = emptyList(),
+    val pastDevices: List<DeviceEntity> = emptyList(),
+    val archivedCount: Int = 0,
+    val allDevices: List<DeviceEntity> = emptyList(),
+    val filteredDevices: List<DeviceEntity> = emptyList(),
+    val ownershipHistory: List<OwnershipHistoryEntity> = emptyList(),
+    val deviceListFilter: DeviceListFilter = DeviceListFilter.OWNED,
+    val selectedFeatureTags: Set<DeviceFeatureTag> = emptySet(),
+    val deviceSearchQuery: String = "",
+    val allNews: List<NewsArticleEntity> = emptyList(),
+    val filteredNews: List<NewsArticleEntity> = emptyList(),
+    val bookmarkedNewsUrls: Set<String> = emptySet(),
+    val bookmarkedNewsArticles: List<NewsArticleEntity> = emptyList(),
+    val selectedNewsCategory: String = NewsCategories.ALL,
+    val newsSearchQuery: String = "",
+    val newsSelectedSource: String? = null,
+    val settings: AppSettings = AppSettings(),
+    val compareDiffOnly: Boolean = false,
+    val compareWeights: CompareWeights = CompareWeights(),
+    val comparisonSlots: List<CompareSlotState> = emptyList(),
+    val hasGeminiApiKey: Boolean = false,
+    val isRefreshingNews: Boolean = false,
+    val newsErrorMessage: String? = null,
+    val availableGeminiModels: List<GeminiModelOption> = emptyList(),
+    val isLoadingGeminiModels: Boolean = false,
+    val geminiConnectionTest: GeminiConnectionTestResult? = null,
+    val isTestingGeminiConnection: Boolean = false,
+    val aiStatusMessage: String? = null,
+    val aiFetchingCompareSlot: Int? = null,
+    val isAiAddingCompareSlot: Boolean = false,
+    val isAiCompletingDetail: Boolean = false,
+)
+
+data class AiChatUiState(
+    val threads: List<AiChatThreadEntity> = emptyList(),
+    val activeThreadId: Long? = null,
+    val messages: List<AiChatMessageEntity> = emptyList(),
+    val isGenerating: Boolean = false,
+    val statusStageText: String? = null,
+    val includeOwnedDevicesContext: Boolean = false,
+)
+
+private data class AiChatLocalState(
+    val activeThreadId: Long? = null,
+    val isGenerating: Boolean = false,
+    val statusStageText: String? = null,
+    val includeOwnedDevicesContext: Boolean = false,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val repository: GadgetRepository = GadgetRepository(
+        deviceDao = GadgetDatabase.getInstance(application).deviceDao(),
+        newsArticleDao = GadgetDatabase.getInstance(application).newsArticleDao(),
+        ownershipHistoryDao = GadgetDatabase.getInstance(application).ownershipHistoryDao(),
+        aiChatDao = GadgetDatabase.getInstance(application).aiChatDao(),
+        preferencesRepository = AppPreferencesRepository(application),
+    )
+    private val apiKeyStore = SecureApiKeyStore(application)
+
+    private val localOverrides = MutableStateFlow(
+        LocalUiOverrides(hasGeminiApiKey = apiKeyStore.hasApiKey()),
+    )
+    private val aiChatLocalState = MutableStateFlow(AiChatLocalState())
+    private val _snackbarEvents = MutableSharedFlow<SnackbarActionEvent>(extraBufferCapacity = 6)
+    val snackbarEvents: SharedFlow<SnackbarActionEvent> = _snackbarEvents.asSharedFlow()
+
+    private var compareSlotAiJob: Job? = null
+    private val compareSlotAiRequestId = AtomicLong(0L)
+    private var compareAddAiJob: Job? = null
+    private val compareAddAiRequestId = AtomicLong(0L)
+    private var detailAiJob: Job? = null
+    private val detailAiRequestId = AtomicLong(0L)
+    private var editorAiJob: Job? = null
+    private val editorAiRequestId = AtomicLong(0L)
+    private var isEditorAiFetchInFlight = false
+    private var aiChatJob: Job? = null
+    private val aiChatRequestId = AtomicLong(0L)
+
+    private val activeAiChatMessagesFlow = aiChatLocalState
+        .map { it.activeThreadId }
+        .distinctUntilChanged()
+        .flatMapLatest { threadId ->
+            if (threadId == null) flowOf(emptyList()) else repository.observeAiChatMessages(threadId)
+        }
+
+    val aiChatState: StateFlow<AiChatUiState> = combine(
+        repository.aiChatThreads,
+        activeAiChatMessagesFlow,
+        aiChatLocalState,
+    ) { threads, messages, local ->
+        AiChatUiState(
+            threads = threads,
+            activeThreadId = local.activeThreadId,
+            messages = messages,
+            isGenerating = local.isGenerating,
+            statusStageText = local.statusStageText,
+            includeOwnedDevicesContext = local.includeOwnedDevicesContext,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = AiChatUiState(),
+    )
+
+    val uiState: StateFlow<MainUiState> = combine(
+        repository.allDevices,
+        repository.newsArticles,
+        repository.historyEntries,
+        repository.settings,
+        localOverrides,
+    ) { allDevices, news, historyEntries, settings, overrides ->
+        val activeOwned = allDevices.filter {
+            it.statusEnum == DeviceOwnershipStatus.OWNED && !it.isArchived
+        }
+        val activeWishlist = allDevices.filter {
+            it.statusEnum == DeviceOwnershipStatus.WISHLIST && !it.isArchived
+        }
+        val activePast = allDevices.filter {
+            it.statusEnum == DeviceOwnershipStatus.PAST && !it.isArchived
+        }
+        val archivedCount = allDevices.count { it.isArchived }
+
+        val includeArchived = DeviceFeatureTag.STORED in overrides.selectedFeatureTags
+        val baseList = when (overrides.deviceListFilter) {
+            DeviceListFilter.OWNED -> if (includeArchived) {
+                allDevices.filter { it.statusEnum == DeviceOwnershipStatus.OWNED }
+            } else {
+                activeOwned
+            }
+
+            DeviceListFilter.WISHLIST -> if (includeArchived) {
+                allDevices.filter { it.statusEnum == DeviceOwnershipStatus.WISHLIST }
+            } else {
+                activeWishlist
+            }
+
+            DeviceListFilter.PAST -> if (includeArchived) {
+                allDevices.filter { it.statusEnum == DeviceOwnershipStatus.PAST }
+            } else {
+                activePast
+            }
+
+            DeviceListFilter.ALL -> if (includeArchived) {
+                allDevices
+            } else {
+                allDevices.filter { !it.isArchived }
+            }
+        }
+
+        val tagFiltered = if (overrides.selectedFeatureTags.isEmpty()) {
+            baseList
+        } else {
+            baseList.filter { device ->
+                overrides.selectedFeatureTags.all { tag -> tag.matches(device) }
+            }
+        }
+
+        val query = overrides.deviceSearchQuery.trim().lowercase()
+        val filteredDevices = if (query.isEmpty()) {
+            tagFiltered
+        } else {
+            tagFiltered.filter { device ->
+                device.name.lowercase().contains(query) ||
+                    device.role.lowercase().contains(query) ||
+                    device.osRom.lowercase().contains(query) ||
+                    device.modelNumber.lowercase().contains(query) ||
+                    device.simInfo.lowercase().contains(query) ||
+                    device.soc.lowercase().contains(query)
+            }
+        }
+
+        val visibleNews = NewsSearchFilter.excludeNgWords(news, settings.newsNgWords)
+        val filteredNews = if (overrides.selectedNewsCategory == NewsCategories.ALL) {
+            visibleNews
+        } else {
+            visibleNews.filter { it.category == overrides.selectedNewsCategory }
+        }
+        val bookmarkedUrls = settings.bookmarkedNews.map { it.sourceUrl }.toSet()
+        val bookmarkedArticles = settings.bookmarkedNews
+            .sortedByDescending { it.savedAt }
+            .map { it.toNewsArticleEntity() }
+
+        val resolvedSlots = overrides.comparisonSlots.mapIndexed { idx, slot ->
+            val indexed = if (slot.slotIndex == idx) slot else slot.copy(slotIndex = idx)
+            if (indexed.selectedDeviceId != null) {
+                val latest = allDevices.firstOrNull { it.id == indexed.selectedDeviceId }
+                if (latest != null) {
+                    indexed.copy(
+                        spec = latest.toCompareSpecDraft(),
+                        source = if (latest.statusEnum == DeviceOwnershipStatus.OWNED) {
+                            CompareDraftSource.OWNED
+                        } else {
+                            CompareDraftSource.PRESET_MATCH
+                        },
+                    )
+                } else {
+                    indexed
+                }
+            } else {
+                indexed
+            }
+        }
+
+        MainUiState(
+            isLoading = false,
+            selectedTab = overrides.selectedTab,
+            detailDevice = overrides.detailDeviceId?.let { id -> allDevices.firstOrNull { it.id == id } },
+            dedicatedRoute = overrides.dedicatedRoute,
+            isSettingsOpen = overrides.dedicatedRoute == DedicatedRoute.SETTINGS,
+            ownedDevices = activeOwned,
+            wishlistDevices = activeWishlist,
+            pastDevices = activePast,
+            archivedCount = archivedCount,
+            allDevices = allDevices,
+            filteredDevices = filteredDevices,
+            ownershipHistory = historyEntries,
+            deviceListFilter = overrides.deviceListFilter,
+            selectedFeatureTags = overrides.selectedFeatureTags,
+            deviceSearchQuery = overrides.deviceSearchQuery,
+            allNews = visibleNews,
+            filteredNews = filteredNews,
+            bookmarkedNewsUrls = bookmarkedUrls,
+            bookmarkedNewsArticles = bookmarkedArticles,
+            selectedNewsCategory = overrides.selectedNewsCategory,
+            newsSearchQuery = overrides.newsSearchQuery,
+            newsSelectedSource = overrides.newsSelectedSource,
+            settings = settings,
+            compareDiffOnly = overrides.compareDiffOnly,
+            compareWeights = overrides.compareWeights,
+            comparisonSlots = resolvedSlots,
+            hasGeminiApiKey = overrides.hasGeminiApiKey,
+            isRefreshingNews = overrides.isRefreshingNews,
+            newsErrorMessage = overrides.newsErrorMessage,
+            availableGeminiModels = overrides.availableGeminiModels,
+            isLoadingGeminiModels = overrides.isLoadingGeminiModels,
+            geminiConnectionTest = overrides.geminiConnectionTest,
+            isTestingGeminiConnection = overrides.isTestingGeminiConnection,
+            aiStatusMessage = overrides.aiStatusMessage,
+            aiFetchingCompareSlot = overrides.aiFetchingCompareSlot,
+            isAiAddingCompareSlot = overrides.isAiAddingCompareSlot,
+            isAiCompletingDetail = overrides.isAiCompletingDetail,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = MainUiState(),
+    )
+
+    init {
+        viewModelScope.launch {
+            repository.ensureSeeded()
+            restoreSavedCompareSlots()
+            refreshNews(manual = false)
+        }
+    }
+
+    private suspend fun restoreSavedCompareSlots() {
+        val saved = repository.getSavedCompareSlots()
+        if (saved.isEmpty()) return
+        val devices = repository.getAllDevicesOnce()
+        val restored = resolvePersistedCompareSlots(saved, devices)
+        localOverrides.update { current ->
+            if (current.comparisonSlots.isEmpty()) {
+                current.copy(comparisonSlots = restored)
+            } else {
+                current
+            }
+        }
+        if (restored.size != saved.size) {
+            repository.saveCompareSlots(restored.map { it.toPersisted() })
+        }
+    }
+
+    private fun persistCurrentCompareSlots() {
+        val snapshot = localOverrides.value.comparisonSlots.map { it.toPersisted() }
+        viewModelScope.launch {
+            repository.saveCompareSlots(snapshot)
+        }
+    }
+
+    fun selectTab(tab: AppTab) {
+        cancelDetailAiComplete()
+        if (tab != AppTab.COMPARE) {
+            cancelCompareSlotAiFetch()
+            cancelCompareAddAiFetch()
+        }
+        localOverrides.update {
+            it.copy(
+                selectedTab = tab,
+                detailDeviceId = null,
+                dedicatedRoute = DedicatedRoute.NONE,
+            )
+        }
+    }
+
+    fun openDeviceDetail(deviceId: Long) {
+        if (localOverrides.value.detailDeviceId != deviceId) {
+            cancelDetailAiComplete()
+        }
+        localOverrides.update { it.copy(detailDeviceId = deviceId, dedicatedRoute = DedicatedRoute.NONE) }
+    }
+
+    fun closeDeviceDetail() {
+        cancelDetailAiComplete()
+        localOverrides.update { it.copy(detailDeviceId = null) }
+    }
+
+    fun openSettings() {
+        localOverrides.update { it.copy(dedicatedRoute = DedicatedRoute.SETTINGS) }
+    }
+
+    fun closeSettings() {
+        localOverrides.update { it.copy(dedicatedRoute = DedicatedRoute.NONE) }
+    }
+
+    fun openHistory() {
+        localOverrides.update { it.copy(dedicatedRoute = DedicatedRoute.HISTORY, detailDeviceId = null) }
+    }
+
+    fun openNews() {
+        localOverrides.update { it.copy(dedicatedRoute = DedicatedRoute.NEWS, detailDeviceId = null) }
+    }
+
+    fun openAiChat() {
+        localOverrides.update { it.copy(dedicatedRoute = DedicatedRoute.AI_CHAT, detailDeviceId = null) }
+    }
+
+    fun closeDedicatedRoute() {
+        if (localOverrides.value.dedicatedRoute == DedicatedRoute.AI_CHAT) {
+            cancelAiChatGeneration()
+        }
+        localOverrides.update { it.copy(dedicatedRoute = DedicatedRoute.NONE) }
+    }
+
+    fun selectNewsCategory(category: String) {
+        localOverrides.update { it.copy(selectedNewsCategory = category) }
+    }
+
+    fun updateNewsSearchQuery(query: String) {
+        localOverrides.update { it.copy(newsSearchQuery = query) }
+    }
+
+    fun selectNewsSource(source: String?) {
+        localOverrides.update { it.copy(newsSelectedSource = source) }
+    }
+
+    fun resetNewsSearchFilters() {
+        localOverrides.update {
+            it.copy(
+                selectedNewsCategory = NewsCategories.ALL,
+                newsSearchQuery = "",
+                newsSelectedSource = null,
+            )
+        }
+    }
+
+    fun selectDeviceListFilter(filter: DeviceListFilter) {
+        localOverrides.update { it.copy(deviceListFilter = filter) }
+    }
+
+    fun toggleFeatureTag(tag: DeviceFeatureTag) {
+        localOverrides.update { current ->
+            val next = if (tag in current.selectedFeatureTags) {
+                current.selectedFeatureTags - tag
+            } else {
+                current.selectedFeatureTags + tag
+            }
+            current.copy(selectedFeatureTags = next)
+        }
+    }
+
+    fun clearFeatureTags() {
+        localOverrides.update { it.copy(selectedFeatureTags = emptySet()) }
+    }
+
+    fun updateDeviceSearchQuery(query: String) {
+        localOverrides.update { it.copy(deviceSearchQuery = query) }
+    }
+
+    fun saveDevice(device: DeviceEntity) {
+        viewModelScope.launch {
+            val isNew = device.id == 0L
+            repository.saveDevice(device)
+            if (device.imagePath.isNotBlank()) {
+                DeviceImageMemoryCache.invalidatePath(device.imagePath)
+            }
+            _snackbarEvents.tryEmit(
+                SnackbarActionEvent.Plain(
+                    if (isNew) "「${device.name}」を追加しました" else "「${device.name}」を更新しました",
+                ),
+            )
+        }
+    }
+
+    fun updateDeviceImage(device: DeviceEntity, newImagePath: String) {
+        val oldPath = device.imagePath
+        viewModelScope.launch {
+            repository.saveDevice(
+                device.copy(
+                    imagePath = newImagePath,
+                    updatedAt = System.currentTimeMillis(),
+                ),
+            )
+            if (oldPath.isNotBlank()) {
+                DeviceImageMemoryCache.invalidatePath(oldPath)
+            }
+            if (newImagePath.isNotBlank()) {
+                DeviceImageMemoryCache.invalidatePath(newImagePath)
+            }
+            if (oldPath.isNotBlank() && oldPath != newImagePath) {
+                com.example.util.DeviceImageProcessor.deleteManagedImageIfExists(
+                    getApplication(),
+                    oldPath,
+                )
+            }
+            _snackbarEvents.tryEmit(
+                SnackbarActionEvent.Plain(
+                    if (newImagePath.isBlank()) {
+                        "「${device.name}」の画像を削除しました"
+                    } else {
+                        "「${device.name}」の画像を保存しました"
+                    },
+                ),
+            )
+        }
+    }
+
+    fun duplicateDevice(device: DeviceEntity) {
+        viewModelScope.launch {
+            val copyEntity = device.copy(
+                id = 0L,
+                name = "${device.name}（コピー）",
+                isArchived = false,
+                updatedAt = System.currentTimeMillis(),
+            )
+            repository.saveDevice(copyEntity)
+            _snackbarEvents.tryEmit(
+                SnackbarActionEvent.Plain("「${device.name}」を複製しました"),
+            )
+        }
+    }
+
+    fun toggleArchiveDevice(device: DeviceEntity) {
+        val previous = device
+        val nextArchived = !device.isArchived
+        val updated = device.copy(
+            isArchived = nextArchived,
+            role = if (nextArchived && !device.role.contains("保管")) {
+                if (device.role.isBlank()) "保管中" else "${device.role}・保管中"
+            } else if (!nextArchived) {
+                device.role.replace("・保管中", "").replace("保管中", "").trim()
+            } else {
+                device.role
+            },
+            updatedAt = System.currentTimeMillis(),
+        )
+        viewModelScope.launch {
+            repository.saveDevice(updated)
+            _snackbarEvents.tryEmit(
+                SnackbarActionEvent.WithUndo(
+                    message = if (nextArchived) {
+                        "「${device.name}」を保管中へ移動しました"
+                    } else {
+                        "「${device.name}」を一覧へ戻しました"
+                    },
+                    onUndo = {
+                        viewModelScope.launch {
+                            repository.saveDevice(previous)
+                        }
+                    },
+                ),
+            )
+        }
+    }
+
+    fun setDeviceStatus(device: DeviceEntity, newStatus: DeviceOwnershipStatus) {
+        if (device.statusEnum == newStatus && !device.isArchived) return
+        val previous = device
+        val updated = device.copy(
+            ownershipStatus = newStatus.name,
+            isOwned = newStatus == DeviceOwnershipStatus.OWNED,
+            isArchived = false,
+            category = if (newStatus == DeviceOwnershipStatus.WISHLIST &&
+                device.categoryEnum == DeviceCategory.CANDIDATE
+            ) {
+                DeviceCategory.CANDIDATE.name
+            } else if (newStatus != DeviceOwnershipStatus.WISHLIST &&
+                device.categoryEnum == DeviceCategory.CANDIDATE
+            ) {
+                DeviceCategory.SMARTPHONE.name
+            } else {
+                device.category
+            },
+            updatedAt = System.currentTimeMillis(),
+        )
+        viewModelScope.launch {
+            repository.saveDevice(updated)
+            _snackbarEvents.tryEmit(
+                SnackbarActionEvent.WithUndo(
+                    message = "「${device.name}」を「${newStatus.label}」へ変更しました",
+                    onUndo = {
+                        viewModelScope.launch {
+                            repository.saveDevice(previous)
+                        }
+                    },
+                ),
+            )
+        }
+    }
+
+    fun cycleDeviceStatus(device: DeviceEntity) {
+        val next = when (device.statusEnum) {
+            DeviceOwnershipStatus.OWNED -> DeviceOwnershipStatus.WISHLIST
+            DeviceOwnershipStatus.WISHLIST -> DeviceOwnershipStatus.PAST
+            DeviceOwnershipStatus.PAST -> DeviceOwnershipStatus.OWNED
+        }
+        setDeviceStatus(device, next)
+    }
+
+    fun deleteDevice(device: DeviceEntity) {
+        val deletedBackup = device
+        viewModelScope.launch {
+            repository.deleteDevice(device)
+            localOverrides.update { current ->
+                val clearedDetail = if (current.detailDeviceId == device.id) null else current.detailDeviceId
+                val updatedSlots = current.comparisonSlots
+                    .filterNot { it.selectedDeviceId == device.id }
+                    .mapIndexed { idx, slot -> slot.copy(slotIndex = idx) }
+                current.copy(detailDeviceId = clearedDetail, comparisonSlots = updatedSlots)
+            }
+            persistCurrentCompareSlots()
+            _snackbarEvents.tryEmit(
+                SnackbarActionEvent.WithUndo(
+                    message = "「${device.name}」を削除しました",
+                    onUndo = {
+                        viewModelScope.launch {
+                            repository.saveDevice(deletedBackup.copy(id = 0L))
+                        }
+                    },
+                ),
+            )
+        }
+    }
+
+    fun addDeviceToCompare(device: DeviceEntity, switchToCompareTab: Boolean = false) {
+        var replaced = false
+        localOverrides.update { current ->
+            val slots = current.comparisonSlots.toMutableList()
+            val existingIdx = slots.indexOfFirst { it.selectedDeviceId == device.id }
+            val newSource = if (device.statusEnum == DeviceOwnershipStatus.OWNED) {
+                CompareDraftSource.OWNED
+            } else {
+                CompareDraftSource.PRESET_MATCH
+            }
+            val newSlot = CompareSlotState(
+                slotIndex = if (existingIdx >= 0) existingIdx else slots.size.coerceAtMost(2),
+                mode = CompareSlotMode.OWNED_PICKER,
+                selectedDeviceId = device.id,
+                modelInputText = device.name,
+                spec = device.toCompareSpecDraft(),
+                source = newSource,
+            )
+            when {
+                existingIdx >= 0 -> slots[existingIdx] = newSlot
+                slots.size < 3 -> slots.add(newSlot)
+                else -> {
+                    slots[2] = newSlot.copy(slotIndex = 2)
+                    replaced = true
+                }
+            }
+            current.copy(
+                selectedTab = if (switchToCompareTab) AppTab.COMPARE else current.selectedTab,
+                detailDeviceId = if (switchToCompareTab) null else current.detailDeviceId,
+                comparisonSlots = slots.mapIndexed { idx, slot -> slot.copy(slotIndex = idx) },
+            )
+        }
+        persistCurrentCompareSlots()
+        val msg = if (replaced) {
+            "「${device.name}」を比較 3 に入れ替えました"
+        } else {
+            "「${device.name}」を比較に追加しました"
+        }
+        _snackbarEvents.tryEmit(SnackbarActionEvent.Plain(msg))
+    }
+
+    fun sendDeviceToCompare(device: DeviceEntity) {
+        addDeviceToCompare(device = device, switchToCompareTab = true)
+    }
+
+    fun removeCompareSlot(slotIndex: Int) {
+        val fetching = localOverrides.value.aiFetchingCompareSlot
+        if (fetching != null && fetching >= slotIndex) {
+            cancelCompareSlotAiFetch()
+        }
+        localOverrides.update { current ->
+            if (slotIndex !in current.comparisonSlots.indices) return@update current
+            val remaining = current.comparisonSlots
+                .filterIndexed { idx, _ -> idx != slotIndex }
+                .mapIndexed { idx, slot -> slot.copy(slotIndex = idx) }
+            current.copy(comparisonSlots = remaining)
+        }
+        persistCurrentCompareSlots()
+    }
+
+    fun setCompareSlotMode(slotIndex: Int, mode: CompareSlotMode) {
+        if (localOverrides.value.aiFetchingCompareSlot == slotIndex && mode != CompareSlotMode.MODEL_INPUT) {
+            cancelCompareSlotAiFetch()
+        }
+        localOverrides.update { current ->
+            val updated = current.comparisonSlots.mapIndexed { idx, slot ->
+                if (idx == slotIndex) slot.copy(mode = mode) else slot
+            }
+            current.copy(comparisonSlots = updated)
+        }
+        persistCurrentCompareSlots()
+    }
+
+    fun selectOwnedDeviceForSlot(slotIndex: Int, device: DeviceEntity) {
+        if (localOverrides.value.aiFetchingCompareSlot == slotIndex) {
+            cancelCompareSlotAiFetch()
+        }
+        localOverrides.update { current ->
+            val updated = current.comparisonSlots.mapIndexed { idx, slot ->
+                if (idx == slotIndex) {
+                    slot.copy(
+                        mode = CompareSlotMode.OWNED_PICKER,
+                        selectedDeviceId = device.id,
+                        modelInputText = device.name,
+                        spec = device.toCompareSpecDraft(),
+                        source = if (device.statusEnum == DeviceOwnershipStatus.OWNED) {
+                            CompareDraftSource.OWNED
+                        } else {
+                            CompareDraftSource.PRESET_MATCH
+                        },
+                    )
+                } else {
+                    slot
+                }
+            }
+            current.copy(comparisonSlots = updated)
+        }
+        persistCurrentCompareSlots()
+    }
+
+    fun updateSlotModelInputText(slotIndex: Int, text: String) {
+        localOverrides.update { current ->
+            val updated = current.comparisonSlots.mapIndexed { idx, slot ->
+                if (idx == slotIndex) slot.copy(modelInputText = text) else slot
+            }
+            current.copy(comparisonSlots = updated)
+        }
+    }
+
+    fun applyModelNameToSlot(slotIndex: Int, rawName: String) {
+        val trimmed = rawName.trim()
+        if (trimmed.isEmpty()) return
+        if (localOverrides.value.aiFetchingCompareSlot == slotIndex) {
+            cancelCompareSlotAiFetch()
+        }
+        viewModelScope.launch {
+            val result = repository.resolveSpecDraft(trimmed)
+            localOverrides.update { current ->
+                val updated = current.comparisonSlots.mapIndexed { idx, slot ->
+                    if (idx != slotIndex) {
+                        slot
+                    } else {
+                        when (result) {
+                            is SpecDraftResult.MatchedLocal -> slot.copy(
+                                mode = CompareSlotMode.MODEL_INPUT,
+                                selectedDeviceId = null,
+                                modelInputText = result.matchedName,
+                                spec = result.draft,
+                                source = if (result.isOwnedDevice) {
+                                    CompareDraftSource.OWNED
+                                } else {
+                                    CompareDraftSource.PRESET_MATCH
+                                },
+                            )
+
+                            is SpecDraftResult.ManualScaffold -> slot.copy(
+                                mode = CompareSlotMode.MODEL_INPUT,
+                                selectedDeviceId = null,
+                                modelInputText = result.modelName,
+                                spec = result.draft,
+                                source = CompareDraftSource.MANUAL_ENTRY,
+                            )
+                        }
+                    }
+                }
+                current.copy(comparisonSlots = updated)
+            }
+            persistCurrentCompareSlots()
+            when (result) {
+                is SpecDraftResult.MatchedLocal ->
+                    _snackbarEvents.tryEmit(
+                        SnackbarActionEvent.Plain("プリセット「${result.matchedName}」を自動反映しました"),
+                    )
+                is SpecDraftResult.ManualScaffold ->
+                    _snackbarEvents.tryEmit(
+                        SnackbarActionEvent.Plain("「${result.modelName}」の手入力枠を作成しました"),
+                    )
+            }
+        }
+    }
+
+    fun updateSlotManualSpec(slotIndex: Int, spec: CompareSpecDraft) {
+        if (localOverrides.value.aiFetchingCompareSlot == slotIndex) {
+            cancelCompareSlotAiFetch()
+        }
+        localOverrides.update { current ->
+            val updated = current.comparisonSlots.mapIndexed { idx, slot ->
+                if (idx == slotIndex) {
+                    slot.copy(
+                        selectedDeviceId = null,
+                        modelInputText = spec.name,
+                        spec = spec,
+                        source = CompareDraftSource.MANUAL_ENTRY,
+                    )
+                } else {
+                    slot
+                }
+            }
+            current.copy(comparisonSlots = updated)
+        }
+        persistCurrentCompareSlots()
+    }
+
+    fun saveSlotDraftAsCandidate(slotIndex: Int) {
+        val slot = uiState.value.comparisonSlots.getOrNull(slotIndex) ?: return
+        val draft = slot.spec
+        if (draft.name.isBlank()) return
+        viewModelScope.launch {
+            val newEntity = DeviceEntity(
+                name = draft.name.trim(),
+                category = DeviceCategory.CANDIDATE.name,
+                isOwned = false,
+                ownershipStatus = DeviceOwnershipStatus.WISHLIST.name,
+                role = "ほしい",
+                osRom = draft.osRom,
+                displaySpec = draft.displaySpec,
+                soc = draft.soc,
+                memoryStorage = draft.memoryStorage,
+                battery = draft.battery,
+                charging = draft.charging,
+                weight = draft.weight,
+                simInfo = draft.simInfo,
+                felicaSupport = draft.felicaSupport,
+                speaker = draft.speaker,
+                waterResistance = draft.waterResistance,
+                cameraRear = draft.cameraRear,
+                cameraFront = draft.cameraFront,
+                referencePrice = draft.referencePrice,
+                freeMemo = draft.notes,
+                colorName = "グレー",
+                colorHex = 0xFF5D6670L,
+                isAiDraft = slot.source == CompareDraftSource.AI_DRAFT,
+            )
+            repository.saveDevice(newEntity)
+            _snackbarEvents.tryEmit(
+                SnackbarActionEvent.Plain("「${newEntity.name}」を「ほしい」に保存しました"),
+            )
+        }
+    }
+
+    fun setCompareDiffOnly(diffOnly: Boolean) {
+        localOverrides.update { it.copy(compareDiffOnly = diffOnly) }
+    }
+
+    fun updateCompareWeight(axis: ScoreAxis, value: Float) {
+        localOverrides.update { current ->
+            current.copy(compareWeights = current.compareWeights.updated(axis, value))
+        }
+    }
+
+    fun applyCompareWeights(weights: CompareWeights) {
+        localOverrides.update { current ->
+            current.copy(compareWeights = weights)
+        }
+    }
+
+    fun addNewsNgWord(rawWord: String) {
+        val word = rawWord.trim()
+        if (word.isEmpty()) return
+        viewModelScope.launch {
+            val current = repository.settings.first().newsNgWords
+            if (current.any { it.equals(word, ignoreCase = true) }) {
+                _snackbarEvents.tryEmit(SnackbarActionEvent.Plain("「$word」はすでに登録済みです"))
+                return@launch
+            }
+            repository.saveNewsNgWords(current + word)
+            _snackbarEvents.tryEmit(SnackbarActionEvent.Plain("NGワードに「$word」を追加しました"))
+        }
+    }
+
+    fun removeNewsNgWord(word: String) {
+        viewModelScope.launch {
+            val current = repository.settings.first().newsNgWords
+            val updated = current.filterNot { it.equals(word, ignoreCase = true) }
+            repository.saveNewsNgWords(updated)
+            _snackbarEvents.tryEmit(SnackbarActionEvent.Plain("NGワード「$word」を削除しました"))
+        }
+    }
+
+    fun toggleNewsBookmark(article: NewsArticleEntity) {
+        val url = article.sourceUrl.trim()
+        if (url.isEmpty()) return
+        viewModelScope.launch {
+            val current = repository.settings.first().bookmarkedNews
+            val exists = current.any { it.sourceUrl == url }
+            val updated = if (exists) {
+                current.filterNot { it.sourceUrl == url }
+            } else {
+                listOf(article.toBookmarkedNewsArticle()) + current
+            }
+            repository.saveBookmarkedNews(updated)
+            _snackbarEvents.tryEmit(
+                SnackbarActionEvent.Plain(
+                    if (exists) "保存済みから外しました" else "記事を「保存済み」に追加しました",
+                ),
+            )
+        }
+    }
+
+    fun resetCompareConditions() {
+        localOverrides.update { current ->
+            current.copy(
+                compareDiffOnly = false,
+                compareWeights = CompareWeights(),
+            )
+        }
+        _snackbarEvents.tryEmit(SnackbarActionEvent.Plain("重視度を初期値に戻しました"))
+    }
+
+    fun setDynamicColorEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setDynamicColorEnabled(enabled)
+        }
+    }
+
+    fun setAccentPreset(preset: AccentColorPreset) {
+        viewModelScope.launch {
+            repository.setAccentPreset(preset)
+        }
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch {
+            repository.setThemeMode(mode)
+        }
+    }
+
+    fun setDarkBackgroundStyle(style: DarkBackgroundStyle) {
+        viewModelScope.launch {
+            repository.setDarkBackgroundStyle(style)
+        }
+    }
+
+    fun setDeviceDetailStyle(style: DeviceDetailStyle) {
+        viewModelScope.launch {
+            repository.setDeviceDetailStyle(style)
+        }
+    }
+
+    fun setDeviceDetailStyleOverride(device: DeviceEntity, style: DeviceDetailStyle?) {
+        val nextRaw = style?.name ?: ""
+        if (device.detailStyleOverride == nextRaw) return
+        viewModelScope.launch {
+            repository.saveDevice(
+                device.copy(
+                    detailStyleOverride = nextRaw,
+                    updatedAt = System.currentTimeMillis(),
+                ),
+            )
+            val label = style?.label ?: "標準設定に従う"
+            _snackbarEvents.tryEmit(
+                SnackbarActionEvent.Plain("「${device.name}」のスタイルを「$label」に設定しました"),
+            )
+        }
+    }
+
+    fun updateColorOsHeroBgPath(newPath: String) {
+        val oldPath = uiState.value.settings.colorOsHeroBgPath
+        viewModelScope.launch {
+            repository.setColorOsHeroBgPath(newPath)
+            if (oldPath.isNotBlank() && oldPath != newPath) {
+                com.example.util.DeviceImageProcessor.deleteColorOsHeroBgIfExists(getApplication(), oldPath)
+            }
+            if (newPath.isNotBlank()) {
+                _snackbarEvents.tryEmit(SnackbarActionEvent.Plain("ColorOSヒーロー背景を更新しました"))
+            }
+        }
+    }
+
+    fun setColorOsHeroBgScrimAlpha(alpha: Float) {
+        viewModelScope.launch {
+            repository.setColorOsHeroBgScrimAlpha(alpha)
+        }
+    }
+
+    fun resetColorOsHeroBackground() {
+        val oldPath = uiState.value.settings.colorOsHeroBgPath
+        viewModelScope.launch {
+            repository.resetColorOsHeroBackground()
+            if (oldPath.isNotBlank()) {
+                com.example.util.DeviceImageProcessor.deleteColorOsHeroBgIfExists(getApplication(), oldPath)
+            }
+            _snackbarEvents.tryEmit(SnackbarActionEvent.Plain("ColorOSヒーロー背景をデフォルトに戻しました"))
+        }
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setHapticsEnabled(enabled)
+        }
+    }
+
+    fun setExpressiveMotionEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setExpressiveMotionEnabled(enabled)
+        }
+    }
+
+    fun setAiEnabled(enabled: Boolean) {
+        if (!enabled) {
+            cancelCompareSlotAiFetch()
+            cancelCompareAddAiFetch()
+            cancelDetailAiComplete()
+            cancelEditorAiFetch()
+            cancelAiChatGeneration()
+            if (localOverrides.value.dedicatedRoute == DedicatedRoute.AI_CHAT) {
+                localOverrides.update { it.copy(dedicatedRoute = DedicatedRoute.NONE) }
+            }
+        }
+        viewModelScope.launch {
+            repository.setAiEnabled(enabled)
+        }
+    }
+
+    fun setNeuralGlowEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setNeuralGlowEnabled(enabled)
+        }
+    }
+
+    fun saveGeminiApiKey(rawKey: String) {
+        apiKeyStore.saveApiKey(rawKey)
+        val configured = apiKeyStore.hasApiKey()
+        localOverrides.update {
+            it.copy(
+                hasGeminiApiKey = configured,
+                geminiConnectionTest = null,
+            )
+        }
+        _snackbarEvents.tryEmit(
+            SnackbarActionEvent.Plain(
+                if (configured) "Gemini APIキーを端末内に暗号化保存しました" else "APIキーをクリアしました",
+            ),
+        )
+    }
+
+    fun clearGeminiApiKey() {
+        apiKeyStore.clearApiKey()
+        localOverrides.update {
+            it.copy(
+                hasGeminiApiKey = false,
+                geminiConnectionTest = null,
+                availableGeminiModels = emptyList(),
+            )
+        }
+        _snackbarEvents.tryEmit(SnackbarActionEvent.Plain("Gemini APIキーを削除しました"))
+    }
+
+    fun setGeminiModelId(modelId: String) {
+        val cleaned = modelId.trim().removePrefix("models/")
+        if (cleaned.isEmpty()) return
+        viewModelScope.launch {
+            repository.setGeminiModelId(cleaned)
+            localOverrides.update { it.copy(geminiConnectionTest = null) }
+            _snackbarEvents.tryEmit(SnackbarActionEvent.Plain("モデルを「$cleaned」に設定しました"))
+        }
+    }
+
+    fun setGeminiGroundingEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setGeminiGroundingEnabled(enabled)
+        }
+    }
+
+    fun fetchAvailableGeminiModels() {
+        if (localOverrides.value.isLoadingGeminiModels) return
+        val key = apiKeyStore.getApiKey()
+        if (key.isBlank()) {
+            _snackbarEvents.tryEmit(SnackbarActionEvent.Plain("先にGemini APIキーを保存してください"))
+            return
+        }
+        viewModelScope.launch {
+            localOverrides.update { it.copy(isLoadingGeminiModels = true) }
+            val result = GeminiSpecService.listAvailableModels(key)
+            result.onSuccess { models ->
+                localOverrides.update {
+                    it.copy(
+                        isLoadingGeminiModels = false,
+                        availableGeminiModels = models,
+                    )
+                }
+            }.onFailure { err ->
+                localOverrides.update { it.copy(isLoadingGeminiModels = false) }
+                _snackbarEvents.tryEmit(
+                    SnackbarActionEvent.Plain(err.message ?: "モデル一覧を取得できませんでした"),
+                )
+            }
+        }
+    }
+
+    fun testGeminiConnection() {
+        if (localOverrides.value.isTestingGeminiConnection) return
+        val key = apiKeyStore.getApiKey()
+        val settings = uiState.value.settings
+        val modelId = settings.geminiModelId
+        if (key.isBlank()) {
+            localOverrides.update {
+                it.copy(geminiConnectionTest = GeminiConnectionTestResult(false, "APIキーが未設定です"))
+            }
+            return
+        }
+        viewModelScope.launch {
+            localOverrides.update {
+                it.copy(
+                    isTestingGeminiConnection = true,
+                    geminiConnectionTest = null,
+                )
+            }
+            val result = GeminiSpecService.testConnection(
+                apiKey = key,
+                modelId = modelId,
+                useGrounding = settings.geminiGroundingEnabled,
+            )
+            localOverrides.update {
+                it.copy(
+                    isTestingGeminiConnection = false,
+                    geminiConnectionTest = result,
+                )
+            }
+        }
+    }
+
+    fun cancelCompareAddAiFetch() {
+        compareAddAiRequestId.incrementAndGet()
+        compareAddAiJob?.cancel()
+        compareAddAiJob = null
+        localOverrides.update { current ->
+            if (!current.isAiAddingCompareSlot) {
+                current
+            } else {
+                current.copy(
+                    isAiAddingCompareSlot = false,
+                    aiStatusMessage = if (current.aiFetchingCompareSlot == null && !current.isAiCompletingDetail) {
+                        null
+                    } else {
+                        current.aiStatusMessage
+                    },
+                )
+            }
+        }
+    }
+
+    fun cancelCompareSlotAiFetch() {
+        compareSlotAiRequestId.incrementAndGet()
+        compareSlotAiJob?.cancel()
+        compareSlotAiJob = null
+        localOverrides.update { current ->
+            if (current.aiFetchingCompareSlot == null) {
+                current
+            } else {
+                current.copy(
+                    aiFetchingCompareSlot = null,
+                    aiStatusMessage = if (!current.isAiAddingCompareSlot && !current.isAiCompletingDetail) {
+                        null
+                    } else {
+                        current.aiStatusMessage
+                    },
+                )
+            }
+        }
+    }
+
+    fun cancelDetailAiComplete() {
+        detailAiRequestId.incrementAndGet()
+        detailAiJob?.cancel()
+        detailAiJob = null
+        localOverrides.update { current ->
+            if (!current.isAiCompletingDetail) {
+                current
+            } else {
+                current.copy(
+                    isAiCompletingDetail = false,
+                    aiStatusMessage = if (current.aiFetchingCompareSlot == null && !current.isAiAddingCompareSlot) {
+                        null
+                    } else {
+                        current.aiStatusMessage
+                    },
+                )
+            }
+        }
+    }
+
+    fun cancelEditorAiFetch() {
+        editorAiRequestId.incrementAndGet()
+        editorAiJob?.cancel()
+        editorAiJob = null
+        isEditorAiFetchInFlight = false
+    }
+
+    fun fetchAiSpecAndAddCompareSlot(
+        rawName: String,
+        onAdded: () -> Unit = {},
+    ) {
+        if (localOverrides.value.comparisonSlots.size >= 3) return
+        val query = rawName.trim()
+        if (query.isEmpty()) return
+        val key = apiKeyStore.getApiKey()
+        if (key.isBlank()) {
+            _snackbarEvents.tryEmit(
+                SnackbarActionEvent.Plain("設定画面でGemini APIキーを入力するとAIで追加できます"),
+            )
+            return
+        }
+        val settings = uiState.value.settings
+        compareAddAiJob?.cancel()
+        val requestId = compareAddAiRequestId.incrementAndGet()
+        compareAddAiJob = viewModelScope.launch {
+            localOverrides.update {
+                it.copy(
+                    isAiAddingCompareSlot = true,
+                    aiStatusMessage = "スペックを取得しています…",
+                )
+            }
+            try {
+                val result = GeminiSpecService.fetchDeviceSpec(
+                    apiKey = key,
+                    modelId = settings.geminiModelId,
+                    deviceName = query,
+                    useGrounding = settings.geminiGroundingEnabled,
+                    onStageChange = { stage ->
+                        if (compareAddAiRequestId.get() == requestId) {
+                            localOverrides.update { it.copy(aiStatusMessage = stage) }
+                        }
+                    },
+                )
+                if (compareAddAiRequestId.get() != requestId) return@launch
+                result.onSuccess { draft ->
+                    var added = false
+                    localOverrides.update { current ->
+                        val currentSlots = current.comparisonSlots
+                        val nextSlots = if (currentSlots.size < 3) {
+                            added = true
+                            currentSlots + CompareSlotState(
+                                slotIndex = currentSlots.size,
+                                mode = CompareSlotMode.MODEL_INPUT,
+                                selectedDeviceId = null,
+                                modelInputText = draft.name,
+                                spec = draft.toCompareSpecDraft(),
+                                source = CompareDraftSource.AI_DRAFT,
+                            )
+                        } else {
+                            currentSlots
+                        }
+                        current.copy(
+                            comparisonSlots = nextSlots.mapIndexed { idx, slot -> slot.copy(slotIndex = idx) },
+                            isAiAddingCompareSlot = false,
+                            aiStatusMessage = null,
+                        )
+                    }
+                    if (added) {
+                        persistCurrentCompareSlots()
+                        val message = if (draft.fallbackNotice != null) {
+                            "「${draft.name}」を比較に追加（${draft.fallbackNotice}）"
+                        } else {
+                            "「${draft.name}」を比較に追加しました"
+                        }
+                        _snackbarEvents.tryEmit(SnackbarActionEvent.Plain(message))
+                        onAdded()
+                    }
+                }.onFailure { err ->
+                    localOverrides.update {
+                        it.copy(
+                            isAiAddingCompareSlot = false,
+                            aiStatusMessage = null,
+                        )
+                    }
+                    _snackbarEvents.tryEmit(
+                        SnackbarActionEvent.Plain(err.message ?: "AIスペック取得に失敗しました"),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                if (compareAddAiRequestId.get() == requestId) {
+                    localOverrides.update {
+                        it.copy(
+                            isAiAddingCompareSlot = false,
+                            aiStatusMessage = null,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun fetchAiSpecForCompareSlot(slotIndex: Int, rawName: String) {
+        val query = rawName.trim()
+        if (query.isEmpty()) return
+        if (slotIndex !in localOverrides.value.comparisonSlots.indices) return
+        val key = apiKeyStore.getApiKey()
+        if (key.isBlank()) {
+            _snackbarEvents.tryEmit(
+                SnackbarActionEvent.Plain("設定画面でGemini APIキーを入力するとAIスペック取得が使えます"),
+            )
+            return
+        }
+        val settings = uiState.value.settings
+        compareSlotAiJob?.cancel()
+        val requestId = compareSlotAiRequestId.incrementAndGet()
+        compareSlotAiJob = viewModelScope.launch {
+            localOverrides.update {
+                it.copy(
+                    aiFetchingCompareSlot = slotIndex,
+                    aiStatusMessage = "スペックを取得しています…",
+                )
+            }
+            try {
+                val result = GeminiSpecService.fetchDeviceSpec(
+                    apiKey = key,
+                    modelId = settings.geminiModelId,
+                    deviceName = query,
+                    useGrounding = settings.geminiGroundingEnabled,
+                    onStageChange = { stage ->
+                        if (compareSlotAiRequestId.get() == requestId) {
+                            localOverrides.update { it.copy(aiStatusMessage = stage) }
+                        }
+                    },
+                )
+                if (compareSlotAiRequestId.get() != requestId) return@launch
+                result.onSuccess { draft ->
+                    var applied = false
+                    localOverrides.update { current ->
+                        if (slotIndex !in current.comparisonSlots.indices) {
+                            current.copy(
+                                aiFetchingCompareSlot = null,
+                                aiStatusMessage = null,
+                            )
+                        } else {
+                            applied = true
+                            val updatedSlots = current.comparisonSlots.mapIndexed { idx, slot ->
+                                if (idx == slotIndex) {
+                                    slot.copy(
+                                        mode = CompareSlotMode.MODEL_INPUT,
+                                        selectedDeviceId = null,
+                                        modelInputText = draft.name,
+                                        spec = draft.toCompareSpecDraft(),
+                                        source = CompareDraftSource.AI_DRAFT,
+                                    )
+                                } else {
+                                    slot
+                                }
+                            }
+                            current.copy(
+                                comparisonSlots = updatedSlots,
+                                aiFetchingCompareSlot = null,
+                                aiStatusMessage = null,
+                            )
+                        }
+                    }
+                    if (applied) {
+                        persistCurrentCompareSlots()
+                        val message = if (draft.fallbackNotice != null) {
+                            "「${draft.name}」を反映（${draft.fallbackNotice}）"
+                        } else {
+                            "「${draft.name}」のAIスペック下書きを反映しました"
+                        }
+                        _snackbarEvents.tryEmit(SnackbarActionEvent.Plain(message))
+                    }
+                }.onFailure { err ->
+                    localOverrides.update {
+                        it.copy(
+                            aiFetchingCompareSlot = null,
+                            aiStatusMessage = null,
+                        )
+                    }
+                    _snackbarEvents.tryEmit(
+                        SnackbarActionEvent.Plain(err.message ?: "AIスペック取得に失敗しました（手動入力できます）"),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                if (compareSlotAiRequestId.get() == requestId) {
+                    localOverrides.update {
+                        it.copy(
+                            aiFetchingCompareSlot = null,
+                            aiStatusMessage = null,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun completeMissingSpecsForDevice(device: DeviceEntity) {
+        val key = apiKeyStore.getApiKey()
+        if (key.isBlank()) {
+            _snackbarEvents.tryEmit(
+                SnackbarActionEvent.Plain("設定画面でGemini APIキーを入力すると不足項目を補完できます"),
+            )
+            return
+        }
+        val settings = uiState.value.settings
+        detailAiJob?.cancel()
+        val requestId = detailAiRequestId.incrementAndGet()
+        val targetDeviceId = device.id
+        detailAiJob = viewModelScope.launch {
+            localOverrides.update {
+                it.copy(
+                    isAiCompletingDetail = true,
+                    aiStatusMessage = "不足スペックを取得しています…",
+                )
+            }
+            try {
+                val result = GeminiSpecService.fetchDeviceSpec(
+                    apiKey = key,
+                    modelId = settings.geminiModelId,
+                    deviceName = device.name,
+                    useGrounding = settings.geminiGroundingEnabled,
+                    onStageChange = { stage ->
+                        if (detailAiRequestId.get() == requestId) {
+                            localOverrides.update { it.copy(aiStatusMessage = stage) }
+                        }
+                    },
+                )
+                if (detailAiRequestId.get() != requestId) return@launch
+                result.onSuccess { draft ->
+                    val latestBase = uiState.value.allDevices.firstOrNull { it.id == targetDeviceId } ?: device
+                    val merged = draft.mergeIntoDevice(base = latestBase, overwriteAll = false)
+                    repository.saveDevice(merged)
+                    localOverrides.update {
+                        it.copy(
+                            isAiCompletingDetail = false,
+                            aiStatusMessage = null,
+                        )
+                    }
+                    val message = if (draft.fallbackNotice != null) {
+                        "空欄項目を補完しました（${draft.fallbackNotice}）"
+                    } else {
+                        "「${device.name}」の空欄項目をAIで補完しました"
+                    }
+                    _snackbarEvents.tryEmit(SnackbarActionEvent.Plain(message))
+                }.onFailure { err ->
+                    localOverrides.update {
+                        it.copy(
+                            isAiCompletingDetail = false,
+                            aiStatusMessage = null,
+                        )
+                    }
+                    _snackbarEvents.tryEmit(
+                        SnackbarActionEvent.Plain(err.message ?: "AI補完に失敗しました"),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                if (detailAiRequestId.get() == requestId) {
+                    localOverrides.update {
+                        it.copy(
+                            isAiCompletingDetail = false,
+                            aiStatusMessage = null,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun confirmAiDraftDevice(device: DeviceEntity) {
+        viewModelScope.launch {
+            repository.saveDevice(device.copy(isAiDraft = false))
+            _snackbarEvents.tryEmit(SnackbarActionEvent.Plain("「${device.name}」の内容を確認済みにしました"))
+        }
+    }
+
+    fun fetchAiSpecDraftForEditor(
+        deviceName: String,
+        onStage: (String) -> Unit,
+        onComplete: (Result<AiDeviceSpecDraft>) -> Unit,
+    ) {
+        val key = apiKeyStore.getApiKey()
+        if (key.isBlank()) {
+            onComplete(Result.failure(IllegalStateException("設定画面でGemini APIキーを入力してください")))
+            return
+        }
+        val settings = uiState.value.settings
+        editorAiJob?.cancel()
+        val requestId = editorAiRequestId.incrementAndGet()
+        isEditorAiFetchInFlight = true
+        editorAiJob = viewModelScope.launch {
+            try {
+                val result = GeminiSpecService.fetchDeviceSpec(
+                    apiKey = key,
+                    modelId = settings.geminiModelId,
+                    deviceName = deviceName,
+                    useGrounding = settings.geminiGroundingEnabled,
+                    onStageChange = { stage ->
+                        if (editorAiRequestId.get() == requestId) {
+                            onStage(stage)
+                        }
+                    },
+                )
+                if (editorAiRequestId.get() == requestId) {
+                    onComplete(result)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                if (editorAiRequestId.get() == requestId) {
+                    isEditorAiFetchInFlight = false
+                }
+            }
+        }
+    }
+
+    fun refreshNews(manual: Boolean = true) {
+        if (localOverrides.value.isRefreshingNews) return
+        viewModelScope.launch {
+            localOverrides.update { it.copy(isRefreshingNews = true, newsErrorMessage = null) }
+            val feeds = repository.settings.first().rssFeeds
+            val result = RssNewsRepository.fetchFeeds(feeds)
+            if (result.articles.isNotEmpty()) {
+                repository.replaceNewsArticles(result.articles)
+                localOverrides.update {
+                    it.copy(
+                        isRefreshingNews = false,
+                        newsErrorMessage = null,
+                    )
+                }
+                if (manual) {
+                    _snackbarEvents.tryEmit(
+                        SnackbarActionEvent.Plain("ニュースを更新しました（${result.articles.size}件）"),
+                    )
+                }
+                // Stage 2: enrich missing thumbnails via OGP in background without blocking UI
+                viewModelScope.launch {
+                    RssNewsRepository.enrichMissingOgpImages(result.articles) { sourceUrl, ogUrl ->
+                        repository.updateNewsArticleImageUrl(sourceUrl, ogUrl)
+                    }
+                }
+            } else {
+                val hasCached = repository.countCachedNews() > 0
+                localOverrides.update {
+                    it.copy(
+                        isRefreshingNews = false,
+                        newsErrorMessage = if (hasCached) null else result.errorSummary,
+                    )
+                }
+                if (manual && result.errorSummary != null) {
+                    _snackbarEvents.tryEmit(SnackbarActionEvent.Plain(result.errorSummary))
+                }
+            }
+        }
+    }
+
+    fun toggleRssFeed(feedId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            val updated = uiState.value.settings.rssFeeds.map { feed ->
+                if (feed.id == feedId) feed.copy(enabled = enabled) else feed
+            }
+            repository.saveRssFeeds(updated)
+        }
+    }
+
+    fun addRssFeed(name: String, url: String) {
+        viewModelScope.launch {
+            val current = uiState.value.settings.rssFeeds
+            val newFeed = RssFeedSource(
+                id = "custom_${UUID.randomUUID().toString().take(8)}",
+                name = name.trim(),
+                url = url.trim(),
+                enabled = true,
+            )
+            repository.saveRssFeeds(current + newFeed)
+            _snackbarEvents.tryEmit(SnackbarActionEvent.Plain("RSS「${newFeed.name}」を追加しました"))
+            refreshNews(manual = false)
+        }
+    }
+
+    fun removeRssFeed(feedId: String) {
+        viewModelScope.launch {
+            val current = uiState.value.settings.rssFeeds
+            if (current.size <= 1) return@launch
+            val removed = current.firstOrNull { it.id == feedId }
+            repository.saveRssFeeds(current.filterNot { it.id == feedId })
+            removed?.let {
+                _snackbarEvents.tryEmit(SnackbarActionEvent.Plain("RSS「${it.name}」を削除しました"))
+            }
+        }
+    }
+
+    fun clearNewsImageCache() {
+        viewModelScope.launch {
+            val count = NewsImageCache.clearCache(getApplication())
+            _snackbarEvents.tryEmit(
+                SnackbarActionEvent.Plain("ニュース画像キャッシュを削除しました（${count}件）"),
+            )
+        }
+    }
+
+    fun resetAppearanceDefaults() {
+        viewModelScope.launch {
+            repository.resetAppearanceDefaults()
+            _snackbarEvents.tryEmit(
+                SnackbarActionEvent.Plain("外観と操作設定を標準に戻しました"),
+            )
+        }
+    }
+
+    fun updateReturnTarget(label: String, dateIso: String) {
+        viewModelScope.launch {
+            val cleanDate = dateIso.trim()
+            repository.setReturnTarget(label, cleanDate)
+            _snackbarEvents.tryEmit(
+                SnackbarActionEvent.Plain(
+                    if (cleanDate.isBlank()) {
+                        "返却予定を未設定にしました"
+                    } else {
+                        "返却予定を $cleanDate に更新しました"
+                    },
+                ),
+            )
+        }
+    }
+
+    fun showPlainMessage(message: String) {
+        _snackbarEvents.tryEmit(SnackbarActionEvent.Plain(message))
+    }
+
+    fun saveHistoryEntry(entry: OwnershipHistoryEntity) {
+        viewModelScope.launch {
+            val isNew = entry.id == 0L
+            repository.saveHistoryEntry(entry)
+            _snackbarEvents.tryEmit(
+                SnackbarActionEvent.Plain(
+                    if (isNew) "「${entry.deviceName}」を年表に追加しました" else "「${entry.deviceName}」の履歴を更新しました",
+                ),
+            )
+        }
+    }
+
+    fun deleteHistoryEntry(entry: OwnershipHistoryEntity) {
+        val backup = entry
+        viewModelScope.launch {
+            repository.deleteHistoryEntry(entry)
+            _snackbarEvents.tryEmit(
+                SnackbarActionEvent.WithUndo(
+                    message = "「${entry.deviceName}」を履歴から削除しました",
+                    onUndo = {
+                        viewModelScope.launch {
+                            repository.saveHistoryEntry(backup.copy(id = 0L))
+                        }
+                    },
+                ),
+            )
+        }
+    }
+
+    fun importDevicesToHistory() {
+        viewModelScope.launch {
+            val allDevices = repository.getAllDevicesOnce()
+            val candidates = allDevices.filter {
+                it.statusEnum == DeviceOwnershipStatus.OWNED || it.statusEnum == DeviceOwnershipStatus.PAST
+            }
+            if (candidates.isEmpty()) {
+                _snackbarEvents.tryEmit(
+                    SnackbarActionEvent.Plain("取り込める「持ってる / 持ってた」端末がありません"),
+                )
+                return@launch
+            }
+            val existing = repository.getAllHistoryOnce()
+            val existingLinkedIds = existing.mapNotNull { it.linkedDeviceId }.toSet()
+            val existingNameKeys = existing.map {
+                "${it.deviceName.trim().lowercase()}|${it.isCurrent}"
+            }.toSet()
+
+            val toInsert = candidates.mapNotNull { device ->
+                val isCurrent = device.statusEnum == DeviceOwnershipStatus.OWNED
+                val nameKey = "${device.name.trim().lowercase()}|$isCurrent"
+                if (device.id in existingLinkedIds || nameKey in existingNameKeys) {
+                    null
+                } else {
+                    OwnershipHistoryFormatter.fromDevice(device)
+                }
+            }
+
+            if (toInsert.isEmpty()) {
+                _snackbarEvents.tryEmit(
+                    SnackbarActionEvent.Plain("一覧の端末はすべて年表に取り込み済みです"),
+                )
+            } else {
+                repository.insertHistoryEntries(toInsert)
+                _snackbarEvents.tryEmit(
+                    SnackbarActionEvent.Plain("一覧から${toInsert.size}台を年表に取り込みました"),
+                )
+            }
+        }
+    }
+
+    suspend fun buildBackupJson(): String {
+        val devices = repository.getAllDevicesOnce()
+        val history = repository.getAllHistoryOnce()
+        val settings = repository.settings.first()
+        val compareSlots = localOverrides.value.comparisonSlots.map { it.toPersisted() }
+        return GadgetBackupManager.exportToJson(
+            devices = devices,
+            compareSlots = compareSlots,
+            settings = settings,
+            ownershipHistory = history,
+        )
+    }
+
+    fun restoreBackup(
+        payload: GadgetBackupPayload,
+        mode: BackupRestoreMode,
+        onComplete: (Result<String>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val result = runCatching {
+                when (mode) {
+                    BackupRestoreMode.OVERWRITE -> {
+                        cancelCompareSlotAiFetch()
+                        cancelCompareAddAiFetch()
+                        cancelDetailAiComplete()
+                        cancelEditorAiFetch()
+
+                        repository.deleteAllDevices()
+                        val idMap = mutableMapOf<Long, Long>()
+                        var insertedCount = 0
+                        for (record in payload.devices) {
+                            val newId = repository.saveDevice(
+                                record.entity.copy(id = 0L, imagePath = ""),
+                            )
+                            if (record.legacyId > 0L) {
+                                idMap[record.legacyId] = newId
+                            }
+                            insertedCount++
+                        }
+
+                        repository.deleteAllHistory()
+                        val remappedHistory = payload.ownershipHistory.map { entry ->
+                            entry.copy(
+                                id = 0L,
+                                linkedDeviceId = entry.linkedDeviceId?.let { idMap[it] },
+                            )
+                        }
+                        if (remappedHistory.isNotEmpty()) {
+                            repository.insertHistoryEntries(remappedHistory)
+                        }
+
+                        val remappedPersistedSlots = payload.compareSlots.mapNotNull { slot ->
+                            if (slot.selectedDeviceId != null) {
+                                val mappedId = idMap[slot.selectedDeviceId] ?: return@mapNotNull null
+                                slot.copy(selectedDeviceId = mappedId)
+                            } else {
+                                slot
+                            }
+                        }.take(3)
+
+                        val freshDevices = repository.getAllDevicesOnce()
+                        val resolvedSlots = resolvePersistedCompareSlots(remappedPersistedSlots, freshDevices)
+                        repository.saveCompareSlots(resolvedSlots.map { it.toPersisted() })
+                        localOverrides.update {
+                            it.copy(
+                                detailDeviceId = null,
+                                comparisonSlots = resolvedSlots,
+                            )
+                        }
+
+                        if (payload.settings != null) {
+                            repository.applySettingsSnapshot(payload.settings)
+                        } else if (payload.rssFeeds.isNotEmpty()) {
+                            repository.saveRssFeeds(payload.rssFeeds)
+                        }
+
+                        if (remappedHistory.isNotEmpty()) {
+                            "バックアップから上書き復元しました（端末 ${insertedCount}件・履歴 ${remappedHistory.size}件）"
+                        } else {
+                            "バックアップから上書き復元しました（端末 ${insertedCount}件）"
+                        }
+                    }
+
+                    BackupRestoreMode.MERGE -> {
+                        val existingDevices = repository.getAllDevicesOnce()
+                        val existingByKey = existingDevices.associateBy { deviceDedupKey(it) }
+                        val idMap = mutableMapOf<Long, Long>()
+                        var addedCount = 0
+                        var skippedCount = 0
+
+                        for (record in payload.devices) {
+                            val key = deviceDedupKey(record.entity)
+                            val existing = existingByKey[key]
+                            if (existing != null) {
+                                if (record.legacyId > 0L) {
+                                    idMap[record.legacyId] = existing.id
+                                }
+                                skippedCount++
+                            } else {
+                                val newId = repository.saveDevice(
+                                    record.entity.copy(id = 0L, imagePath = ""),
+                                )
+                                if (record.legacyId > 0L) {
+                                    idMap[record.legacyId] = newId
+                                }
+                                addedCount++
+                            }
+                        }
+
+                        var addedHistoryCount = 0
+                        if (payload.ownershipHistory.isNotEmpty()) {
+                            val existingHistory = repository.getAllHistoryOnce()
+                            val existingHistoryKeys = existingHistory.map { historyDedupKey(it) }.toSet()
+                            val toAddHistory = payload.ownershipHistory
+                                .filter { historyDedupKey(it) !in existingHistoryKeys }
+                                .map { entry ->
+                                    entry.copy(
+                                        id = 0L,
+                                        linkedDeviceId = entry.linkedDeviceId?.let { idMap[it] },
+                                    )
+                                }
+                            if (toAddHistory.isNotEmpty()) {
+                                repository.insertHistoryEntries(toAddHistory)
+                                addedHistoryCount = toAddHistory.size
+                            }
+                        }
+
+                        if (payload.rssFeeds.isNotEmpty()) {
+                            val currentFeeds = repository.settings.first().rssFeeds
+                            val existingUrls = currentFeeds.map { it.url.trim().lowercase() }.toSet()
+                            val extraFeeds = payload.rssFeeds.filter {
+                                it.url.trim().lowercase() !in existingUrls
+                            }
+                            if (extraFeeds.isNotEmpty()) {
+                                repository.saveRssFeeds(currentFeeds + extraFeeds)
+                            }
+                        }
+
+                        val importedNgWords = payload.settings?.newsNgWords.orEmpty()
+                        if (importedNgWords.isNotEmpty()) {
+                            val currentNg = repository.settings.first().newsNgWords
+                            val existingNgLower = currentNg.map { it.trim().lowercase() }.toSet()
+                            val extraNg = importedNgWords.filter {
+                                it.trim().lowercase() !in existingNgLower
+                            }
+                            if (extraNg.isNotEmpty()) {
+                                repository.saveNewsNgWords(currentNg + extraNg)
+                            }
+                        }
+
+                        if (payload.bookmarkedNews.isNotEmpty()) {
+                            val currentBookmarks = repository.settings.first().bookmarkedNews
+                            val existingBookmarkUrls = currentBookmarks.map { it.sourceUrl }.toSet()
+                            val extraBookmarks = payload.bookmarkedNews.filter {
+                                it.sourceUrl !in existingBookmarkUrls
+                            }
+                            if (extraBookmarks.isNotEmpty()) {
+                                repository.saveBookmarkedNews(currentBookmarks + extraBookmarks)
+                            }
+                        }
+
+                        if (localOverrides.value.comparisonSlots.isEmpty() && payload.compareSlots.isNotEmpty()) {
+                            val remappedSlots = payload.compareSlots.mapNotNull { slot ->
+                                if (slot.selectedDeviceId != null) {
+                                    val mappedId = idMap[slot.selectedDeviceId] ?: return@mapNotNull null
+                                    slot.copy(selectedDeviceId = mappedId)
+                                } else {
+                                    slot
+                                }
+                            }.take(3)
+                            val freshDevices = repository.getAllDevicesOnce()
+                            val resolvedSlots = resolvePersistedCompareSlots(remappedSlots, freshDevices)
+                            if (resolvedSlots.isNotEmpty()) {
+                                repository.saveCompareSlots(resolvedSlots.map { it.toPersisted() })
+                                localOverrides.update { it.copy(comparisonSlots = resolvedSlots) }
+                            }
+                        }
+
+                        buildString {
+                            append("バックアップを追加マージしました（端末 +${addedCount}件")
+                            if (addedHistoryCount > 0) append("・履歴 +${addedHistoryCount}件")
+                            if (skippedCount > 0) append("・重複スキップ ${skippedCount}件")
+                            append("）")
+                        }
+                    }
+                }
+            }
+            result.onSuccess { message ->
+                _snackbarEvents.tryEmit(SnackbarActionEvent.Plain(message))
+            }.onFailure { err ->
+                _snackbarEvents.tryEmit(
+                    SnackbarActionEvent.Plain(err.message ?: "バックアップの復元に失敗しました"),
+                )
+            }
+            onComplete(result)
+        }
+    }
+
+    private fun deviceDedupKey(device: DeviceEntity): String =
+        "${device.name.trim().lowercase()}|${device.statusEnum.name}|${device.modelNumber.trim().lowercase()}"
+
+    private fun historyDedupKey(entry: OwnershipHistoryEntity): String =
+        "${entry.deviceName.trim().lowercase()}|${entry.startDate.trim()}|${entry.endDate.trim()}|${entry.eventType}"
+
+    // ===== AI Chat Actions =====
+
+    fun startNewAiChat() {
+        cancelAiChatGeneration()
+        aiChatLocalState.update {
+            it.copy(
+                activeThreadId = null,
+                isGenerating = false,
+                statusStageText = null,
+            )
+        }
+    }
+
+    fun selectAiChatThread(threadId: Long) {
+        cancelAiChatGeneration()
+        aiChatLocalState.update {
+            it.copy(
+                activeThreadId = threadId,
+                isGenerating = false,
+                statusStageText = null,
+            )
+        }
+    }
+
+    fun toggleAiChatOwnedDevicesContext(enabled: Boolean) {
+        aiChatLocalState.update { it.copy(includeOwnedDevicesContext = enabled) }
+    }
+
+    fun deleteAiChatThread(threadId: Long) {
+        if (aiChatLocalState.value.activeThreadId == threadId) {
+            cancelAiChatGeneration()
+            aiChatLocalState.update { it.copy(activeThreadId = null) }
+        }
+        viewModelScope.launch {
+            val imagePaths = repository.deleteAiChatThread(threadId)
+            if (imagePaths.isNotEmpty()) {
+                AiChatImageHelper.deleteManagedImages(getApplication(), imagePaths)
+            }
+            _snackbarEvents.tryEmit(SnackbarActionEvent.Plain("履歴を削除しました"))
+        }
+    }
+
+    fun cancelAiChatGeneration() {
+        aiChatRequestId.incrementAndGet()
+        aiChatJob?.cancel()
+        aiChatJob = null
+        aiChatLocalState.update { current ->
+            if (!current.isGenerating && current.statusStageText == null) {
+                current
+            } else {
+                current.copy(isGenerating = false, statusStageText = null)
+            }
+        }
+    }
+
+    fun sendAiChatMessage(
+        rawText: String,
+        pendingImages: List<PendingChatImage>,
+    ) {
+        if (aiChatLocalState.value.isGenerating) return
+        val trimmed = rawText.trim()
+        if (trimmed.isEmpty() && pendingImages.isEmpty()) return
+
+        val key = apiKeyStore.getApiKey()
+        if (key.isBlank()) {
+            _snackbarEvents.tryEmit(
+                SnackbarActionEvent.Plain("設定画面でGemini APIキーを入力してください"),
+            )
+            return
+        }
+
+        val settings = uiState.value.settings
+        val includeDevices = aiChatLocalState.value.includeOwnedDevicesContext
+        val devicesSnapshot = if (includeDevices) uiState.value.allDevices else emptyList()
+        val requestId = aiChatRequestId.incrementAndGet()
+
+        aiChatJob?.cancel()
+        aiChatJob = viewModelScope.launch {
+            aiChatLocalState.update {
+                it.copy(isGenerating = true, statusStageText = null)
+            }
+            try {
+                val savedPaths = AiChatImageHelper.saveManagedChatImages(
+                    context = getApplication(),
+                    images = pendingImages,
+                )
+                val threadId = aiChatLocalState.value.activeThreadId ?: run {
+                    val title = AiChatCodec.deriveThreadTitle(trimmed, savedPaths.size)
+                    val newId = repository.createAiChatThread(title)
+                    aiChatLocalState.update { it.copy(activeThreadId = newId) }
+                    newId
+                }
+
+                val userMsg = AiChatMessageEntity(
+                    threadId = threadId,
+                    role = AiChatMessageEntity.ROLE_USER,
+                    text = trimmed,
+                    imagePathsJson = AiChatCodec.encodeStringList(savedPaths),
+                    createdAt = System.currentTimeMillis(),
+                )
+                repository.appendAiChatMessage(userMsg)
+
+                val historyMessages = repository.getAiChatMessagesOnce(threadId)
+                val inlineImagesForLatest = pendingImages.map {
+                    GeminiChatInlineImage(mimeType = it.mimeType, base64Data = it.toBase64())
+                }
+                val turns = buildTurnsForApi(
+                    messages = historyMessages,
+                    latestInlineImagesOverride = inlineImagesForLatest,
+                )
+
+                val ownedContext = if (includeDevices) {
+                    AiChatCodec.buildOwnedDevicesContext(devicesSnapshot)
+                } else {
+                    ""
+                }
+
+                val result = GeminiChatService.sendChat(
+                    apiKey = key,
+                    modelId = settings.geminiModelId,
+                    turns = turns,
+                    useGrounding = settings.geminiGroundingEnabled,
+                    ownedDevicesContext = ownedContext,
+                    onStatusStage = { stage ->
+                        if (aiChatRequestId.get() == requestId) {
+                            aiChatLocalState.update { it.copy(statusStageText = stage) }
+                        }
+                    },
+                )
+
+                if (aiChatRequestId.get() != requestId) return@launch
+
+                result.onSuccess { reply ->
+                    repository.appendAiChatMessage(
+                        AiChatMessageEntity(
+                            threadId = threadId,
+                            role = AiChatMessageEntity.ROLE_MODEL,
+                            text = reply.answerText,
+                            thoughtText = reply.thoughtText,
+                            sourcesJson = AiChatCodec.encodeSources(reply.sources),
+                            isError = false,
+                            createdAt = System.currentTimeMillis(),
+                        ),
+                    )
+                    reply.fallbackNotice?.let { notice ->
+                        _snackbarEvents.tryEmit(SnackbarActionEvent.Plain(notice))
+                    }
+                }.onFailure { err ->
+                    val errText = err.message?.takeIf { it.isNotBlank() } ?: "回答を取得できませんでした"
+                    repository.appendAiChatMessage(
+                        AiChatMessageEntity(
+                            threadId = threadId,
+                            role = AiChatMessageEntity.ROLE_MODEL,
+                            text = errText,
+                            isError = true,
+                            createdAt = System.currentTimeMillis(),
+                        ),
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } finally {
+                if (aiChatRequestId.get() == requestId) {
+                    aiChatLocalState.update { it.copy(isGenerating = false, statusStageText = null) }
+                }
+            }
+        }
+    }
+
+    fun regenerateLastAiChatReply() {
+        if (aiChatLocalState.value.isGenerating) return
+        val threadId = aiChatLocalState.value.activeThreadId ?: return
+        val key = apiKeyStore.getApiKey()
+        if (key.isBlank()) {
+            _snackbarEvents.tryEmit(
+                SnackbarActionEvent.Plain("設定画面でGemini APIキーを入力してください"),
+            )
+            return
+        }
+
+        val settings = uiState.value.settings
+        val includeDevices = aiChatLocalState.value.includeOwnedDevicesContext
+        val devicesSnapshot = if (includeDevices) uiState.value.allDevices else emptyList()
+        val requestId = aiChatRequestId.incrementAndGet()
+
+        aiChatJob?.cancel()
+        aiChatJob = viewModelScope.launch {
+            aiChatLocalState.update { it.copy(isGenerating = true, statusStageText = null) }
+            try {
+                val existing = repository.getAiChatMessagesOnce(threadId)
+                if (existing.isEmpty()) return@launch
+                val lastMsg = existing.last()
+                if (!lastMsg.isUser) {
+                    repository.deleteAiChatMessage(lastMsg.id)
+                }
+
+                val refreshed = repository.getAiChatMessagesOnce(threadId)
+                if (refreshed.isEmpty() || !refreshed.last().isUser) return@launch
+
+                val turns = buildTurnsForApi(
+                    messages = refreshed,
+                    latestInlineImagesOverride = null,
+                )
+                val ownedContext = if (includeDevices) {
+                    AiChatCodec.buildOwnedDevicesContext(devicesSnapshot)
+                } else {
+                    ""
+                }
+
+                val result = GeminiChatService.sendChat(
+                    apiKey = key,
+                    modelId = settings.geminiModelId,
+                    turns = turns,
+                    useGrounding = settings.geminiGroundingEnabled,
+                    ownedDevicesContext = ownedContext,
+                    onStatusStage = { stage ->
+                        if (aiChatRequestId.get() == requestId) {
+                            aiChatLocalState.update { it.copy(statusStageText = stage) }
+                        }
+                    },
+                )
+
+                if (aiChatRequestId.get() != requestId) return@launch
+
+                result.onSuccess { reply ->
+                    repository.appendAiChatMessage(
+                        AiChatMessageEntity(
+                            threadId = threadId,
+                            role = AiChatMessageEntity.ROLE_MODEL,
+                            text = reply.answerText,
+                            thoughtText = reply.thoughtText,
+                            sourcesJson = AiChatCodec.encodeSources(reply.sources),
+                            isError = false,
+                            createdAt = System.currentTimeMillis(),
+                        ),
+                    )
+                    reply.fallbackNotice?.let { notice ->
+                        _snackbarEvents.tryEmit(SnackbarActionEvent.Plain(notice))
+                    }
+                }.onFailure { err ->
+                    val errText = err.message?.takeIf { it.isNotBlank() } ?: "回答を再生成できませんでした"
+                    repository.appendAiChatMessage(
+                        AiChatMessageEntity(
+                            threadId = threadId,
+                            role = AiChatMessageEntity.ROLE_MODEL,
+                            text = errText,
+                            isError = true,
+                            createdAt = System.currentTimeMillis(),
+                        ),
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } finally {
+                if (aiChatRequestId.get() == requestId) {
+                    aiChatLocalState.update { it.copy(isGenerating = false, statusStageText = null) }
+                }
+            }
+        }
+    }
+
+    private suspend fun buildTurnsForApi(
+        messages: List<AiChatMessageEntity>,
+        latestInlineImagesOverride: List<GeminiChatInlineImage>?,
+    ): List<GeminiChatTurn> {
+        val valid = messages
+            .filterNot { it.isError }
+            .takeLast(GeminiChatService.MAX_HISTORY_TURNS)
+        val lastIdx = valid.lastIndex
+        return valid.mapIndexed { idx, msg ->
+            val images: List<GeminiChatInlineImage> = when {
+                idx == lastIdx && msg.isUser && latestInlineImagesOverride != null -> latestInlineImagesOverride
+                idx >= lastIdx - 2 && msg.isUser && msg.imagePaths.isNotEmpty() -> {
+                    msg.imagePaths.take(3).mapNotNull { path ->
+                        AiChatImageHelper.readFileAsBase64(path)?.let { b64 ->
+                            GeminiChatInlineImage(mimeType = "image/jpeg", base64Data = b64)
+                        }
+                    }
+                }
+                else -> emptyList()
+            }
+            val text = if (msg.text.isBlank() && images.isEmpty() && msg.imagePaths.isNotEmpty()) {
+                "[添付画像${msg.imagePaths.size}枚]"
+            } else {
+                msg.text
+            }
+            GeminiChatTurn(
+                role = msg.role,
+                text = text,
+                inlineImages = images,
+            )
+        }
+    }
+
+    override fun onCleared() {
+        cancelAiChatGeneration()
+        super.onCleared()
+    }
+}

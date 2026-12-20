@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name">マイガジェット＆比較ハブ</string>
+    <string name="nav_home">ホーム</string>
+    <string name="nav_devices">一覧</string>
+    <string name="nav_compare">比較</string>
+    <string name="action_settings">表示と設定</string>
+    <string name="action_add_device">新規端末を追加</string>
+    <string name="action_edit">編集</string>
+    <string name="action_delete">削除</string>
+    <string name="action_back">戻る</string>
+    <string name="action_close">閉じる</string>
+    <string name="action_save">保存</string>
+    <string name="action_cancel">キャンセル</string>
+    <string name="action_open_browser">ブラウザで開く</string>
+    <string name="action_send_to_compare">この端末を比較へ送る</string>
+    <string name="action_change_return_date">返却日を変更</string>
+    <string name="badge_sample_article">サンプル記事</string>
+    <string name="badge_needs_verification">要確認あり</string>
+</resources>
