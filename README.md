@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/icon.png" alt="ガジェットハブ アイコン" width="96" />
+  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png" alt="ガジェットハブ アイコン" width="96" />
   <h1>ガジェットハブ</h1>
   <p>スマホ・タブレット・周辺機器のスペックやメモ、最大3台の比較、持ち物履歴、RSSニュースまでまとめて管理できる Android アプリです。</p>
   <p>
