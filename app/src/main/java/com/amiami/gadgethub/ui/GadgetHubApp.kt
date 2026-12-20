@@ -66,6 +66,7 @@ import com.amiami.gadgethub.ui.components.ReturnTargetEditorDialog
 import com.amiami.gadgethub.ui.components.appTabIcon
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
+import com.amiami.gadgethub.ui.screens.AboutScreen
 import com.amiami.gadgethub.ui.screens.AiChatScreen
 import com.amiami.gadgethub.ui.screens.CompareScreen
 import com.amiami.gadgethub.ui.screens.DeviceDetailScreen
@@ -81,6 +82,7 @@ private sealed interface ActiveSurfaceRoute {
     data object MainTabs : ActiveSurfaceRoute
     data class DeviceDetail(val device: DeviceEntity) : ActiveSurfaceRoute
     data object Settings : ActiveSurfaceRoute
+    data object About : ActiveSurfaceRoute
     data object History : ActiveSurfaceRoute
     data object News : ActiveSurfaceRoute
     data object AiChat : ActiveSurfaceRoute
@@ -162,6 +164,7 @@ fun GadgetHubApp(
 
     val activeRoute: ActiveSurfaceRoute = when {
         uiState.dedicatedRoute == DedicatedRoute.SETTINGS -> ActiveSurfaceRoute.Settings
+        uiState.dedicatedRoute == DedicatedRoute.ABOUT -> ActiveSurfaceRoute.About
         uiState.dedicatedRoute == DedicatedRoute.HISTORY -> ActiveSurfaceRoute.History
         uiState.dedicatedRoute == DedicatedRoute.NEWS -> ActiveSurfaceRoute.News
         uiState.dedicatedRoute == DedicatedRoute.AI_CHAT -> ActiveSurfaceRoute.AiChat
@@ -195,6 +198,7 @@ fun GadgetHubApp(
                             is ActiveSurfaceRoute.MainTabs -> "main_tabs"
                             is ActiveSurfaceRoute.DeviceDetail -> "detail_${route.device.id}"
                             is ActiveSurfaceRoute.Settings -> "settings"
+                            is ActiveSurfaceRoute.About -> "about"
                             is ActiveSurfaceRoute.History -> "history"
                             is ActiveSurfaceRoute.News -> "news"
                             is ActiveSurfaceRoute.AiChat -> "ai_chat"
@@ -202,9 +206,11 @@ fun GadgetHubApp(
                     },
                     transitionSpec = {
                         val enteringSecondary =
-                            targetState !is ActiveSurfaceRoute.MainTabs && initialState is ActiveSurfaceRoute.MainTabs
+                            (targetState !is ActiveSurfaceRoute.MainTabs && initialState is ActiveSurfaceRoute.MainTabs) ||
+                                (targetState is ActiveSurfaceRoute.About && initialState is ActiveSurfaceRoute.Settings)
                         val returningToMain =
-                            targetState is ActiveSurfaceRoute.MainTabs && initialState !is ActiveSurfaceRoute.MainTabs
+                            (targetState is ActiveSurfaceRoute.MainTabs && initialState !is ActiveSurfaceRoute.MainTabs) ||
+                                (targetState is ActiveSurfaceRoute.Settings && initialState is ActiveSurfaceRoute.About)
                         when {
                             enteringSecondary -> {
                                 (slideInHorizontally(motionScheme.defaultSpatialSpec()) { it / 6 } +
@@ -266,7 +272,9 @@ fun GadgetHubApp(
                                 onClearNewsImageCache = viewModel::clearNewsImageCache,
                                 onAddNewsNgWord = viewModel::addNewsNgWord,
                                 onRemoveNewsNgWord = viewModel::removeNewsNgWord,
+                                onToggleShowReturnCountdown = viewModel::setShowReturnCountdown,
                                 onOpenReturnDateEditor = { showReturnDateDialog = true },
+                                onOpenAbout = viewModel::openAbout,
                                 appUpdateState = appUpdateState,
                                 onCheckAppUpdate = { viewModel.checkForAppUpdate(silent = false, forceRecheck = false) },
                                 onRetryAppUpdate = { viewModel.checkForAppUpdate(silent = false, forceRecheck = true) },
@@ -276,6 +284,14 @@ fun GadgetHubApp(
                                 onResetAppearance = viewModel::resetAppearanceDefaults,
                                 onBuildBackupJson = viewModel::buildBackupJson,
                                 onRestoreBackup = viewModel::restoreBackup,
+                                onNotifyMessage = viewModel::showPlainMessage,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+
+                        is ActiveSurfaceRoute.About -> {
+                            AboutScreen(
+                                onBack = viewModel::closeAbout,
                                 onNotifyMessage = viewModel::showPlainMessage,
                                 modifier = Modifier.fillMaxSize(),
                             )

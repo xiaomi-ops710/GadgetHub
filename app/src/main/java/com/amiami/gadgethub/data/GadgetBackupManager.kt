@@ -334,6 +334,7 @@ object GadgetBackupManager {
         put("newsNgWords", JSONArray().apply {
             settings.newsNgWords.forEach { put(it) }
         })
+        put("showReturnCountdown", settings.showReturnCountdown)
         put("returnTargetLabel", settings.returnTargetLabel)
         put("returnTargetDateIso", settings.returnTargetDateIso)
         // Intentionally omits Gemini API key.
@@ -361,6 +362,7 @@ object GadgetBackupManager {
             rssFeeds = if (rssFeeds.isNotEmpty()) rssFeeds else defaults.rssFeeds,
             newsNgWords = NewsNgWordsCodec.fromJsonArray(obj.optJSONArray("newsNgWords")),
             bookmarkedNews = bookmarkedNews,
+            showReturnCountdown = obj.optBoolean("showReturnCountdown", defaults.showReturnCountdown),
             returnTargetLabel = cleanString(obj, "returnTargetLabel").ifBlank { defaults.returnTargetLabel },
             returnTargetDateIso = cleanString(obj, "returnTargetDateIso").ifBlank { defaults.returnTargetDateIso },
         )

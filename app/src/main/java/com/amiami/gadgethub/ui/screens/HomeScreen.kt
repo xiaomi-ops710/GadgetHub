@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
@@ -127,18 +129,20 @@ fun HomeScreen(
                     )
                 },
                 actions = {
-                    IconButton(
-                        onClick = {
-                            haptics.selectionTick()
-                            onOpenReturnDateEditor()
-                        },
-                        modifier = Modifier.testTag("home_return_date_action"),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Today,
-                            contentDescription = "返却予定日を変更",
-                            modifier = Modifier.size(22.dp),
-                        )
+                    if (settings.showReturnCountdown) {
+                        IconButton(
+                            onClick = {
+                                haptics.selectionTick()
+                                onOpenReturnDateEditor()
+                            },
+                            modifier = Modifier.testTag("home_return_date_action"),
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Today,
+                                contentDescription = "返却予定日を変更",
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                     SettingsGearActionButton(
                         onClick = onOpenSettings,
@@ -176,18 +180,20 @@ fun HomeScreen(
                 contentPadding = PaddingValues(top = 4.dp, bottom = bottomContentPadding + 24.dp),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
-            // 1. Minimal Return Countdown Hero Card (animated days + wavy progress spring)
-            item(key = "countdown_card") {
-                ReturnCountdownHeroCard(
-                    targetLabel = settings.returnTargetLabel,
-                    targetDateIso = settings.returnTargetDateIso,
-                    daysRemaining = daysRemaining,
-                    onClick = {
-                        haptics.selectionTick()
-                        onOpenReturnDateEditor()
-                    },
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
+            // 1. Minimal Return Countdown Hero Card (shown only when showReturnCountdown is ON)
+            if (settings.showReturnCountdown) {
+                item(key = "countdown_card") {
+                    ReturnCountdownHeroCard(
+                        targetLabel = settings.returnTargetLabel,
+                        targetDateIso = settings.returnTargetDateIso,
+                        daysRemaining = daysRemaining,
+                        onClick = {
+                            haptics.selectionTick()
+                            onOpenReturnDateEditor()
+                        },
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
             }
 
             // 1.5 Pixel-style quick circular action buttons (4 when AI ON, 3 evenly centered when AI OFF)
@@ -459,6 +465,66 @@ private fun ReturnCountdownHeroCard(
     )
     val interactionSource = remember { MutableInteractionSource() }
 
+    if (isUnset) {
+        Surface(
+            onClick = onClick,
+            interactionSource = interactionSource,
+            modifier = modifier
+                .fillMaxWidth()
+                .expressivePressScale(interactionSource, pressedScale = 0.98f)
+                .testTag("home_countdown_card"),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = AppIcons.EditCalendar,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "返却予定日を設定",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "タップして対象端末と目標日を設定",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Icon(
+                    imageVector = AppIcons.ChevronRight,
+                    contentDescription = "返却予定日を設定",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        return
+    }
+
     Surface(
         onClick = onClick,
         interactionSource = interactionSource,
@@ -500,26 +566,17 @@ private fun ReturnCountdownHeroCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 val primaryReadout = when {
-                    daysRemaining == null -> "未設定"
                     daysRemaining > 0L -> "${daysRemaining}日"
                     daysRemaining == 0L -> "本日"
                     else -> "${-daysRemaining}日超過"
                 }
                 Text(
                     text = primaryReadout,
-                    style = (if (isUnset) {
-                        MaterialTheme.typography.headlineMedium
-                    } else {
-                        MaterialTheme.typography.displayMedium
-                    }).copy(
+                    style = MaterialTheme.typography.displayMedium.copy(
                         fontWeight = FontWeight.Bold,
                         fontFeatureSettings = "tnum",
                     ),
-                    color = if (isUnset) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
                     text = formattedSlashDate,
@@ -527,7 +584,7 @@ private fun ReturnCountdownHeroCard(
                         fontFeatureSettings = "tnum",
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = if (isUnset) 4.dp else 6.dp),
+                    modifier = Modifier.padding(bottom = 6.dp),
                 )
             }
 

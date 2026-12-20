@@ -3,8 +3,8 @@
     <cloud-backup>
         <!-- Exclude encrypted Gemini API key preferences (Android Keystore-bound) -->
         <exclude domain="sharedpref" path="gadget_hub_secure_ai_store.xml" />
-        <!-- Exclude local-only caches and generated media -->
-    　　 <exclude domain="file" path="ai_chat_images" />
+        <!-- Exclude local-only generated media (cache is already excluded by Android) -->
+        <exclude domain="file" path="ai_chat_images" />
         <exclude domain="file" path="coloros_hero_bg" />
     </cloud-backup>
     <device-transfer>

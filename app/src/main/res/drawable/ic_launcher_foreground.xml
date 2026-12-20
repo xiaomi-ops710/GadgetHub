@@ -1,8 +1,63 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/ic_gadget_hub_fg_1797655380733"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!--
+        Transparent foreground motif sized to 58x58dp (scale 0.967 of 60x60dp box)
+        centered at (54, 54) in the 108x108dp adaptive canvas (25dp margin on all sides;
+        comfortably inside the 66dp safe zone and HyperOS/Pixel launcher masks).
+    -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.967"
+        android:scaleY="0.967">
+
+        <!-- Tablet outer bezel (cut cleanly around phone gap halo x>=50.8, y>=31.3) -->
+        <path
+            android:fillColor="#CFE4F9"
+            android:pathData="M29,24 H61.5 A5,5 0 0,1 66.5,29 V31.3 H57.6 A6.8,6.8 0 0,0 50.8,38.1 V84 H29 A5,5 0 0,1 24,79 V29 A5,5 0 0,1 29,24 Z" />
+
+        <!-- Tablet inner screen -->
+        <path
+            android:fillColor="#F7FAFE"
+            android:pathData="M29.6,28.6 H60.9 A2,2 0 0,1 62.9,30.6 V31.3 H57.6 A6.8,6.8 0 0,0 50.8,38.1 V77.6 H29.6 A2,2 0 0,1 27.6,75.6 V30.6 A2,2 0 0,1 29.6,28.6 Z" />
+
+        <!-- Tablet left comparison pill -->
+        <path
+            android:fillColor="#CFE4F9"
+            android:pathData="M40.5,43 H50.8 V65 H40.5 A4,4 0 0,1 36.5,61 V47 A4,4 0 0,1 40.5,43 Z" />
+
+        <!-- Tablet left comparison bars + bottom home pill -->
+        <path
+            android:fillColor="#144565"
+            android:pathData="M40.5,48.2 H43.1 V61.8 H40.5 Z M45.2,45.8 H47.8 V61.8 H45.2 Z M40.2,79.8 H44.2 A1,1 0 0,1 45.2,80.8 A1,1 0 0,1 44.2,81.8 H40.2 A1,1 0 0,1 39.2,80.8 A1,1 0 0,1 40.2,79.8 Z" />
+
+        <!-- Smartphone outer bezel -->
+        <path
+            android:fillColor="#CFE4F9"
+            android:pathData="M58,33.5 H79 A5,5 0 0,1 84,38.5 V79 A5,5 0 0,1 79,84 H58 A5,5 0 0,1 53,79 V38.5 A5,5 0 0,1 58,33.5 Z" />
+
+        <!-- Smartphone inner screen -->
+        <path
+            android:fillColor="#F7FAFE"
+            android:pathData="M59,36.3 H78 A3.2,3.2 0 0,1 81.2,39.5 V78 A3.2,3.2 0 0,1 78,81.2 H59 A3.2,3.2 0 0,1 55.8,78 V39.5 A3.2,3.2 0 0,1 59,36.3 Z" />
+
+        <!-- Smartphone top notch -->
+        <path
+            android:fillColor="#CFE4F9"
+            android:pathData="M61.5,36.3 H75.5 V37.7 A1.8,1.8 0 0,1 73.7,39.5 H63.3 A1.8,1.8 0 0,1 61.5,37.7 Z" />
+
+        <!-- Smartphone right comparison pill -->
+        <path
+            android:fillColor="#CFE4F9"
+            android:pathData="M55.8,43 H65.5 A4,4 0 0,1 69.5,47 V61 A4,4 0 0,1 65.5,65 H55.8 Z" />
+
+        <!-- Smartphone speaker, front camera, right comparison bars, bottom home bar -->
+        <path
+            android:fillColor="#144565"
+            android:pathData="M65.85,37.3 H69.35 A0.55,0.55 0 0,1 69.9,37.85 A0.55,0.55 0 0,1 69.35,38.4 H65.85 A0.55,0.55 0 0,1 65.3,37.85 A0.55,0.55 0 0,1 65.85,37.3 Z M72.4,37.1 A0.75,0.75 0 1,1 72.39,37.1 Z M58.2,45.8 H60.8 V61.8 H58.2 Z M62.9,48.2 H65.5 V61.8 H62.9 Z M64.1,78.7 H72.9 A0.6,0.6 0 0,1 73.5,79.3 A0.6,0.6 0 0,1 72.9,79.9 H64.1 A0.6,0.6 0 0,1 63.5,79.3 A0.6,0.6 0 0,1 64.1,78.7 Z" />
+    </group>
+</vector>

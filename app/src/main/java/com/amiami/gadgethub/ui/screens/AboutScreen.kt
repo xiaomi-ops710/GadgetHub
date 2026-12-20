@@ -1,0 +1,549 @@
+package com.amiami.gadgethub.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.amiami.gadgethub.BuildConfig
+import com.amiami.gadgethub.R
+import com.amiami.gadgethub.data.AppUpdateService
+import com.amiami.gadgethub.data.AppVersionComparator
+import com.amiami.gadgethub.ui.components.ExpressiveSectionLabel
+import com.amiami.gadgethub.ui.components.ExpressiveSettingsRow
+import com.amiami.gadgethub.ui.components.expressiveScallopShape
+import com.amiami.gadgethub.ui.components.segmentedItemShape
+import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
+import com.amiami.gadgethub.ui.icons.AppIcons
+
+private const val GITHUB_REPO_URL = "https://github.com/${AppUpdateService.UPDATE_REPO}"
+private const val GITHUB_RELEASES_URL = "$GITHUB_REPO_URL/releases"
+private const val GITHUB_ISSUES_URL = "$GITHUB_REPO_URL/issues"
+
+private data class OpenSourceLibraryNotice(
+    val name: String,
+    val license: String,
+    val detail: String,
+)
+
+private val OpenSourceNotices = listOf(
+    OpenSourceLibraryNotice(
+        name = "Material Symbols Rounded",
+        license = "Apache License 2.0",
+        detail = "Google Fonts 公式アイコンセット",
+    ),
+    OpenSourceLibraryNotice(
+        name = "Jetpack Compose & Material Design 3",
+        license = "Apache License 2.0",
+        detail = "UIフレームワーク・Material 3 Expressive コンポーネント",
+    ),
+    OpenSourceLibraryNotice(
+        name = "AndroidX Room & Jetpack DataStore",
+        license = "Apache License 2.0",
+        detail = "端末内データベース・設定永続化",
+    ),
+    OpenSourceLibraryNotice(
+        name = "Kotlin & Kotlinx Coroutines",
+        license = "Apache License 2.0",
+        detail = "言語ランタイム・非同期処理",
+    ),
+    OpenSourceLibraryNotice(
+        name = "AndroidX Core / Lifecycle / Activity",
+        license = "Apache License 2.0",
+        detail = "Android 基盤ライブラリ・FileProvider",
+    ),
+    OpenSourceLibraryNotice(
+        name = "JUnit 4 & Robolectric",
+        license = "EPL 1.0 / MIT License",
+        detail = "ローカルユニットテスト実行基盤",
+    ),
+)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun AboutScreen(
+    onBack: () -> Unit,
+    onNotifyMessage: (String) -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    BackHandler(onBack = onBack)
+
+    val context = LocalContext.current
+    val haptics = rememberAppHaptics()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val appName = stringResource(id = R.string.app_name)
+    val versionDisplay = AppVersionComparator.formatDisplayVersion(BuildConfig.VERSION_NAME)
+    val buildNumber = BuildConfig.VERSION_CODE
+
+    val openExternalUrl: (String) -> Unit = { url ->
+        haptics.selectionTick()
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }.onFailure {
+            onNotifyMessage("外部ブラウザを開けませんでした")
+        }
+    }
+
+    Scaffold(
+        modifier = modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection)
+            .testTag("about_screen"),
+        contentWindowInsets = WindowInsets.statusBars,
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            LargeFlexibleTopAppBar(
+                navigationIcon = {
+                    IconButton(
+                        onClick = {
+                            haptics.selectionTick()
+                            onBack()
+                        },
+                        modifier = Modifier.testTag("about_back_button"),
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.ArrowBack,
+                            contentDescription = "設定へ戻る",
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                },
+                title = {
+                    Text(
+                        text = "このアプリについて",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                ),
+                scrollBehavior = scrollBehavior,
+            )
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 640.dp)
+                    .windowInsetsPadding(WindowInsets.navigationBars),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 8.dp,
+                    bottom = 36.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                // 1. Material 3 Expressive Hero Card
+                item(key = "about_hero") {
+                    AboutHeroCard(
+                        appName = appName,
+                        versionDisplay = versionDisplay,
+                        buildNumber = buildNumber,
+                    )
+                }
+
+                // 2. リンク (GitHub Repo / Releases / Issues)
+                item(key = "about_links") {
+                    Column {
+                        ExpressiveSectionLabel("リンク")
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            ExpressiveSettingsRow(
+                                title = "GitHub リポジトリ",
+                                subtitle = AppUpdateService.UPDATE_REPO,
+                                leadingIcon = AppIcons.Devices,
+                                iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                shape = segmentedItemShape(index = 0, count = 3),
+                                onClick = { openExternalUrl(GITHUB_REPO_URL) },
+                                trailing = {
+                                    Icon(
+                                        imageVector = AppIcons.OpenInNew,
+                                        contentDescription = "GitHubリポジトリを開く",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                modifier = Modifier.testTag("about_link_github_repo"),
+                            )
+                            ExpressiveSettingsRow(
+                                title = "リリース一覧",
+                                subtitle = "更新履歴と配布APKを確認",
+                                leadingIcon = AppIcons.RestartAlt,
+                                iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                shape = segmentedItemShape(index = 1, count = 3),
+                                onClick = { openExternalUrl(GITHUB_RELEASES_URL) },
+                                trailing = {
+                                    Icon(
+                                        imageVector = AppIcons.OpenInNew,
+                                        contentDescription = "リリース一覧を開く",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                modifier = Modifier.testTag("about_link_releases"),
+                            )
+                            ExpressiveSettingsRow(
+                                title = "不具合報告・要望（Issues）",
+                                subtitle = "バグ報告や機能リクエストを投稿",
+                                leadingIcon = AppIcons.Info,
+                                iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                shape = segmentedItemShape(index = 2, count = 3),
+                                onClick = { openExternalUrl(GITHUB_ISSUES_URL) },
+                                trailing = {
+                                    Icon(
+                                        imageVector = AppIcons.OpenInNew,
+                                        contentDescription = "Issuesを開く",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                modifier = Modifier.testTag("about_link_issues"),
+                            )
+                        }
+                    }
+                }
+
+                // 3. プライバシーとデータ保存
+                item(key = "about_privacy") {
+                    Column {
+                        ExpressiveSectionLabel("プライバシーとデータ保存")
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            AboutInfoSegmentCard(
+                                icon = AppIcons.CloudOff,
+                                iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                title = "端末内ローカル保存",
+                                body = "登録した端末・比較リスト・持ち物履歴・設定はすべて端末内（Room / DataStore）に保存され、外部サーバーへ自動送信されません。",
+                                shape = segmentedItemShape(index = 0, count = 3),
+                            )
+                            AboutInfoSegmentCard(
+                                icon = AppIcons.Key,
+                                iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                title = "APIキーの暗号化保護",
+                                body = "AI機能で登録した Gemini APIキーは Android Keystore（AES-GCM）を用いて暗号化して保管されます。AI機能を使用しない限り通信は発生しません。",
+                                shape = segmentedItemShape(index = 1, count = 3),
+                            )
+                            AboutInfoSegmentCard(
+                                icon = AppIcons.Backup,
+                                iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                title = "JSONバックアップの除外項目",
+                                body = "バックアップJSONファイルには端末データ・比較・持ち物履歴・設定のみが含まれ、APIキーおよび端末・背景の画像ファイルは書き出されません。",
+                                shape = segmentedItemShape(index = 2, count = 3),
+                            )
+                        }
+                    }
+                }
+
+                // 4. 免責事項
+                item(key = "about_disclaimer") {
+                    Column {
+                        ExpressiveSectionLabel("免責事項")
+                        Surface(
+                            shape = segmentedItemShape(index = 0, count = 1),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 15.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "デバイス詳細の「Nothing OS」「ColorOS」「HyperOS」等の表示スタイルは、各OSのUI意匠から着想を得た非公式のオマージュ表現であり、各メーカーおよび関連企業とは一切関係ありません。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = "各社の公式ブランドロゴ・商標画像アセットはアプリ内に同梱していません。記載されている製品名・OS名等は各社の商標または登録商標です。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 5. ライセンス表記・オープンソース
+                item(key = "about_licenses") {
+                    Column {
+                        ExpressiveSectionLabel("ライセンス表記・オープンソース")
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            OpenSourceNotices.forEachIndexed { index, notice ->
+                                Surface(
+                                    shape = segmentedItemShape(index = index, count = OpenSourceNotices.size),
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                text = notice.name,
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontWeight = FontWeight.Medium,
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = notice.detail,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                                        ) {
+                                            Text(
+                                                text = notice.license,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Medium,
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutHeroCard(
+    appName: String,
+    versionDisplay: String,
+    buildNumber: Int,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val scallopShape = expressiveScallopShape(lobes = 10, depthFraction = 0.056f)
+
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = scheme.surfaceContainerLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("about_hero_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Expressive scalloped tonal halo framing the crisp vector launcher icon
+            Box(
+                modifier = Modifier
+                    .size(104.dp)
+                    .clip(scallopShape)
+                    .background(scheme.primaryContainer.copy(alpha = 0.65f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(20.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_launcher_background),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_launcher_foreground),
+                        contentDescription = appName,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+
+            Text(
+                text = appName,
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = scheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(scheme.primaryContainer)
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                        .testTag("about_version_badge"),
+                ) {
+                    Text(
+                        text = versionDisplay,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = scheme.onPrimaryContainer,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(scheme.surfaceContainerHigh)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .testTag("about_build_badge"),
+                ) {
+                    Text(
+                        text = "Build $buildNumber",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Text(
+                text = "手持ち・気になるガジェットのスペック管理、端末比較、持ち物履歴、最新ニュースをひとつの端末内で整理できるガジェット管理アプリです。",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutInfoSegmentCard(
+    icon: ImageVector,
+    iconContainerColor: Color,
+    iconTint: Color,
+    title: String,
+    body: String,
+    shape: androidx.compose.ui.graphics.Shape,
+) {
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(iconContainerColor),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = body,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}

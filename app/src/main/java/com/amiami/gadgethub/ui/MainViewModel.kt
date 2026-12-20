@@ -90,6 +90,7 @@ enum class AppTab(val label: String) {
 enum class DedicatedRoute {
     NONE,
     SETTINGS,
+    ABOUT,
     HISTORY,
     NEWS,
     AI_CHAT,
@@ -570,6 +571,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeSettings() {
         localOverrides.update { it.copy(dedicatedRoute = DedicatedRoute.NONE) }
+    }
+
+    fun openAbout() {
+        localOverrides.update { it.copy(dedicatedRoute = DedicatedRoute.ABOUT) }
+    }
+
+    fun closeAbout() {
+        localOverrides.update { it.copy(dedicatedRoute = DedicatedRoute.SETTINGS) }
     }
 
     fun openHistory() {
@@ -1777,6 +1786,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _snackbarEvents.tryEmit(
                 SnackbarActionEvent.Plain("外観と操作設定を標準に戻しました"),
             )
+        }
+    }
+
+    fun setShowReturnCountdown(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setShowReturnCountdown(enabled)
         }
     }
 

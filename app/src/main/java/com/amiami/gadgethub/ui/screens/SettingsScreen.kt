@@ -5,10 +5,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -46,7 +49,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -101,13 +103,13 @@ import com.amiami.gadgethub.ui.components.ExpressiveConnectedButtonGroup
 import com.amiami.gadgethub.ui.components.ExpressiveSectionLabel
 import com.amiami.gadgethub.ui.components.ExpressiveSettingsRow
 import com.amiami.gadgethub.ui.components.ExpressiveSwitch
+import com.amiami.gadgethub.ui.components.M3EThemePreviewIllustration
 import com.amiami.gadgethub.ui.components.expressivePressScale
 import com.amiami.gadgethub.ui.components.segmentedItemShape
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
 import com.amiami.gadgethub.ui.theme.LocalIsDarkTheme
 import com.amiami.gadgethub.ui.theme.accentPaletteFor
-import com.amiami.gadgethub.util.DateUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -151,7 +153,9 @@ fun SettingsScreen(
     onClearNewsImageCache: () -> Unit,
     onAddNewsNgWord: (String) -> Unit = {},
     onRemoveNewsNgWord: (String) -> Unit = {},
+    onToggleShowReturnCountdown: (Boolean) -> Unit = {},
     onOpenReturnDateEditor: () -> Unit,
+    onOpenAbout: () -> Unit = {},
     appUpdateState: AppUpdateUiState = AppUpdateUiState(),
     onCheckAppUpdate: () -> Unit = {},
     onRetryAppUpdate: () -> Unit = onCheckAppUpdate,
@@ -330,17 +334,16 @@ fun SettingsScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                // 1. Pixel "Wallpaper & style" live mini preview + color source switcher + 3-tone swatches + Dark theme toggle
+                // 1. テーマ (M3E Theme Preview Illustration + 壁紙カラー / 基本カラー + パレット)
                 item(key = "wallpaper_style_section") {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MiniThemeLivePreviewCard(
+                        M3EThemePreviewIllustration(
                             isDark = isDark,
                             accentLabel = if (effectiveDynamic) {
                                 "壁紙カラー"
                             } else {
                                 settings.accentPreset.label
                             },
-                            returnTargetDateIso = settings.returnTargetDateIso,
                         )
 
                         // 2-segment connected pill switcher: 壁紙カラー / 基本カラー
@@ -565,7 +568,93 @@ fun SettingsScreen(
                     }
                 }
 
-                // 4. AI連携
+                // 4. ホーム表示 (Return Countdown visibility toggle + animated target/date row)
+                item(key = "home_display_group") {
+                    val homeMotion = MaterialTheme.motionScheme
+                    Column {
+                        ExpressiveSectionLabel("ホーム表示")
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            ExpressiveSettingsRow(
+                                title = "返却予定日を表示",
+                                subtitle = if (settings.showReturnCountdown) {
+                                    "ホーム上部にカウントダウンを表示"
+                                } else {
+                                    "ホームから非表示（設定内容は保持）"
+                                },
+                                leadingIcon = AppIcons.Today,
+                                iconContainerColor = if (settings.showReturnCountdown) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                iconTint = if (settings.showReturnCountdown) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                shape = if (settings.showReturnCountdown) {
+                                    segmentedItemShape(index = 0, count = 2)
+                                } else {
+                                    segmentedItemShape(index = 0, count = 1)
+                                },
+                                onClick = {
+                                    val next = !settings.showReturnCountdown
+                                    haptics.toggle(next)
+                                    onToggleShowReturnCountdown(next)
+                                },
+                                trailing = {
+                                    ExpressiveSwitch(
+                                        checked = settings.showReturnCountdown,
+                                        onCheckedChange = onToggleShowReturnCountdown,
+                                        modifier = Modifier.testTag("settings_show_return_countdown_switch"),
+                                    )
+                                },
+                                modifier = Modifier.testTag("settings_show_return_countdown_row"),
+                            )
+
+                            AnimatedVisibility(
+                                visible = settings.showReturnCountdown,
+                                enter = expandVertically(homeMotion.defaultSpatialSpec()) +
+                                    fadeIn(homeMotion.defaultEffectsSpec()),
+                                exit = shrinkVertically(homeMotion.fastSpatialSpec()) +
+                                    fadeOut(homeMotion.fastEffectsSpec()),
+                            ) {
+                                val returnRowSubtitle = if (settings.returnTargetDateIso.isBlank()) {
+                                    "未設定 · タップして対象と日付を設定"
+                                } else {
+                                    val cleanReturnLabel = settings.returnTargetLabel
+                                        .replace("返却目標", "")
+                                        .trim()
+                                        .ifBlank { "返却目標" }
+                                    "$cleanReturnLabel · ${settings.returnTargetDateIso.replace("-", "/")}"
+                                }
+                                ExpressiveSettingsRow(
+                                    title = "対象・日付を設定",
+                                    subtitle = returnRowSubtitle,
+                                    leadingIcon = AppIcons.EditCalendar,
+                                    iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    shape = segmentedItemShape(index = 1, count = 2),
+                                    onClick = {
+                                        haptics.selectionTick()
+                                        onOpenReturnDateEditor()
+                                    },
+                                    trailing = {
+                                        Icon(
+                                            imageVector = AppIcons.ChevronRight,
+                                            contentDescription = "返却予定日を変更",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("settings_edit_return_date_button"),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 5. AI連携 (sub-items collapse via AnimatedVisibility when OFF)
                 item(key = "gemini_ai_group") {
                     SettingsGeminiAiSection(
                         settings = settings,
@@ -585,7 +674,7 @@ fun SettingsScreen(
                     )
                 }
 
-                // 5. ニュースソース（RSS）
+                // 6. ニュース（RSS）
                 item(key = "rss_news_group") {
                     SettingsRssNewsSection(
                         feeds = settings.rssFeeds,
@@ -601,42 +690,55 @@ fun SettingsScreen(
                     )
                 }
 
-                // 6. アプリ (Return date + App updates + Local storage status)
-                item(key = "app_group") {
+                // 7. データ管理 (JSON Backup & Restore)
+                item(key = "data_management_group") {
                     Column {
-                        ExpressiveSectionLabel("アプリ")
+                        ExpressiveSectionLabel("データ管理")
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            val returnRowSubtitle = if (settings.returnTargetDateIso.isBlank()) {
-                                "未設定 · タップして目標日を設定"
-                            } else {
-                                val cleanReturnLabel = settings.returnTargetLabel
-                                    .replace("返却目標", "")
-                                    .trim()
-                                    .ifBlank { "返却目標" }
-                                "$cleanReturnLabel · ${settings.returnTargetDateIso.replace("-", "/")}"
-                            }
                             ExpressiveSettingsRow(
-                                title = "返却予定日",
-                                subtitle = returnRowSubtitle,
-                                leadingIcon = AppIcons.Today,
+                                title = "バックアップを書き出し",
+                                subtitle = "端末・比較・設定をJSON保存（APIキー・画像除外）",
+                                leadingIcon = AppIcons.Backup,
                                 iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                shape = segmentedItemShape(index = 0, count = 3),
+                                shape = segmentedItemShape(index = 0, count = 2),
                                 onClick = {
-                                    haptics.selectionTick()
-                                    onOpenReturnDateEditor()
+                                    if (!isBackupBusy) {
+                                        haptics.selectionTick()
+                                        exportBackupLauncher.launch(
+                                            GadgetBackupManager.defaultBackupFileName(),
+                                        )
+                                    }
                                 },
-                                trailing = {
-                                    Icon(
-                                        imageVector = AppIcons.EditCalendar,
-                                        contentDescription = "返却予定日を変更",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                },
-                                modifier = Modifier.testTag("settings_edit_return_date_button"),
+                                modifier = Modifier.testTag("settings_backup_export_row"),
                             )
 
+                            ExpressiveSettingsRow(
+                                title = "バックアップから復元",
+                                subtitle = "JSONファイルから追加マージまたは上書き復元",
+                                leadingIcon = AppIcons.Restore,
+                                iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                shape = segmentedItemShape(index = 1, count = 2),
+                                onClick = {
+                                    if (!isBackupBusy) {
+                                        haptics.selectionTick()
+                                        importBackupLauncher.launch(
+                                            arrayOf("application/json", "text/plain", "*/*"),
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.testTag("settings_backup_import_row"),
+                            )
+                        }
+                    }
+                }
+
+                // 8. アプリ・その他 (Check for updates + About app at very bottom)
+                item(key = "app_other_group") {
+                    Column {
+                        ExpressiveSectionLabel("アプリ・その他")
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             val isDownloadingUpdate = appUpdateState.status == AppUpdateCheckStatus.DOWNLOADING
                             val isReadyToInstall = appUpdateState.status == AppUpdateCheckStatus.READY_TO_INSTALL ||
                                 appUpdateState.status == AppUpdateCheckStatus.NEEDS_INSTALL_PERMISSION
@@ -664,7 +766,7 @@ fun SettingsScreen(
                                 }
                             }
                             ExpressiveSettingsRow(
-                                title = "アプリの更新",
+                                title = "アップデートを確認",
                                 subtitle = updateSubtitle,
                                 leadingIcon = AppIcons.RestartAlt,
                                 iconContainerColor = if (hasNewRelease || isDownloadingUpdate || isReadyToInstall) {
@@ -677,7 +779,7 @@ fun SettingsScreen(
                                 } else {
                                     MaterialTheme.colorScheme.onSecondaryContainer
                                 },
-                                shape = segmentedItemShape(index = 1, count = 3),
+                                shape = segmentedItemShape(index = 0, count = 2),
                                 onClick = {
                                     haptics.selectionTick()
                                     showAppUpdateSheet = true
@@ -727,7 +829,7 @@ fun SettingsScreen(
                                             }
                                             Icon(
                                                 imageVector = AppIcons.ChevronRight,
-                                                contentDescription = "アプリの更新を確認",
+                                                contentDescription = "アップデートを確認",
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier.size(20.dp),
                                             )
@@ -738,56 +840,25 @@ fun SettingsScreen(
                             )
 
                             ExpressiveSettingsRow(
-                                title = "データ保存",
-                                subtitle = "端末内ローカル保存（APIキー暗号化）",
-                                leadingIcon = AppIcons.CloudOff,
+                                title = "このアプリについて",
+                                subtitle = "バージョン・GitHub・データ保存・ライセンス",
+                                leadingIcon = AppIcons.Info,
                                 iconContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                shape = segmentedItemShape(index = 2, count = 3),
-                            )
-                        }
-                    }
-                }
-
-                // 7. データ管理 (JSON Backup & Restore)
-                item(key = "data_management_group") {
-                    Column {
-                        ExpressiveSectionLabel("データ管理")
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            ExpressiveSettingsRow(
-                                title = "バックアップを書き出し",
-                                subtitle = "端末・比較・設定をJSON保存（APIキー・画像除外）",
-                                leadingIcon = AppIcons.Backup,
-                                iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                shape = segmentedItemShape(index = 0, count = 2),
-                                onClick = {
-                                    if (!isBackupBusy) {
-                                        haptics.selectionTick()
-                                        exportBackupLauncher.launch(
-                                            GadgetBackupManager.defaultBackupFileName(),
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.testTag("settings_backup_export_row"),
-                            )
-
-                            ExpressiveSettingsRow(
-                                title = "バックアップから復元",
-                                subtitle = "JSONファイルから追加マージまたは上書き復元",
-                                leadingIcon = AppIcons.Restore,
-                                iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
                                 shape = segmentedItemShape(index = 1, count = 2),
                                 onClick = {
-                                    if (!isBackupBusy) {
-                                        haptics.selectionTick()
-                                        importBackupLauncher.launch(
-                                            arrayOf("application/json", "text/plain", "*/*"),
-                                        )
-                                    }
+                                    haptics.selectionTick()
+                                    onOpenAbout()
                                 },
-                                modifier = Modifier.testTag("settings_backup_import_row"),
+                                trailing = {
+                                    Icon(
+                                        imageVector = AppIcons.ChevronRight,
+                                        contentDescription = "このアプリについてを開く",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                },
+                                modifier = Modifier.testTag("settings_about_row"),
                             )
                         }
                     }
@@ -940,250 +1011,7 @@ fun SettingsScreen(
     }
 }
 
-/**
- * Live miniature preview card inspired by Pixel "Wallpaper & style".
- * Immediately reflects Light/Dark, Pure Black, Dynamic Color, and all 8 AccentColorPresets.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun MiniThemeLivePreviewCard(
-    isDark: Boolean,
-    accentLabel: String,
-    returnTargetDateIso: String,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val daysRemaining = remember(returnTargetDateIso) {
-        DateUtils.daysUntilIsoDate(returnTargetDateIso)
-    }
-    val countdownText = when {
-        daysRemaining == null -> "--日"
-        daysRemaining > 0 -> "${daysRemaining}日"
-        daysRemaining == 0L -> "本日"
-        else -> "${-daysRemaining}日超過"
-    }
-    val countdownProgress = when {
-        daysRemaining == null -> 0f
-        daysRemaining <= 0 -> 1f
-        else -> (1f - (daysRemaining.coerceIn(0L, 730L) / 730f)).coerceIn(0.08f, 1f)
-    }
 
-    Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = scheme.surfaceContainerLow,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("settings_live_preview_card"),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // Mini device frame surface showing live app background + card + switch + floating capsule
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = scheme.background,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    // Mini top bar
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "ガジェットハブ",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = scheme.onBackground,
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(scheme.primaryContainer)
-                                    .padding(horizontal = 8.dp, vertical = 3.dp),
-                            ) {
-                                Text(
-                                    text = accentLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = scheme.onPrimaryContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(scheme.surfaceContainerHigh),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.Settings,
-                                    contentDescription = null,
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(12.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    // Mini countdown + toggle row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = scheme.surfaceContainer,
-                            modifier = Modifier.weight(1.35f),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = countdownText,
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                    color = scheme.onSurface,
-                                )
-                                LinearWavyProgressIndicator(
-                                    progress = { countdownProgress },
-                                    color = scheme.primary,
-                                    trackColor = scheme.surfaceContainerHighest,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = scheme.surfaceContainer,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                horizontalAlignment = Alignment.Start,
-                            ) {
-                                // Mini M3E Switch visual
-                                Box(
-                                    modifier = Modifier
-                                        .width(34.dp)
-                                        .height(20.dp)
-                                        .clip(CircleShape)
-                                        .background(scheme.primary)
-                                        .padding(2.dp),
-                                    contentAlignment = Alignment.CenterEnd,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(16.dp)
-                                            .clip(CircleShape)
-                                            .background(scheme.onPrimary),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = AppIcons.Check,
-                                            contentDescription = null,
-                                            tint = scheme.primary,
-                                            modifier = Modifier.size(10.dp),
-                                        )
-                                    }
-                                }
-                                // Mini primary pill CTA
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(20.dp)
-                                        .clip(CircleShape)
-                                        .background(scheme.secondaryContainer),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = "比較",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = scheme.onSecondaryContainer,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Mini Pixel "Now Playing" floating capsule preview
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (isDark) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest,
-                            shadowElevation = 2.dp,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(scheme.primary)
-                                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.Home,
-                                        contentDescription = null,
-                                        tint = scheme.onPrimary,
-                                        modifier = Modifier.size(12.dp),
-                                    )
-                                    Text(
-                                        text = "ホーム",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                        ),
-                                        color = scheme.onPrimary,
-                                    )
-                                }
-                                Icon(
-                                    imageVector = AppIcons.Devices,
-                                    contentDescription = null,
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .padding(horizontal = 4.dp)
-                                        .size(12.dp),
-                                )
-                                Icon(
-                                    imageVector = AppIcons.CompareArrows,
-                                    contentDescription = null,
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .padding(horizontal = 4.dp)
-                                        .size(12.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun WallpaperColorSummaryCard(

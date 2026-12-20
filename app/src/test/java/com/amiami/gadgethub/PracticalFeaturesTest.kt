@@ -762,11 +762,35 @@ class PracticalFeaturesTest {
             settings = AppSettings(
                 newsNgWords = listOf("PR:", "ネタバレ"),
                 bookmarkedNews = listOf(bookmark),
+                showReturnCountdown = true,
+                returnTargetLabel = "契約端末",
+                returnTargetDateIso = "2027-06-30",
             ),
         )
         val parsed = GadgetBackupManager.parseBackupJson(json).getOrThrow()
         assertEquals(listOf("PR:", "ネタバレ"), parsed.settings?.newsNgWords)
         assertEquals(1, parsed.bookmarkedNews.size)
         assertEquals("https://example.com/android18", parsed.bookmarkedNews.first().sourceUrl)
+        assertEquals(true, parsed.settings?.showReturnCountdown)
+        assertEquals("契約端末", parsed.settings?.returnTargetLabel)
+        assertEquals("2027-06-30", parsed.settings?.returnTargetDateIso)
+
+        // Old backup JSON without showReturnCountdown key must default safely to false
+        val legacyWithoutToggle = """
+            {
+              "schemaVersion": 2,
+              "appId": "my_gadget_hub",
+              "devices": [],
+              "settings": {
+                "themeMode": "SYSTEM",
+                "returnTargetLabel": "旧端末",
+                "returnTargetDateIso": "2027-03-01"
+              }
+            }
+        """.trimIndent()
+        val legacyParsed = GadgetBackupManager.parseBackupJson(legacyWithoutToggle).getOrThrow()
+        assertEquals(false, legacyParsed.settings?.showReturnCountdown)
+        assertEquals("旧端末", legacyParsed.settings?.returnTargetLabel)
+        assertEquals("2027-03-01", legacyParsed.settings?.returnTargetDateIso)
     }
 }

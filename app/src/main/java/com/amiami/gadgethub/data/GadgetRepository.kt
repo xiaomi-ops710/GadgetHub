@@ -129,6 +129,10 @@ class GadgetRepository(
         preferencesRepository.saveBookmarkedNews(articles)
     }
 
+    suspend fun setShowReturnCountdown(enabled: Boolean) {
+        preferencesRepository.setShowReturnCountdown(enabled)
+    }
+
     suspend fun setReturnTarget(label: String, dateIso: String) {
         preferencesRepository.setReturnTarget(label, dateIso)
     }

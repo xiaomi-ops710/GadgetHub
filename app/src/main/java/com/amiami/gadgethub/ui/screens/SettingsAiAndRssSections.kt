@@ -631,7 +631,7 @@ fun SettingsRssNewsSection(
     var showAddNgWordDialog by remember { mutableStateOf(false) }
 
     Column {
-        ExpressiveSectionLabel("ニュースソース（RSS）")
+        ExpressiveSectionLabel("ニュース（RSS）")
         val totalRows = feeds.size + 3
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             feeds.forEachIndexed { index, feed ->

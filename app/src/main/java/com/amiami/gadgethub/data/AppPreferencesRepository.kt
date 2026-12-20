@@ -377,6 +377,7 @@ data class AppSettings(
     val rssFeeds: List<RssFeedSource> = DefaultRssFeeds.initial,
     val newsNgWords: List<String> = emptyList(),
     val bookmarkedNews: List<BookmarkedNewsArticle> = emptyList(),
+    val showReturnCountdown: Boolean = false,
     val returnTargetLabel: String = "",
     val returnTargetDateIso: String = "",
 )
@@ -399,6 +400,7 @@ class AppPreferencesRepository(private val context: Context) {
         val RSS_FEEDS_JSON = stringPreferencesKey("rss_feeds_json")
         val NEWS_NG_WORDS_JSON = stringPreferencesKey("news_ng_words_json")
         val BOOKMARKED_NEWS_JSON = stringPreferencesKey("bookmarked_news_json")
+        val SHOW_RETURN_COUNTDOWN = booleanPreferencesKey("show_return_countdown")
         val RETURN_TARGET_LABEL = stringPreferencesKey("return_target_label")
         val RETURN_TARGET_DATE = stringPreferencesKey("return_target_date_iso")
         val INITIAL_SEED_DONE = booleanPreferencesKey("initial_seed_done")
@@ -427,6 +429,7 @@ class AppPreferencesRepository(private val context: Context) {
                 rssFeeds = DefaultRssFeeds.deserialize(prefs[Keys.RSS_FEEDS_JSON]),
                 newsNgWords = NewsNgWordsCodec.deserialize(prefs[Keys.NEWS_NG_WORDS_JSON]),
                 bookmarkedNews = BookmarkedNewsCodec.deserialize(prefs[Keys.BOOKMARKED_NEWS_JSON]),
+                showReturnCountdown = prefs[Keys.SHOW_RETURN_COUNTDOWN] ?: false,
                 returnTargetLabel = prefs[Keys.RETURN_TARGET_LABEL].orEmpty(),
                 returnTargetDateIso = prefs[Keys.RETURN_TARGET_DATE].orEmpty(),
             )
@@ -552,6 +555,12 @@ class AppPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setShowReturnCountdown(enabled: Boolean) {
+        context.appPreferencesDataStore.edit { prefs ->
+            prefs[Keys.SHOW_RETURN_COUNTDOWN] = enabled
+        }
+    }
+
     suspend fun setReturnTarget(label: String, dateIso: String) {
         context.appPreferencesDataStore.edit { prefs ->
             prefs[Keys.RETURN_TARGET_LABEL] = label.trim()
@@ -603,6 +612,7 @@ class AppPreferencesRepository(private val context: Context) {
             prefs[Keys.RSS_FEEDS_JSON] = DefaultRssFeeds.serialize(settings.rssFeeds)
             prefs[Keys.NEWS_NG_WORDS_JSON] = NewsNgWordsCodec.serialize(settings.newsNgWords)
             prefs[Keys.BOOKMARKED_NEWS_JSON] = BookmarkedNewsCodec.serialize(settings.bookmarkedNews)
+            prefs[Keys.SHOW_RETURN_COUNTDOWN] = settings.showReturnCountdown
             prefs[Keys.RETURN_TARGET_LABEL] = settings.returnTargetLabel.trim()
             prefs[Keys.RETURN_TARGET_DATE] = settings.returnTargetDateIso.trim()
         }

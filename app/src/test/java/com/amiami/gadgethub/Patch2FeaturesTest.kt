@@ -69,6 +69,7 @@ class Patch2FeaturesTest {
     fun cleanInstallDefaults_startEmptyWithAiDisabledAndNoPersonalReturnTarget() {
         val settings = AppSettings()
         assertEquals(false, settings.aiEnabled)
+        assertEquals(false, settings.showReturnCountdown)
         assertEquals("", settings.returnTargetLabel)
         assertEquals("", settings.returnTargetDateIso)
         assertTrue(settings.newsNgWords.isEmpty())
