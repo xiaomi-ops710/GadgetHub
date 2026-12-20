@@ -3,7 +3,6 @@
     <!-- Exclude encrypted Gemini API key preferences (Android Keystore-bound) -->
     <exclude domain="sharedpref" path="gadget_hub_secure_ai_store.xml" />
     <!-- Exclude local-only caches and generated media -->
-    <exclude domain="cache" path="." />
     <exclude domain="file" path="ai_chat_images" />
     <exclude domain="file" path="coloros_hero_bg" />
 </full-backup-content>
