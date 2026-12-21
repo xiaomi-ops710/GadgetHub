@@ -5,15 +5,16 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <!--
-        Transparent foreground motif sized to 58x58dp (scale 0.967 of 60x60dp box)
-        centered at (54, 54) in the 108x108dp adaptive canvas (25dp margin on all sides;
-        comfortably inside the 66dp safe zone and HyperOS/Pixel launcher masks).
+        Transparent foreground motif sized to 44.4x42.0dp (scaleX=0.74, scaleY=0.70 of 60x60dp box)
+        centered at (54, 54) in the 108x108dp adaptive canvas.
+        Bounding-box corner diagonal radius from (54, 54) is 30.56dp (rounded outer corners ~29.1dp),
+        staying comfortably inside both the 66dp safe circle (r=33dp) and 72dp AOSP circle mask (r=36dp).
     -->
     <group
         android:pivotX="54"
         android:pivotY="54"
-        android:scaleX="0.967"
-        android:scaleY="0.967">
+        android:scaleX="0.74"
+        android:scaleY="0.70">
 
         <!-- Tablet outer bezel (cut cleanly around phone gap halo x>=50.8, y>=31.3) -->
         <path

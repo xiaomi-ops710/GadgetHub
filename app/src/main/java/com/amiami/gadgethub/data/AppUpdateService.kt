@@ -508,10 +508,14 @@ object ApkInstallerHelper {
     }
 
     fun buildUnknownSourcesSettingsIntent(context: Context): Intent {
-        return Intent(
-            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-            Uri.parse("package:${context.packageName}"),
-        ).apply {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}"),
+            )
+        } else {
+            Intent(Settings.ACTION_SECURITY_SETTINGS)
+        }.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
     }

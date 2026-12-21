@@ -326,20 +326,5 @@ fun AddDeviceFabMenu(
             },
             modifier = Modifier.testTag("fab_menu_add_tablet"),
         )
-        FloatingActionButtonMenuItem(
-            onClick = {
-                haptics.selectionTick()
-                onExpandedChange(false)
-                onAddDevice(DeviceCategory.SMARTPHONE, DeviceOwnershipStatus.WISHLIST)
-            },
-            text = { Text("ほしい端末を追加") },
-            icon = {
-                Icon(
-                    imageVector = AppIcons.BookmarkAdd,
-                    contentDescription = null,
-                )
-            },
-            modifier = Modifier.testTag("fab_menu_add_candidate"),
-        )
     }
 }

@@ -55,6 +55,8 @@ fun DeviceImagePickerSheet(
     onDismiss: () -> Unit,
     onBitmapSelected: (Bitmap) -> Unit,
     onEditCurrentCutout: (() -> Unit)? = null,
+    onOpenIllustrationBuilder: (() -> Unit)? = null,
+    isIllustrationPreset: Boolean = false,
     onRemoveImage: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -99,7 +101,7 @@ fun DeviceImagePickerSheet(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Text(
-                    text = "端末画像を変更・追加",
+                    text = "端末の見た目を変更・追加",
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -111,10 +113,10 @@ fun DeviceImagePickerSheet(
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
-                            text = "端末内の写真やスクリーンショットを選ぶと、白背景の切り抜き調整へ進みます。",
+                            text = "写真を選んで背景を切り抜くか、軽快なベクター端末イラストをカスタマイズできます。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -140,6 +142,27 @@ fun DeviceImagePickerSheet(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text("端末の写真を選ぶ（Photo Picker）")
+                        }
+
+                        if (onOpenIllustrationBuilder != null) {
+                            androidx.compose.material3.FilledTonalButton(
+                                onClick = {
+                                    haptics.selectionTick()
+                                    onOpenIllustrationBuilder()
+                                },
+                                enabled = !isLoadingPhoto,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("image_picker_open_illustration_builder"),
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Palette,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(if (isIllustrationPreset) "イラストをカスタマイズ" else "イラストを作る（軽量プリセット）")
+                            }
                         }
 
                         if (loadError != null) {
@@ -178,8 +201,8 @@ fun DeviceImagePickerSheet(
                             )
                         }
                         ExpressiveSettingsRow(
-                            title = "画像を削除",
-                            subtitle = "ミニマル端末イラストに戻す",
+                            title = if (isIllustrationPreset) "イラストをリセット" else "画像を削除",
+                            subtitle = "ミニマル端末シルエットに戻す",
                             leadingIcon = AppIcons.Delete,
                             iconContainerColor = MaterialTheme.colorScheme.errorContainer,
                             iconTint = MaterialTheme.colorScheme.onErrorContainer,

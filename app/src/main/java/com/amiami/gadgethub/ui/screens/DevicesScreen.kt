@@ -338,7 +338,7 @@ fun DevicesScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            items(devices, key = { it.id }) { device ->
+                            items(devices, key = { it.id }, contentType = { "device_row" }) { device ->
                                 SwipeableDeviceRow(
                                     device = device,
                                     isInCompare = device.id in comparedDeviceIds,
@@ -366,7 +366,7 @@ fun DevicesScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            items(devices, key = { it.id }) { device ->
+                            items(devices, key = { it.id }, contentType = { "device_row" }) { device ->
                                 SwipeableDeviceRow(
                                     device = device,
                                     isInCompare = device.id in comparedDeviceIds,

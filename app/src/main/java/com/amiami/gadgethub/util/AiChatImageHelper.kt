@@ -147,9 +147,16 @@ object AiChatImageHelper {
         runCatching {
             val file = File(path)
             if (!file.exists() || !file.isFile) return@runCatching null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
             val opts = BitmapFactory.Options().apply {
                 inPreferredConfig = Bitmap.Config.ARGB_8888
-                inSampleSize = 2
+                inSampleSize = DeviceImageProcessor.calculateInSampleSize(
+                    bounds.outWidth,
+                    bounds.outHeight,
+                    MAX_PREVIEW_EDGE_PX,
+                )
             }
             BitmapFactory.decodeFile(file.absolutePath, opts)
         }.getOrNull()

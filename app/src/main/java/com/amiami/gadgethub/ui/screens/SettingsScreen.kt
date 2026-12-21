@@ -243,17 +243,18 @@ fun SettingsScreen(
                     } ?: error("選択したファイルを開けませんでした。")
                 }
             }
+            val parsedResult = readResult.fold(
+                onSuccess = { rawJson ->
+                    withContext(Dispatchers.Default) {
+                        GadgetBackupManager.parseBackupJson(rawJson)
+                    }
+                },
+                onFailure = { err -> Result.failure(err) },
+            )
             isBackupBusy = false
-            readResult.onSuccess { rawJson ->
-                GadgetBackupManager.parseBackupJson(rawJson)
-                    .onSuccess { payload ->
-                        haptics.selectionTick()
-                        pendingRestorePayload = payload
-                    }
-                    .onFailure { err ->
-                        haptics.reject()
-                        backupErrorMessage = err.message ?: "バックアップファイルの形式が正しくありません。"
-                    }
+            parsedResult.onSuccess { payload ->
+                haptics.selectionTick()
+                pendingRestorePayload = payload
             }.onFailure { err ->
                 haptics.reject()
                 backupErrorMessage = err.message ?: "バックアップファイルを読み込めませんでした。"

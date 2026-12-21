@@ -193,6 +193,7 @@ internal fun Modifier.neuralGlowBorder(
     angleDegrees: Float,
     isDark: Boolean,
     glowEnabled: Boolean,
+    allowBlur: Boolean = com.amiami.gadgethub.util.DevicePerformanceProfile.isBlurSafeApi(),
 ): Modifier = drawWithCache {
     val maxRadius = minOf(size.width, size.height) / 2f
     val radiusPx = cornerRadius.toPx().coerceAtMost(maxRadius)
@@ -201,9 +202,19 @@ internal fun Modifier.neuralGlowBorder(
     val cx = size.width / 2f
     val cy = size.height / 2f
 
+    val cachedBlurFilter = if (allowBlur) {
+        BlurMaskFilter(blurRadiusPx.coerceAtLeast(1f), BlurMaskFilter.Blur.NORMAL)
+    } else {
+        null
+    }
     val nativeGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = baseStroke * if (isDark) 2.0f else 1.5f
+        strokeWidth = baseStroke * if (allowBlur) {
+            if (isDark) 2.0f else 1.5f
+        } else {
+            if (isDark) 2.4f else 1.8f
+        }
+        maskFilter = cachedBlurFilter
     }
     val nativeRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -222,7 +233,11 @@ internal fun Modifier.neuralGlowBorder(
         if (intensity <= 0.01f || size.width <= 2f || size.height <= 2f) return@onDrawWithContent
 
         val effectiveAlpha = (intensity * if (isDark) 0.92f else 0.72f).coerceIn(0f, 1f)
-        val haloAlpha = (intensity * if (isDark) 0.36f else 0.18f).coerceIn(0f, 1f)
+        val haloAlpha = (intensity * if (allowBlur) {
+            if (isDark) 0.36f else 0.18f
+        } else {
+            if (isDark) 0.24f else 0.14f
+        }).coerceIn(0f, 1f)
         val halfStroke = baseStroke / 2f
         val left = halfStroke
         val top = halfStroke
@@ -240,10 +255,6 @@ internal fun Modifier.neuralGlowBorder(
                     if (glowEnabled && haloAlpha > 0.02f) {
                         nativeGlowPaint.shader = shader
                         nativeGlowPaint.alpha = (haloAlpha * 255).toInt().coerceIn(0, 255)
-                        nativeGlowPaint.maskFilter = BlurMaskFilter(
-                            blurRadiusPx.coerceAtLeast(1f),
-                            BlurMaskFilter.Blur.NORMAL,
-                        )
                         canvas.nativeCanvas.drawRoundRect(
                             left,
                             top,

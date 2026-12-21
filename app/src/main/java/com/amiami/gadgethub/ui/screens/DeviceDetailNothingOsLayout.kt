@@ -761,7 +761,7 @@ internal fun DeviceDetailNothingOsLayout(
                             actions.onRequestImagePicker,
                         ),
                     )
-                    if (device.imagePath.isNotBlank()) {
+                    if (device.hasLocalPhotoImage) {
                         add(Triple("背景を切り抜く", "detail_cutout_image_button", actions.onRequestCutout))
                     }
                     add(Triple("ステータスを変更（現在: ${device.statusEnum.label}）", "detail_status_action", actions.onRequestStatusMenu))

@@ -5,15 +5,15 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <!--
-        Monochrome themed icon sharing the exact 58x58dp (scale 0.967 of 60x60dp box) coordinates,
-        radii, and gap geometry of ic_launcher_foreground.xml with transparent background and
-        evenOdd screen/detail cutouts so Material You themed icons never collapse into a solid block.
+        Monochrome themed icon sharing the exact 44.4x42.0dp (scaleX=0.74, scaleY=0.70 of 60x60dp box)
+        coordinates, center (54, 54), corner diagonal radius (30.56dp), and gap geometry of
+        ic_launcher_foreground.xml with transparent background and evenOdd cutouts.
     -->
     <group
         android:pivotX="54"
         android:pivotY="54"
-        android:scaleX="0.967"
-        android:scaleY="0.967">
+        android:scaleX="0.74"
+        android:scaleY="0.70">
 
         <!-- Tablet bezel with hollow screen and punched bottom home pill -->
         <path

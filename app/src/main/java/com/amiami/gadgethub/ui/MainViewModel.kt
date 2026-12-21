@@ -662,6 +662,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateDeviceImage(device: DeviceEntity, newImagePath: String) {
         val oldPath = device.imagePath
+        val oldWasLocalFile = oldPath.isNotBlank() && !com.amiami.gadgethub.data.DeviceIllustrationPreset.isPresetUri(oldPath)
+        val newIsPreset = com.amiami.gadgethub.data.DeviceIllustrationPreset.isPresetUri(newImagePath)
         viewModelScope.launch {
             repository.saveDevice(
                 device.copy(
@@ -669,13 +671,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     updatedAt = System.currentTimeMillis(),
                 ),
             )
-            if (oldPath.isNotBlank()) {
+            if (oldWasLocalFile) {
                 DeviceImageMemoryCache.invalidatePath(oldPath)
             }
-            if (newImagePath.isNotBlank()) {
+            if (newImagePath.isNotBlank() && !newIsPreset) {
                 DeviceImageMemoryCache.invalidatePath(newImagePath)
             }
-            if (oldPath.isNotBlank() && oldPath != newImagePath) {
+            if (oldWasLocalFile && oldPath != newImagePath) {
                 com.amiami.gadgethub.util.DeviceImageProcessor.deleteManagedImageIfExists(
                     getApplication(),
                     oldPath,
@@ -683,10 +685,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             _snackbarEvents.tryEmit(
                 SnackbarActionEvent.Plain(
-                    if (newImagePath.isBlank()) {
-                        "「${device.name}」の画像を削除しました"
-                    } else {
-                        "「${device.name}」の画像を保存しました"
+                    when {
+                        newImagePath.isBlank() -> "「${device.name}」の画像を削除しました"
+                        newIsPreset -> "「${device.name}」の端末イラストを保存しました"
+                        else -> "「${device.name}」の画像を保存しました"
                     },
                 ),
             )
@@ -1890,12 +1892,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val history = repository.getAllHistoryOnce()
         val settings = repository.settings.first()
         val compareSlots = localOverrides.value.comparisonSlots.map { it.toPersisted() }
-        return GadgetBackupManager.exportToJson(
-            devices = devices,
-            compareSlots = compareSlots,
-            settings = settings,
-            ownershipHistory = history,
-        )
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            GadgetBackupManager.exportToJson(
+                devices = devices,
+                compareSlots = compareSlots,
+                settings = settings,
+                ownershipHistory = history,
+            )
+        }
     }
 
     fun restoreBackup(
@@ -1916,8 +1920,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         val idMap = mutableMapOf<Long, Long>()
                         var insertedCount = 0
                         for (record in payload.devices) {
+                            val safeVisualPath = com.amiami.gadgethub.data.DeviceIllustrationPreset
+                                .parse(record.entity.imagePath)
+                                ?.toUriString()
+                                .orEmpty()
                             val newId = repository.saveDevice(
-                                record.entity.copy(id = 0L, imagePath = ""),
+                                record.entity.copy(id = 0L, imagePath = safeVisualPath),
                             )
                             if (record.legacyId > 0L) {
                                 idMap[record.legacyId] = newId
@@ -1984,8 +1992,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 }
                                 skippedCount++
                             } else {
+                                val safeVisualPath = com.amiami.gadgethub.data.DeviceIllustrationPreset
+                                    .parse(record.entity.imagePath)
+                                    ?.toUriString()
+                                    .orEmpty()
                                 val newId = repository.saveDevice(
-                                    record.entity.copy(id = 0L, imagePath = ""),
+                                    record.entity.copy(id = 0L, imagePath = safeVisualPath),
                                 )
                                 if (record.legacyId > 0L) {
                                     idMap[record.legacyId] = newId

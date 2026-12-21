@@ -760,7 +760,7 @@ internal fun DeviceDetailHyperOsLayout(
                             actions.onRequestImagePicker,
                         ),
                     )
-                    if (device.imagePath.isNotBlank()) {
+                    if (device.hasLocalPhotoImage) {
                         add(Triple("背景を切り抜く", "detail_cutout_image_button", actions.onRequestCutout))
                     }
                     add(Triple("端末を複製", "detail_duplicate_action", actions.onDuplicate))

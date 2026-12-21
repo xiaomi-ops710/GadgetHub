@@ -27,10 +27,29 @@ import java.security.MessageDigest
  */
 object NewsImageCache {
     private const val CACHE_DIR_NAME = "news_image_cache"
-    private const val MAX_DISK_FILES = 80
-    private const val MAX_THUMB_SIDE_PX = 640
+    private const val DEFAULT_CACHE_KB = 4096
 
-    private val memoryCache = object : LruCache<String, ImageBitmap>(48) {}
+    @Volatile
+    private var memoryCache: LruCache<String, ImageBitmap>? = null
+
+    private fun cacheFor(context: Context): LruCache<String, ImageBitmap> {
+        memoryCache?.let { return it }
+        return synchronized(this) {
+            memoryCache ?: createCache(
+                DevicePerformanceProfile.memoryBudget(context).newsImageCacheKb,
+            ).also { memoryCache = it }
+        }
+    }
+
+    private fun createCache(maxSizeKb: Int): LruCache<String, ImageBitmap> {
+        val safeKb = maxSizeKb.coerceAtLeast(1024)
+        return object : LruCache<String, ImageBitmap>(safeKb) {
+            override fun sizeOf(key: String, value: ImageBitmap): Int {
+                val bytes = value.width.toLong() * value.height.toLong() * 4L
+                return ((bytes + 1023L) / 1024L).toInt().coerceAtLeast(1)
+            }
+        }
+    }
 
     fun getCacheDir(context: Context): File {
         val dir = File(context.filesDir, CACHE_DIR_NAME)
@@ -42,17 +61,19 @@ object NewsImageCache {
         val trimmed = imageUrl.trim()
         if (trimmed.isBlank()) return null
 
-        memoryCache.get(trimmed)?.let { return it }
+        val budget = DevicePerformanceProfile.memoryBudget(context)
+        val cache = cacheFor(context)
+        cache.get(trimmed)?.let { return it }
 
         return withContext(Dispatchers.IO) {
             runCatching {
                 val cacheFile = cacheFileForUrl(context, trimmed)
                 if (cacheFile != null && cacheFile.exists()) {
                     if (cacheFile.length() > 0L) {
-                        val diskBitmap = decodeFileBounded(cacheFile)
+                        val diskBitmap = decodeFileBounded(cacheFile, budget.maxNewsThumbPx)
                         if (diskBitmap != null) {
                             val img = diskBitmap.asImageBitmap()
-                            memoryCache.put(trimmed, img)
+                            cache.put(trimmed, img)
                             return@runCatching img
                         }
                     }
@@ -61,27 +82,27 @@ object NewsImageCache {
                 }
 
                 val downloaded = ExternalUrlGuard
-                    .downloadBoundedBitmap(trimmed, maxSidePx = MAX_THUMB_SIDE_PX)
+                    .downloadBoundedBitmap(trimmed, maxSidePx = budget.maxNewsThumbPx)
                     .getOrNull() ?: return@runCatching null
 
                 if (cacheFile != null) {
                     runCatching {
                         FileOutputStream(cacheFile).use { out ->
-                            downloaded.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                            downloaded.compress(Bitmap.CompressFormat.JPEG, 82, out)
                         }
-                        pruneDiskCacheIfNeeded(getCacheDir(context))
+                        pruneDiskCacheIfNeeded(getCacheDir(context), budget.maxNewsDiskFiles)
                     }
                 }
 
                 val img = downloaded.asImageBitmap()
-                memoryCache.put(trimmed, img)
+                cache.put(trimmed, img)
                 img
             }.getOrNull()
         }
     }
 
     suspend fun clearCache(context: Context): Int = withContext(Dispatchers.IO) {
-        memoryCache.evictAll()
+        memoryCache?.evictAll()
         val dir = getCacheDir(context)
         var removed = 0
         dir.listFiles()?.forEach { file ->
@@ -100,7 +121,7 @@ object NewsImageCache {
         if (file.canonicalPath.startsWith(baseCanonical)) file else null
     }.getOrNull()
 
-    private fun decodeFileBounded(file: File): Bitmap? = runCatching {
+    private fun decodeFileBounded(file: File, maxThumbSidePx: Int): Bitmap? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
@@ -108,18 +129,18 @@ object NewsImageCache {
             inSampleSize = DeviceImageProcessor.calculateInSampleSize(
                 bounds.outWidth,
                 bounds.outHeight,
-                MAX_THUMB_SIDE_PX,
+                maxThumbSidePx,
             )
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         BitmapFactory.decodeFile(file.absolutePath, opts)
     }.getOrNull()
 
-    private fun pruneDiskCacheIfNeeded(dir: File) {
+    private fun pruneDiskCacheIfNeeded(dir: File, maxDiskFiles: Int) {
         val files = dir.listFiles()?.filter { it.isFile } ?: return
-        if (files.size <= MAX_DISK_FILES) return
+        if (files.size <= maxDiskFiles) return
         files.sortedBy { it.lastModified() }
-            .take(files.size - MAX_DISK_FILES)
+            .take(files.size - maxDiskFiles)
             .forEach { it.delete() }
     }
 

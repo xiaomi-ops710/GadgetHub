@@ -137,6 +137,12 @@ data class DeviceEntity(
             disposalMethodEnum?.label ?: disposalMethod.trim().takeIf { it.isNotEmpty() },
             salePriceMemo.trim().takeIf { it.isNotEmpty() },
         ).joinToString(" · ")
+
+    val isIllustrationPreset: Boolean
+        get() = DeviceIllustrationPreset.isPresetUri(imagePath)
+
+    val hasLocalPhotoImage: Boolean
+        get() = imagePath.isNotBlank() && !isIllustrationPreset
 }
 
 /**

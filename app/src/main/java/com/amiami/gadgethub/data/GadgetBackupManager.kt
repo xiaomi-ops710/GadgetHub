@@ -255,7 +255,10 @@ object GadgetBackupManager {
         put("isAiDraft", device.isAiDraft)
         put("detailStyleOverride", device.detailStyleOverride)
         put("updatedAt", device.updatedAt)
-        // Intentionally omits imagePath and binary image data.
+        // Export pure-vector illustration preset URIs safely; never export local file paths or binary images.
+        DeviceIllustrationPreset.parse(device.imagePath)?.let { preset ->
+            put("illustrationPreset", preset.toUriString())
+        }
     }
 
     private fun parseDeviceRecord(obj: JSONObject): BackupDeviceRecord? {
@@ -310,7 +313,10 @@ object GadgetBackupManager {
             freeMemo = cleanString(obj, "freeMemo"),
             needsVerification = obj.optBoolean("needsVerification", false),
             isArchived = obj.optBoolean("isArchived", false),
-            imagePath = "", // Never trust or restore local device file paths from backup
+            imagePath = DeviceIllustrationPreset
+                .parse(cleanString(obj, "illustrationPreset"))
+                ?.toUriString()
+                .orEmpty(), // Only restore validated pure-vector preset URIs; never restore local file paths
             isAiDraft = obj.optBoolean("isAiDraft", false),
             detailStyleOverride = DeviceDetailStyle.fromOverrideRaw(cleanString(obj, "detailStyleOverride"))?.name ?: "",
             updatedAt = obj.optLong("updatedAt", System.currentTimeMillis()).takeIf { it > 0L }

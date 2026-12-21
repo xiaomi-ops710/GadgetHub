@@ -1,5 +1,6 @@
 package com.amiami.gadgethub.ui.components
 
+import android.content.Context
 import android.util.LruCache
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Canvas
@@ -27,61 +28,92 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.amiami.gadgethub.data.DeviceCategory
+import com.amiami.gadgethub.data.DeviceIllustrationPreset
 import com.amiami.gadgethub.util.DeviceImageProcessor
+import com.amiami.gadgethub.util.DevicePerformanceProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Lightweight memory cache for decoded local device artwork so scrolling cards stay smooth,
- * paired with an observable version counter so overwritten or newly cut-out images refresh
- * immediately across Home, Devices, Detail, and Compare screens.
+ * Dynamic byte-budgeted memory cache for decoded local device artwork so scrolling cards stay
+ * smooth without risking OOM on Android 7.0 / low-RAM devices.
  */
 object DeviceImageMemoryCache {
-    private val cache = object : LruCache<String, ImageBitmap>(32) {}
+    @Volatile
+    private var cache: LruCache<String, ImageBitmap>? = null
+
+    private fun ensureCache(context: Context? = null): LruCache<String, ImageBitmap> {
+        cache?.let { return it }
+        return synchronized(this) {
+            cache ?: run {
+                val maxKb = context?.let {
+                    DevicePerformanceProfile.memoryBudget(it).deviceImageCacheKb
+                } ?: 4096
+                object : LruCache<String, ImageBitmap>(maxKb.coerceAtLeast(1536)) {
+                    override fun sizeOf(key: String, value: ImageBitmap): Int {
+                        val bytes = value.width.toLong() * value.height.toLong() * 4L
+                        return ((bytes + 1023L) / 1024L).toInt().coerceAtLeast(1)
+                    }
+                }
+            }.also { cache = it }
+        }
+    }
 
     var version by mutableLongStateOf(0L)
         private set
 
-    fun get(cacheKey: String): ImageBitmap? = cache.get(cacheKey)
+    fun get(cacheKey: String, context: Context? = null): ImageBitmap? =
+        ensureCache(context).get(cacheKey)
 
-    fun put(cacheKey: String, image: ImageBitmap) {
-        cache.put(cacheKey, image)
+    fun put(cacheKey: String, image: ImageBitmap, context: Context? = null) {
+        ensureCache(context).put(cacheKey, image)
     }
 
     fun invalidatePath(path: String) {
         if (path.isBlank()) return
-        val keys = cache.snapshot().keys.filter { it.startsWith("$path#") }
-        keys.forEach { cache.remove(it) }
+        val activeCache = cache ?: return
+        val keys = activeCache.snapshot().keys.filter { it.startsWith("$path#") }
+        keys.forEach { activeCache.remove(it) }
         version++
     }
 
     fun evictAll() {
-        cache.evictAll()
+        cache?.evictAll()
         version++
     }
 }
 
 /**
  * Loads a local PNG/JPEG/WebP device image asynchronously on IO with automatic memory caching.
- * Returns null if the path is empty, missing, or cannot be decoded.
+ * Returns null immediately if the path is empty, a vector preset URI, missing, or cannot be decoded.
  */
 @Composable
 fun rememberDeviceImageBitmap(
     imagePath: String,
     maxSidePx: Int = 512,
 ): ImageBitmap? {
+    val context = LocalContext.current
+    val effectiveMaxSide = remember(context, maxSidePx) {
+        val budget = DevicePerformanceProfile.memoryBudget(context)
+        if (budget.isLowRamDevice) {
+            maxSidePx.coerceAtMost(budget.maxDeviceThumbPx.coerceAtLeast(384))
+        } else {
+            maxSidePx
+        }
+    }
     val cacheVersion = DeviceImageMemoryCache.version
-    val cacheKey = remember(imagePath, maxSidePx, cacheVersion) {
-        if (imagePath.isBlank()) {
+    val cacheKey = remember(imagePath, effectiveMaxSide, cacheVersion) {
+        if (imagePath.isBlank() || DeviceIllustrationPreset.isPresetUri(imagePath)) {
             ""
         } else {
             val file = File(imagePath)
             if (file.exists() && file.isFile) {
-                "$imagePath#${file.lastModified()}#${file.length()}#$maxSidePx#$cacheVersion"
+                "$imagePath#${file.lastModified()}#${file.length()}#$effectiveMaxSide#$cacheVersion"
             } else {
                 ""
             }
@@ -89,7 +121,9 @@ fun rememberDeviceImageBitmap(
     }
 
     var imageBitmap by remember(cacheKey) {
-        mutableStateOf(if (cacheKey.isNotEmpty()) DeviceImageMemoryCache.get(cacheKey) else null)
+        mutableStateOf(
+            if (cacheKey.isNotEmpty()) DeviceImageMemoryCache.get(cacheKey, context) else null,
+        )
     }
 
     LaunchedEffect(cacheKey) {
@@ -97,15 +131,15 @@ fun rememberDeviceImageBitmap(
             imageBitmap = null
             return@LaunchedEffect
         }
-        DeviceImageMemoryCache.get(cacheKey)?.let { cached ->
+        DeviceImageMemoryCache.get(cacheKey, context)?.let { cached ->
             imageBitmap = cached
             return@LaunchedEffect
         }
         val decoded = withContext(Dispatchers.IO) {
-            DeviceImageProcessor.loadBitmapFromFile(imagePath, maxSidePx = maxSidePx)?.asImageBitmap()
+            DeviceImageProcessor.loadBitmapFromFile(imagePath, maxSidePx = effectiveMaxSide)?.asImageBitmap()
         }
         if (decoded != null) {
-            DeviceImageMemoryCache.put(cacheKey, decoded)
+            DeviceImageMemoryCache.put(cacheKey, decoded, context)
         }
         imageBitmap = decoded
     }
@@ -114,11 +148,13 @@ fun rememberDeviceImageBitmap(
 }
 
 /**
- * Unified device visual component used across Home, Devices, Detail, Compare, and Editor.
+ * Unified device visual component used across Home, Devices, Detail (all 4 styles), Compare,
+ * Ownership History, and Editor.
  *
+ * - Renders `preset://v1?...` URIs as crisp pure-vector [DeviceIllustrationCanvas] with zero disk I/O.
  * - Displays saved transparent PNG / JPEG cutouts using `ContentScale.Fit` with balanced breathing
  *   padding inside a subtle rounded tonal container so cutouts blend seamlessly with cards.
- * - Falls back cleanly to `MinimalDeviceSilhouette` when no image is set or loading fails.
+ * - Falls back cleanly to `MinimalDeviceSilhouette` when no image/preset is set or loading fails.
  */
 @Composable
 fun DeviceArtwork(
@@ -136,13 +172,20 @@ fun DeviceArtwork(
     showContainerWhenSilhouette: Boolean = false,
     decodeMaxSidePx: Int = 512,
 ) {
-    val loadedImage = rememberDeviceImageBitmap(
-        imagePath = imagePath,
-        maxSidePx = decodeMaxSidePx,
-    )
+    val illustrationPreset = remember(imagePath) {
+        DeviceIllustrationPreset.parse(imagePath)
+    }
+    val loadedImage = if (illustrationPreset == null) {
+        rememberDeviceImageBitmap(
+            imagePath = imagePath,
+            maxSidePx = decodeMaxSidePx,
+        )
+    } else {
+        null
+    }
 
-    val hasImage = loadedImage != null
-    val surfaceColor = if (hasImage || showContainerWhenSilhouette) {
+    val hasVisual = illustrationPreset != null || loadedImage != null
+    val surfaceColor = if (hasVisual || showContainerWhenSilhouette) {
         containerColor
     } else {
         Color.Transparent
@@ -153,29 +196,44 @@ fun DeviceArtwork(
         color = surfaceColor,
         modifier = modifier.size(width = containerWidth, height = containerHeight),
     ) {
-        Crossfade(
-            targetState = loadedImage,
-            label = "device_artwork_crossfade",
-        ) { bitmap ->
+        if (illustrationPreset != null) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) {
-                if (bitmap != null) {
-                    Image(
-                        bitmap = bitmap,
-                        contentDescription = contentDescription,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(imagePadding),
-                    )
-                } else {
-                    MinimalDeviceSilhouette(
-                        category = category,
-                        colorHex = colorHex,
-                        height = silhouetteHeight,
-                    )
+                DeviceIllustrationCanvas(
+                    preset = illustrationPreset,
+                    contentDescription = contentDescription,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(imagePadding),
+                )
+            }
+        } else {
+            Crossfade(
+                targetState = loadedImage,
+                label = "device_artwork_crossfade",
+            ) { bitmap ->
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (bitmap != null) {
+                        Image(
+                            bitmap = bitmap,
+                            contentDescription = contentDescription,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(imagePadding),
+                        )
+                    } else {
+                        MinimalDeviceSilhouette(
+                            category = category,
+                            colorHex = colorHex,
+                            height = silhouetteHeight,
+                        )
+                    }
                 }
             }
         }

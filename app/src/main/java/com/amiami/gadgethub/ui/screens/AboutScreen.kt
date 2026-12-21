@@ -3,6 +3,11 @@ package com.amiami.gadgethub.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -33,10 +38,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
@@ -99,6 +109,46 @@ private val OpenSourceNotices = listOf(
         name = "JUnit 4 & Robolectric",
         license = "EPL 1.0 / MIT License",
         detail = "ローカルユニットテスト実行基盤",
+    ),
+)
+
+private data class ChangelogReleaseEntry(
+    val versionTag: String,
+    val title: String,
+    val isLatest: Boolean,
+    val highlights: List<String>,
+)
+
+private val AppChangelogEntries = listOf(
+    ChangelogReleaseEntry(
+        versionTag = "v1.2",
+        title = "Android 7.0最適化・端末イラスト・エディタ刷新",
+        isLatest = true,
+        highlights = listOf(
+            "ランチャーアイコン（通常・モノクロ）のサイズと余白を最適化し、丸型マスクでの見切れを解消",
+            "Android 7.0（API 24）および低スペック端末向けの画像キャッシュ・描画・非同期処理を最適化",
+            "軽量ベクター描画の「端末イラストプリセット」作成・カスタマイズ機能を追加（JSONバックアップ対応）",
+            "端末追加・編集画面を Material 3 Expressive 準拠のカード構成・固定ヘッダーへ刷新",
+            "端末一覧の＋メニューを整理し、「このアプリについて」に更新履歴を追加",
+        ),
+    ),
+    ChangelogReleaseEntry(
+        versionTag = "v1.1",
+        title = "返却カウントダウン設定・About画面新設",
+        isLatest = false,
+        highlights = listOf(
+            "ホーム画面の返却予定日カウントダウン表示をON/OFF切り替え可能に改善",
+            "「このアプリについて」画面を新設し、プライバシー・免責事項・ライセンス情報を整理",
+            "リリースビルド向けのアイコン精度と自動アップデート安定性を向上",
+        ),
+    ),
+    ChangelogReleaseEntry(
+        versionTag = "v1.0",
+        title = "初回リリース",
+        isLatest = false,
+        highlights = listOf(
+            "端末管理・4種のデバイス詳細スタイル・比較・持ち物履歴・RSSニュース・AI質問/スペック補完・JSONバックアップ・GitHub Releases 自動アップデートを搭載",
+        ),
     ),
 )
 
@@ -189,7 +239,7 @@ fun AboutScreen(
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 // 1. Material 3 Expressive Hero Card
-                item(key = "about_hero") {
+                item(key = "about_hero", contentType = "hero") {
                     AboutHeroCard(
                         appName = appName,
                         versionDisplay = versionDisplay,
@@ -197,8 +247,16 @@ fun AboutScreen(
                     )
                 }
 
+                // 1.5 更新履歴 (Changelog)
+                item(key = "about_changelog", contentType = "changelog") {
+                    AboutChangelogSection(
+                        entries = AppChangelogEntries,
+                        onToggleHaptic = { haptics.selectionTick() },
+                    )
+                }
+
                 // 2. リンク (GitHub Repo / Releases / Issues)
-                item(key = "about_links") {
+                item(key = "about_links", contentType = "links") {
                     Column {
                         ExpressiveSectionLabel("リンク")
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -543,6 +601,158 @@ private fun AboutInfoSegmentCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutChangelogSection(
+    entries: List<ChangelogReleaseEntry>,
+    onToggleHaptic: () -> Unit,
+) {
+    var expandedVersions by remember {
+        mutableStateOf(entries.filter { it.isLatest }.map { it.versionTag }.toSet())
+    }
+
+    Column(modifier = Modifier.testTag("about_changelog_section")) {
+        ExpressiveSectionLabel("更新履歴")
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            entries.forEachIndexed { index, entry ->
+                val isExpanded = entry.versionTag in expandedVersions
+                Surface(
+                    shape = segmentedItemShape(index = index, count = entries.size),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    onClick = {
+                        onToggleHaptic()
+                        expandedVersions = if (isExpanded) {
+                            expandedVersions - entry.versionTag
+                        } else {
+                            expandedVersions + entry.versionTag
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("about_changelog_${entry.versionTag.replace('.', '_')}"),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (entry.isLatest) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerHigh
+                                        },
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = entry.versionTag,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = if (entry.isLatest) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                            if (entry.isLatest) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.tertiaryContainer)
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        .testTag("about_changelog_latest_badge"),
+                                ) {
+                                    Text(
+                                        text = "最新",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    )
+                                }
+                            }
+                            Text(
+                                text = entry.title,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = AppIcons.ExpandMore,
+                                contentDescription = if (isExpanded) "折りたたむ" else "展開する",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .then(
+                                        if (isExpanded) {
+                                            Modifier.graphicsLayer { rotationZ = 180f }
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = isExpanded,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically(),
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(top = 2.dp),
+                            ) {
+                                entry.highlights.forEach { bullet ->
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .padding(top = 7.dp)
+                                                .size(5.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (entry.isLatest) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.outline
+                                                    },
+                                                ),
+                                        )
+                                        Text(
+                                            text = bullet,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

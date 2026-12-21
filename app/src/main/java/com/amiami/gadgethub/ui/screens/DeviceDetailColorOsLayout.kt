@@ -966,7 +966,7 @@ internal fun DeviceDetailColorOsLayout(
                             actions.onRequestImagePicker,
                         ),
                     )
-                    if (device.imagePath.isNotBlank()) {
+                    if (device.hasLocalPhotoImage) {
                         add(Triple("背景を切り抜く", "detail_cutout_image_button", actions.onRequestCutout))
                     }
                     // Exclusive to ColorOS 17 style

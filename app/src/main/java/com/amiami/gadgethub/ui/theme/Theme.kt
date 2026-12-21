@@ -15,14 +15,17 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.expressiveLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.amiami.gadgethub.data.AccentColorPreset
 import com.amiami.gadgethub.ui.components.LocalNeuralGlowEnabled
 import com.amiami.gadgethub.ui.haptics.LocalAppHapticsEnabled
+import com.amiami.gadgethub.util.DevicePerformanceProfile
 
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
+val LocalIsLowSpecDevice = staticCompositionLocalOf { false }
 
 private fun ColorScheme.withPureBlackDark(): ColorScheme = copy(
     background = PureBlackBackground,
@@ -144,15 +147,25 @@ fun MyGadgetHubTheme(
         accentPreset = accentPreset,
         pureBlackDark = pureBlackDark,
     )
+    val animatorDisabled = remember(context) {
+        DevicePerformanceProfile.isSystemAnimatorDisabled(context)
+    }
+    val lowSpecDevice = remember(context) {
+        DevicePerformanceProfile.memoryBudget(context).isLowRamDevice ||
+            !DevicePerformanceProfile.isBlurSafeApi()
+    }
+    val effectiveExpressiveMotion = expressiveMotion && !animatorDisabled
+    val effectiveNeuralGlow = neuralGlowEnabled && effectiveExpressiveMotion
 
     CompositionLocalProvider(
         LocalIsDarkTheme provides darkTheme,
+        LocalIsLowSpecDevice provides lowSpecDevice,
         LocalAppHapticsEnabled provides hapticsEnabled,
-        LocalNeuralGlowEnabled provides (neuralGlowEnabled && expressiveMotion),
+        LocalNeuralGlowEnabled provides effectiveNeuralGlow,
     ) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
-            motionScheme = if (expressiveMotion) MotionScheme.expressive() else MotionScheme.standard(),
+            motionScheme = if (effectiveExpressiveMotion) MotionScheme.expressive() else MotionScheme.standard(),
             typography = AppTypography,
             shapes = AppShapes,
             content = content,

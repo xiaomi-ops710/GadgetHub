@@ -139,6 +139,7 @@ fun DeviceDetailScreen(
     var showDeleteDialog by remember { mutableStateOf(false) }
     var splitMenuExpanded by remember { mutableStateOf(false) }
     var showImagePicker by remember { mutableStateOf(false) }
+    var showIllustrationBuilder by remember { mutableStateOf(false) }
     var showStylePicker by remember { mutableStateOf(false) }
     var showStatusPicker by remember { mutableStateOf(false) }
     var showColorOsHeroBgSheet by remember { mutableStateOf(false) }
@@ -177,7 +178,7 @@ fun DeviceDetailScreen(
     }
 
     val openCutoutForCurrentImage: () -> Unit = {
-        if (device.imagePath.isNotBlank()) {
+        if (device.hasLocalPhotoImage) {
             scope.launch {
                 val bmp = DeviceImageProcessor.loadBitmapFromFile(device.imagePath)
                 if (bmp != null) {
@@ -523,7 +524,7 @@ fun DeviceDetailScreen(
                                         showImagePicker = true
                                     },
                                 )
-                                if (device.imagePath.isNotBlank()) {
+                                if (device.hasLocalPhotoImage) {
                                     DropdownMenuItem(
                                         leadingIcon = {
                                             Icon(
@@ -563,9 +564,9 @@ fun DeviceDetailScreen(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(Modifier.width(6.dp))
-                                Text(if (device.imagePath.isBlank()) "画像を追加" else "画像を変更")
+                                Text(if (device.imagePath.isBlank()) "画像・イラスト" else "見た目を変更")
                             }
-                            if (device.imagePath.isNotBlank()) {
+                            if (device.hasLocalPhotoImage) {
                                 OutlinedButton(
                                     onClick = {
                                         haptics.selectionTick()
@@ -582,6 +583,24 @@ fun DeviceDetailScreen(
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text("背景を切り抜く")
+                                }
+                            } else if (device.isIllustrationPreset) {
+                                OutlinedButton(
+                                    onClick = {
+                                        haptics.selectionTick()
+                                        showIllustrationBuilder = true
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("detail_edit_illustration_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = AppIcons.Palette,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("イラストを調整")
                                 }
                             }
                         }
@@ -940,7 +959,7 @@ fun DeviceDetailScreen(
                 showImagePicker = false
                 cutoutSourceBitmap = bitmap
             },
-            onEditCurrentCutout = if (device.imagePath.isNotBlank()) {
+            onEditCurrentCutout = if (device.hasLocalPhotoImage) {
                 {
                     showImagePicker = false
                     openCutoutForCurrentImage()
@@ -948,9 +967,32 @@ fun DeviceDetailScreen(
             } else {
                 null
             },
+            onOpenIllustrationBuilder = {
+                showImagePicker = false
+                showIllustrationBuilder = true
+            },
+            isIllustrationPreset = device.isIllustrationPreset,
             onRemoveImage = {
                 showImagePicker = false
                 onUpdateDeviceImage(device, "")
+            },
+        )
+    }
+
+    if (showIllustrationBuilder) {
+        val initialPreset = remember(device.imagePath, device.category, device.colorHex) {
+            com.amiami.gadgethub.data.DeviceIllustrationPreset.parse(device.imagePath)
+                ?: com.amiami.gadgethub.data.DeviceIllustrationPreset.defaultFor(
+                    category = device.categoryEnum,
+                    colorHex = device.colorHex,
+                )
+        }
+        com.amiami.gadgethub.ui.components.DeviceIllustrationBuilderSheet(
+            initialPreset = initialPreset,
+            onDismiss = { showIllustrationBuilder = false },
+            onApply = { preset ->
+                showIllustrationBuilder = false
+                onUpdateDeviceImage(device, preset.toUriString())
             },
         )
     }

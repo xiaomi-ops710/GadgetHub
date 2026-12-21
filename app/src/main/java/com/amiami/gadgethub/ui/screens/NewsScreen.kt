@@ -421,7 +421,7 @@ fun NewsScreen(
                             }
                         }
                     } else {
-                        item(key = "news_result_count") {
+                        item(key = "news_result_count", contentType = "result_count") {
                             Text(
                                 text = if (showBookmarksOnly) {
                                     "保存済み ${filteredArticles.size}件"
@@ -439,6 +439,7 @@ fun NewsScreen(
                         itemsIndexed(
                             items = filteredArticles,
                             key = { _, article -> "${if (showBookmarksOnly) "bm_" else "rss_"}${article.sourceUrl}_${article.id}" },
+                            contentType = { _, _ -> "news_article_row" },
                         ) { index, article ->
                             Surface(
                                 shape = segmentedItemShape(index, filteredArticles.size),

@@ -182,7 +182,7 @@ fun HomeScreen(
             ) {
             // 1. Minimal Return Countdown Hero Card (shown only when showReturnCountdown is ON)
             if (settings.showReturnCountdown) {
-                item(key = "countdown_card") {
+                item(key = "countdown_card", contentType = "countdown_card") {
                     ReturnCountdownHeroCard(
                         targetLabel = settings.returnTargetLabel,
                         targetDateIso = settings.returnTargetDateIso,
@@ -197,7 +197,7 @@ fun HomeScreen(
             }
 
             // 1.5 Pixel-style quick circular action buttons (4 when AI ON, 3 evenly centered when AI OFF)
-            item(key = "quick_circle_actions") {
+            item(key = "quick_circle_actions", contentType = "quick_circle_actions") {
                 HomeQuickCircleActionsRow(
                     aiEnabled = settings.aiEnabled,
                     onOpenAiChat = {
@@ -221,7 +221,7 @@ fun HomeScreen(
             }
 
             // 2. My Devices clean horizontal carousel
-            item(key = "owned_carousel_section") {
+            item(key = "owned_carousel_section", contentType = "owned_carousel") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionHeader(
                         title = "マイデバイス",
@@ -285,7 +285,7 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.testTag("home_quick_device_row"),
                         ) {
-                            items(ownedDevices, key = { it.id }) { device ->
+                            items(ownedDevices, key = { it.id }, contentType = { "device_card" }) { device ->
                                 MinimalQuickDeviceCard(
                                     device = device,
                                     onClick = { onDeviceClick(device) },
@@ -302,7 +302,7 @@ fun HomeScreen(
             }
 
             // 3. News section with smooth expressive category AnimatedContent + link to dedicated News screen
-            item(key = "news_section") {
+            item(key = "news_section", contentType = "news_section") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SectionHeader(
                         title = "ニュース",
@@ -318,7 +318,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.testTag("home_news_filter_row"),
                     ) {
-                        items(NewsCategories.allFilters, key = { it }) { category ->
+                        items(NewsCategories.allFilters, key = { it }, contentType = { "news_filter" }) { category ->
                             ExpressiveFilterChip(
                                 selected = selectedNewsCategory == category,
                                 onClick = { onSelectNewsCategory(category) },
