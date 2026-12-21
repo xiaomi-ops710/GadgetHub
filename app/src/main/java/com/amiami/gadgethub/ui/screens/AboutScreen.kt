@@ -91,6 +91,11 @@ private val OpenSourceNotices = listOf(
         detail = "UIフレームワーク・Material 3 Expressive コンポーネント",
     ),
     OpenSourceLibraryNotice(
+        name = "Jetpack Glance",
+        license = "Apache License 2.0",
+        detail = "Material 3 Expressive ホーム画面ウィジェット描画",
+    ),
+    OpenSourceLibraryNotice(
         name = "AndroidX Room & Jetpack DataStore",
         license = "Apache License 2.0",
         detail = "端末内データベース・設定永続化",
@@ -121,9 +126,21 @@ private data class ChangelogReleaseEntry(
 
 private val AppChangelogEntries = listOf(
     ChangelogReleaseEntry(
+        versionTag = "v1.3",
+        title = "SNS画像書き出し・ウィジェット・統計・ショートカット・ZIP復元",
+        isLatest = true,
+        highlights = listOf(
+            "4種類の詳細スタイル・比較表を高解像度PNGで保存＆共有できる「SNSシェア用画像書き出し」を追加（プライバシー項目は初期OFF）",
+            "Material 3 Expressive デザインのホーム画面ウィジェットを3種追加（返却カウントダウン／端末ミニスペック／スクロール対応 所持スマホ一覧）",
+            "メーカー別ドーナツグラフ・SoC勢力図・年別購入/回収グラフ・最長相棒ランキングをまとめた「ガジェット統計ダッシュボード」を新設",
+            "アプリアイコン長押しの動的ショートカットに対応（ニュース・比較・追加・AI、AI機能OFF時は即時非表示）",
+            "端末写真・背景・チャット画像も含めて1ファイルに保存できる「まるごとZIPバックアップ＆安全な復元」を追加（APIキーは常に除外）",
+        ),
+    ),
+    ChangelogReleaseEntry(
         versionTag = "v1.2",
         title = "Android 7.0最適化・端末イラスト・エディタ刷新",
-        isLatest = true,
+        isLatest = false,
         highlights = listOf(
             "ランチャーアイコン（通常・モノクロ）のサイズと余白を最適化し、丸型マスクでの見切れを解消",
             "Android 7.0（API 24）および低スペック端末向けの画像キャッシュ・描画・非同期処理を最適化",
@@ -343,8 +360,8 @@ fun AboutScreen(
                                 icon = AppIcons.Backup,
                                 iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                title = "JSONバックアップの除外項目",
-                                body = "バックアップJSONファイルには端末データ・比較・持ち物履歴・設定のみが含まれ、APIキーおよび端末・背景の画像ファイルは書き出されません。",
+                                title = "バックアップ（ZIP / JSON）のセキュリティ",
+                                body = "まるごとZIPには端末データ・画像・履歴が含まれ、軽量JSONにはテキスト情報のみが含まれます。いずれの形式でも Gemini APIキーは一切書き出されず、復元時も安全に検証されます。",
                                 shape = segmentedItemShape(index = 2, count = 3),
                             )
                         }

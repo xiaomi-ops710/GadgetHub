@@ -91,6 +91,9 @@ interface AiChatDao {
     @Query("SELECT * FROM ai_chat_threads ORDER BY updatedAt DESC, id DESC")
     fun observeAllThreads(): Flow<List<AiChatThreadEntity>>
 
+    @Query("SELECT * FROM ai_chat_threads ORDER BY updatedAt DESC, id DESC")
+    suspend fun getAllThreadsOnce(): List<AiChatThreadEntity>
+
     @Query("SELECT * FROM ai_chat_messages WHERE threadId = :threadId ORDER BY createdAt ASC, id ASC")
     fun observeMessagesForThread(threadId: Long): Flow<List<AiChatMessageEntity>>
 
@@ -106,11 +109,17 @@ interface AiChatDao {
     @Query("DELETE FROM ai_chat_threads WHERE id = :threadId")
     suspend fun deleteThreadById(threadId: Long)
 
+    @Query("DELETE FROM ai_chat_threads")
+    suspend fun deleteAllThreads()
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMessage(message: AiChatMessageEntity): Long
 
     @Query("DELETE FROM ai_chat_messages WHERE threadId = :threadId")
     suspend fun deleteMessagesForThread(threadId: Long)
+
+    @Query("DELETE FROM ai_chat_messages")
+    suspend fun deleteAllMessages()
 
     @Query("DELETE FROM ai_chat_messages WHERE id = :messageId")
     suspend fun deleteMessageById(messageId: Long)

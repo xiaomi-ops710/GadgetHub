@@ -16,4 +16,11 @@
     <string name="action_change_return_date">返却日を変更</string>
     <string name="badge_sample_article">サンプル記事</string>
     <string name="badge_needs_verification">要確認あり</string>
+    <string name="widget_return_countdown_name">返却カウントダウン</string>
+    <string name="widget_return_countdown_desc">返却予定日までの残り日数を大きく表示します。</string>
+    <string name="widget_device_spec_name">ミニスペックカード</string>
+    <string name="widget_device_spec_desc">選んだ1台の端末イラストと主要スペックをホーム画面に表示します。</string>
+    <string name="widget_device_spec_picker_title">ウィジェットに表示する機種を選択</string>
+    <string name="widget_owned_smartphones_name">所持スマホ一覧</string>
+    <string name="widget_owned_smartphones_desc">所持中のすべてのスマートフォンをスクロール一覧で表示します。</string>
 </resources>

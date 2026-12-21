@@ -84,6 +84,7 @@ import com.amiami.gadgethub.data.DeviceEntity
 import com.amiami.gadgethub.ui.CompareDraftSource
 import com.amiami.gadgethub.ui.CompareSlotMode
 import com.amiami.gadgethub.ui.CompareSlotState
+import com.amiami.gadgethub.ui.components.CompareTableExportSheet
 import com.amiami.gadgethub.ui.components.DeviceArtwork
 import com.amiami.gadgethub.ui.components.ExpressiveConnectedButtonGroup
 import com.amiami.gadgethub.ui.components.ExpressiveSlider
@@ -99,6 +100,7 @@ import com.amiami.gadgethub.ui.components.segmentedItemShape
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
 import com.amiami.gadgethub.util.CompareAnalyzer
+import com.amiami.gadgethub.util.CompareExportDeviceItem
 import com.amiami.gadgethub.util.CompareWeights
 import com.amiami.gadgethub.util.DeviceDetailSpecSplitter
 import com.amiami.gadgethub.util.ScoreAxis
@@ -175,6 +177,7 @@ fun CompareScreen(
     var editingSlotIndex by remember { mutableStateOf<Int?>(null) }
     var addSheetStep by remember { mutableStateOf<CompareAddSheetStep?>(null) }
     var showWeightsSheet by remember { mutableStateOf(false) }
+    var showExportSheet by remember { mutableStateOf(false) }
     val haptics = rememberAppHaptics()
     val context = LocalContext.current
 
@@ -231,6 +234,21 @@ fun CompareScreen(
                     )
                 },
                 actions = {
+                    if (slots.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                haptics.selectionTick()
+                                showExportSheet = true
+                            },
+                            modifier = Modifier.testTag("compare_export_image_action"),
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Share,
+                                contentDescription = "比較表を画像で書き出し",
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = {
                             haptics.selectionTick()
@@ -1078,6 +1096,31 @@ fun CompareScreen(
                 },
             )
         }
+    }
+
+    if (showExportSheet && slots.isNotEmpty()) {
+        val activePresetLabel = remember(weights) {
+            ScoreWeightPreset.entries.firstOrNull { it.matches(weights) }?.label ?: "カスタム"
+        }
+        val exportItems = remember(scoredSlots, allDevices) {
+            scoredSlots.map { (slot, score) ->
+                val linked = allDevices.firstOrNull {
+                    it.id == slot.selectedDeviceId || it.name == slot.spec.name
+                }
+                CompareExportDeviceItem(
+                    spec = slot.spec,
+                    score = score,
+                    linkedDevice = linked,
+                )
+            }
+        }
+        CompareTableExportSheet(
+            items = exportItems,
+            initialDiffOnly = diffOnly,
+            weightPresetLabel = activePresetLabel,
+            onDismiss = { showExportSheet = false },
+            onStatusMessage = onNotifyMessage,
+        )
     }
 }
 

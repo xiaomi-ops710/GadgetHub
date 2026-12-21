@@ -20,6 +20,7 @@ import com.amiami.gadgethub.data.AppThemeMode
 import com.amiami.gadgethub.data.AppUpdateFetchResult
 import com.amiami.gadgethub.data.AppUpdateService
 import com.amiami.gadgethub.data.AppVersionComparator
+import com.amiami.gadgethub.data.BackupArchiveFormat
 import com.amiami.gadgethub.data.BackupRestoreMode
 import com.amiami.gadgethub.data.CompareSpecDraft
 import com.amiami.gadgethub.data.DarkBackgroundStyle
@@ -31,6 +32,7 @@ import com.amiami.gadgethub.data.GadgetBackupManager
 import com.amiami.gadgethub.data.GadgetBackupPayload
 import com.amiami.gadgethub.data.GadgetDatabase
 import com.amiami.gadgethub.data.GadgetRepository
+import com.amiami.gadgethub.data.GadgetZipBackupManager
 import com.amiami.gadgethub.data.GeminiChatInlineImage
 import com.amiami.gadgethub.data.GeminiChatService
 import com.amiami.gadgethub.data.GeminiChatTurn
@@ -39,6 +41,7 @@ import com.amiami.gadgethub.data.GeminiModelOption
 import com.amiami.gadgethub.data.GeminiSpecService
 import com.amiami.gadgethub.data.GitHubApkAsset
 import com.amiami.gadgethub.data.GitHubReleaseInfo
+import com.amiami.gadgethub.data.InspectedBackupBundle
 import com.amiami.gadgethub.data.NewsArticleEntity
 import com.amiami.gadgethub.data.NewsCategories
 import com.amiami.gadgethub.data.OwnershipHistoryEntity
@@ -52,12 +55,15 @@ import com.amiami.gadgethub.data.toBookmarkedNewsArticle
 import com.amiami.gadgethub.data.toCompareSpecDraft
 import com.amiami.gadgethub.ui.components.DeviceImageMemoryCache
 import com.amiami.gadgethub.util.AiChatImageHelper
+import com.amiami.gadgethub.util.AppDeepLinkDestination
+import com.amiami.gadgethub.util.AppShortcutManager
 import com.amiami.gadgethub.util.CompareWeights
 import com.amiami.gadgethub.util.DeviceFeatureTag
 import com.amiami.gadgethub.util.NewsImageCache
 import com.amiami.gadgethub.util.NewsSearchFilter
 import com.amiami.gadgethub.util.PendingChatImage
 import com.amiami.gadgethub.util.ScoreAxis
+import com.amiami.gadgethub.widget.GadgetWidgetUpdater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -78,6 +84,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 
@@ -94,6 +101,12 @@ enum class DedicatedRoute {
     HISTORY,
     NEWS,
     AI_CHAT,
+    STATISTICS,
+}
+
+sealed interface AppNavigationEvent {
+    data class OpenNewDeviceEditor(val defaultCategory: DeviceCategory = DeviceCategory.SMARTPHONE) : AppNavigationEvent
+    data object OpenReturnDateDialog : AppNavigationEvent
 }
 
 enum class DeviceListFilter(val label: String) {
@@ -315,6 +328,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _snackbarEvents = MutableSharedFlow<SnackbarActionEvent>(extraBufferCapacity = 6)
     val snackbarEvents: SharedFlow<SnackbarActionEvent> = _snackbarEvents.asSharedFlow()
 
+    private val _navigationEvents = MutableSharedFlow<AppNavigationEvent>(extraBufferCapacity = 4)
+    val navigationEvents: SharedFlow<AppNavigationEvent> = _navigationEvents.asSharedFlow()
+
     private val _appUpdateState = MutableStateFlow(AppUpdateUiState())
     val appUpdateState: StateFlow<AppUpdateUiState> = _appUpdateState.asStateFlow()
     private var appUpdateCheckJob: Job? = null
@@ -509,8 +525,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             refreshNews(manual = false)
         }
         viewModelScope.launch {
+            repository.settings
+                .map { it.aiEnabled }
+                .distinctUntilChanged()
+                .collect { aiEnabled ->
+                    AppShortcutManager.syncShortcuts(getApplication(), aiEnabled)
+                }
+        }
+        viewModelScope.launch {
             AppUpdateService.cleanupOldUpdates(getApplication<Application>().cacheDir)
             checkForAppUpdate(silent = true)
+        }
+    }
+
+    private fun refreshWidgetsAsync() {
+        viewModelScope.launch {
+            GadgetWidgetUpdater.refreshAll(getApplication())
         }
     }
 
@@ -593,6 +623,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         localOverrides.update { it.copy(dedicatedRoute = DedicatedRoute.AI_CHAT, detailDeviceId = null) }
     }
 
+    fun openStatistics() {
+        localOverrides.update { it.copy(dedicatedRoute = DedicatedRoute.STATISTICS, detailDeviceId = null) }
+    }
+
+    fun handleDeepLink(destination: AppDeepLinkDestination) {
+        viewModelScope.launch {
+            when (destination) {
+                AppDeepLinkDestination.News -> openNews()
+                AppDeepLinkDestination.Compare -> selectTab(AppTab.COMPARE)
+                AppDeepLinkDestination.Statistics -> openStatistics()
+                is AppDeepLinkDestination.AddDevice -> {
+                    selectTab(AppTab.DEVICES)
+                    _navigationEvents.tryEmit(AppNavigationEvent.OpenNewDeviceEditor(destination.defaultCategory))
+                }
+                AppDeepLinkDestination.AiChat -> {
+                    val aiEnabled = repository.settings.first().aiEnabled
+                    if (aiEnabled) {
+                        openAiChat()
+                    } else {
+                        openSettings()
+                        _snackbarEvents.tryEmit(
+                            SnackbarActionEvent.Plain("AI機能がOFFのため設定から有効にしてください"),
+                        )
+                    }
+                }
+                is AppDeepLinkDestination.DeviceDetail -> {
+                    val exists = repository.getAllDevicesOnce().any { it.id == destination.deviceId }
+                    if (exists) {
+                        openDeviceDetail(destination.deviceId)
+                    } else {
+                        selectTab(AppTab.DEVICES)
+                        _snackbarEvents.tryEmit(
+                            SnackbarActionEvent.Plain("指定された端末が見つかりませんでした"),
+                        )
+                    }
+                }
+                AppDeepLinkDestination.ReturnSettings -> {
+                    openSettings()
+                    _navigationEvents.tryEmit(AppNavigationEvent.OpenReturnDateDialog)
+                }
+            }
+        }
+    }
+
     fun closeDedicatedRoute() {
         if (localOverrides.value.dedicatedRoute == DedicatedRoute.AI_CHAT) {
             cancelAiChatGeneration()
@@ -652,6 +726,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (device.imagePath.isNotBlank()) {
                 DeviceImageMemoryCache.invalidatePath(device.imagePath)
             }
+            refreshWidgetsAsync()
             _snackbarEvents.tryEmit(
                 SnackbarActionEvent.Plain(
                     if (isNew) "「${device.name}」を追加しました" else "「${device.name}」を更新しました",
@@ -683,6 +758,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     oldPath,
                 )
             }
+            refreshWidgetsAsync()
             _snackbarEvents.tryEmit(
                 SnackbarActionEvent.Plain(
                     when {
@@ -704,6 +780,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 updatedAt = System.currentTimeMillis(),
             )
             repository.saveDevice(copyEntity)
+            refreshWidgetsAsync()
             _snackbarEvents.tryEmit(
                 SnackbarActionEvent.Plain("「${device.name}」を複製しました"),
             )
@@ -726,6 +803,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         viewModelScope.launch {
             repository.saveDevice(updated)
+            refreshWidgetsAsync()
             _snackbarEvents.tryEmit(
                 SnackbarActionEvent.WithUndo(
                     message = if (nextArchived) {
@@ -736,6 +814,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     onUndo = {
                         viewModelScope.launch {
                             repository.saveDevice(previous)
+                            refreshWidgetsAsync()
                         }
                     },
                 ),
@@ -765,12 +844,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         viewModelScope.launch {
             repository.saveDevice(updated)
+            refreshWidgetsAsync()
             _snackbarEvents.tryEmit(
                 SnackbarActionEvent.WithUndo(
                     message = "「${device.name}」を「${newStatus.label}」へ変更しました",
                     onUndo = {
                         viewModelScope.launch {
                             repository.saveDevice(previous)
+                            refreshWidgetsAsync()
                         }
                     },
                 ),
@@ -799,12 +880,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 current.copy(detailDeviceId = clearedDetail, comparisonSlots = updatedSlots)
             }
             persistCurrentCompareSlots()
+            refreshWidgetsAsync()
             _snackbarEvents.tryEmit(
                 SnackbarActionEvent.WithUndo(
                     message = "「${device.name}」を削除しました",
                     onUndo = {
                         viewModelScope.launch {
                             repository.saveDevice(deletedBackup.copy(id = 0L))
+                            refreshWidgetsAsync()
                         }
                     },
                 ),
@@ -1104,24 +1187,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setDynamicColorEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repository.setDynamicColorEnabled(enabled)
+            refreshWidgetsAsync()
         }
     }
 
     fun setAccentPreset(preset: AccentColorPreset) {
         viewModelScope.launch {
             repository.setAccentPreset(preset)
+            refreshWidgetsAsync()
         }
     }
 
     fun setThemeMode(mode: AppThemeMode) {
         viewModelScope.launch {
             repository.setThemeMode(mode)
+            refreshWidgetsAsync()
         }
     }
 
     fun setDarkBackgroundStyle(style: DarkBackgroundStyle) {
         viewModelScope.launch {
             repository.setDarkBackgroundStyle(style)
+            refreshWidgetsAsync()
         }
     }
 
@@ -1201,6 +1288,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 localOverrides.update { it.copy(dedicatedRoute = DedicatedRoute.NONE) }
             }
         }
+        AppShortcutManager.syncShortcuts(getApplication(), enabled)
         viewModelScope.launch {
             repository.setAiEnabled(enabled)
         }
@@ -1785,6 +1873,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun resetAppearanceDefaults() {
         viewModelScope.launch {
             repository.resetAppearanceDefaults()
+            refreshWidgetsAsync()
             _snackbarEvents.tryEmit(
                 SnackbarActionEvent.Plain("外観と操作設定を標準に戻しました"),
             )
@@ -1794,6 +1883,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setShowReturnCountdown(enabled: Boolean) {
         viewModelScope.launch {
             repository.setShowReturnCountdown(enabled)
+            refreshWidgetsAsync()
         }
     }
 
@@ -1801,6 +1891,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val cleanDate = dateIso.trim()
             repository.setReturnTarget(label, cleanDate)
+            refreshWidgetsAsync()
             _snackbarEvents.tryEmit(
                 SnackbarActionEvent.Plain(
                     if (cleanDate.isBlank()) {
@@ -1899,6 +1990,358 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 settings = settings,
                 ownershipHistory = history,
             )
+        }
+    }
+
+    suspend fun exportFullBackupZip(outputStream: OutputStream): Result<Int> {
+        val devices = repository.getAllDevicesOnce()
+        val history = repository.getAllHistoryOnce()
+        val settings = repository.settings.first()
+        val compareSlots = localOverrides.value.comparisonSlots.map { it.toPersisted() }
+        val chatThreads = repository.getAllAiChatThreadsWithMessagesOnce()
+        return GadgetZipBackupManager.exportFullBackupZip(
+            devices = devices,
+            compareSlots = compareSlots,
+            settings = settings,
+            ownershipHistory = history,
+            chatThreads = chatThreads,
+            outputStream = outputStream,
+        )
+    }
+
+    fun restoreBackupBundle(
+        bundle: InspectedBackupBundle,
+        mode: BackupRestoreMode,
+        onComplete: (Result<String>) -> Unit = {},
+    ) {
+        if (bundle.format == BackupArchiveFormat.JSON) {
+            restoreBackup(bundle.payload, mode) { res ->
+                bundle.cleanupStaging()
+                onComplete(res)
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            val appContext = getApplication<Application>()
+            val result = try {
+                runCatching {
+                    val payload = bundle.payload
+                    val deviceImagesDir = GadgetZipBackupManager.getDeviceImagesDir(appContext)
+                    val heroBgDir = GadgetZipBackupManager.getColorOsHeroBgDir(appContext)
+                    val chatImagesDir = GadgetZipBackupManager.getAiChatImagesDir(appContext)
+                    var restoredImagesCount = 0
+
+                    fun resolveRestoredDeviceVisual(record: com.amiami.gadgethub.data.BackupDeviceRecord): String {
+                        val presetUri = com.amiami.gadgethub.data.DeviceIllustrationPreset
+                            .parse(record.entity.imagePath)
+                            ?.toUriString()
+                        if (presetUri != null) return presetUri
+                        val zipEntry = bundle.deviceImageEntries[record.legacyId]
+                        if (zipEntry != null) {
+                            val copied = GadgetZipBackupManager.copyStagedImageToInternalDir(
+                                stagingRoot = bundle.extractedImagesDir,
+                                entryRelativePath = zipEntry,
+                                targetDir = deviceImagesDir,
+                                filePrefix = "dev_restore",
+                            )
+                            if (copied != null) {
+                                restoredImagesCount++
+                                DeviceImageMemoryCache.invalidatePath(copied)
+                                return copied
+                            }
+                        }
+                        return ""
+                    }
+
+                    val message = when (mode) {
+                        BackupRestoreMode.OVERWRITE -> {
+                            cancelCompareSlotAiFetch()
+                            cancelCompareAddAiFetch()
+                            cancelDetailAiComplete()
+                            cancelEditorAiFetch()
+                            cancelAiChatGeneration()
+
+                            repository.deleteAllDevices()
+                            val idMap = mutableMapOf<Long, Long>()
+                            var insertedCount = 0
+                            for (record in payload.devices) {
+                                val visualPath = resolveRestoredDeviceVisual(record)
+                                val newId = repository.saveDevice(
+                                    record.entity.copy(id = 0L, imagePath = visualPath),
+                                )
+                                if (record.legacyId > 0L) {
+                                    idMap[record.legacyId] = newId
+                                }
+                                insertedCount++
+                            }
+
+                            repository.deleteAllHistory()
+                            val remappedHistory = payload.ownershipHistory.map { entry ->
+                                entry.copy(
+                                    id = 0L,
+                                    linkedDeviceId = entry.linkedDeviceId?.let { idMap[it] },
+                                )
+                            }
+                            if (remappedHistory.isNotEmpty()) {
+                                repository.insertHistoryEntries(remappedHistory)
+                            }
+
+                            val remappedPersistedSlots = payload.compareSlots.mapNotNull { slot ->
+                                if (slot.selectedDeviceId != null) {
+                                    val mappedId = idMap[slot.selectedDeviceId] ?: return@mapNotNull null
+                                    slot.copy(selectedDeviceId = mappedId)
+                                } else {
+                                    slot
+                                }
+                            }.take(3)
+
+                            val freshDevices = repository.getAllDevicesOnce()
+                            val resolvedSlots = resolvePersistedCompareSlots(remappedPersistedSlots, freshDevices)
+                            repository.saveCompareSlots(resolvedSlots.map { it.toPersisted() })
+                            localOverrides.update {
+                                it.copy(
+                                    detailDeviceId = null,
+                                    comparisonSlots = resolvedSlots,
+                                )
+                            }
+
+                            // Restore settings (never touches Gemini API key)
+                            if (payload.settings != null) {
+                                repository.applySettingsSnapshot(payload.settings)
+                            } else if (payload.rssFeeds.isNotEmpty()) {
+                                repository.saveRssFeeds(payload.rssFeeds)
+                            }
+
+                            // Restore ColorOS hero BG image if bundled
+                            bundle.colorOsHeroBgEntry?.let { entry ->
+                                val copiedHero = GadgetZipBackupManager.copyStagedImageToInternalDir(
+                                    stagingRoot = bundle.extractedImagesDir,
+                                    entryRelativePath = entry,
+                                    targetDir = heroBgDir,
+                                    filePrefix = "coloros_bg_restore",
+                                )
+                                if (copiedHero != null) {
+                                    restoredImagesCount++
+                                    repository.setColorOsHeroBgPath(copiedHero)
+                                }
+                            }
+                            bundle.colorOsHeroBgScrimAlpha?.let { scrim ->
+                                repository.setColorOsHeroBgScrimAlpha(scrim)
+                            }
+
+                            // Restore AI chat threads & images if bundled
+                            var restoredChatThreads = 0
+                            if (bundle.chatThreads.isNotEmpty()) {
+                                val oldChatImgs = repository.deleteAllAiChatData()
+                                if (oldChatImgs.isNotEmpty()) {
+                                    AiChatImageHelper.deleteManagedImages(appContext, oldChatImgs)
+                                }
+                                aiChatLocalState.update { it.copy(activeThreadId = null) }
+                                bundle.chatThreads.forEach { threadRec ->
+                                    val newThreadId = repository.insertAiChatThreadRaw(
+                                        AiChatThreadEntity(
+                                            title = threadRec.title,
+                                            createdAt = threadRec.createdAt,
+                                            updatedAt = threadRec.updatedAt,
+                                        ),
+                                    )
+                                    threadRec.messages.forEach { msgRec ->
+                                        val remappedPaths = msgRec.imageEntryKeys.mapNotNull { key ->
+                                            GadgetZipBackupManager.copyStagedImageToInternalDir(
+                                                stagingRoot = bundle.extractedImagesDir,
+                                                entryRelativePath = key,
+                                                targetDir = chatImagesDir,
+                                                filePrefix = "chat_restore",
+                                            )?.also { restoredImagesCount++ }
+                                        }
+                                        repository.appendAiChatMessage(
+                                            AiChatMessageEntity(
+                                                threadId = newThreadId,
+                                                role = msgRec.role,
+                                                text = msgRec.text,
+                                                thoughtText = msgRec.thoughtText,
+                                                imagePathsJson = AiChatCodec.encodeStringList(remappedPaths),
+                                                sourcesJson = msgRec.sourcesJson,
+                                                isError = msgRec.isError,
+                                                createdAt = msgRec.createdAt,
+                                            ),
+                                        )
+                                    }
+                                    restoredChatThreads++
+                                }
+                            }
+
+                            buildString {
+                                append("ZIPから上書き復元しました（端末 ${insertedCount}件")
+                                if (remappedHistory.isNotEmpty()) append("・履歴 ${remappedHistory.size}件")
+                                if (restoredImagesCount > 0) append("・画像 ${restoredImagesCount}枚")
+                                if (restoredChatThreads > 0) append("・AI履歴 ${restoredChatThreads}件")
+                                append("）")
+                            }
+                        }
+
+                        BackupRestoreMode.MERGE -> {
+                            val existingDevices = repository.getAllDevicesOnce()
+                            val existingByKey = existingDevices.associateBy { deviceDedupKey(it) }
+                            val idMap = mutableMapOf<Long, Long>()
+                            var addedCount = 0
+                            var skippedCount = 0
+
+                            for (record in payload.devices) {
+                                val key = deviceDedupKey(record.entity)
+                                val existing = existingByKey[key]
+                                if (existing != null) {
+                                    if (record.legacyId > 0L) {
+                                        idMap[record.legacyId] = existing.id
+                                    }
+                                    skippedCount++
+                                } else {
+                                    val visualPath = resolveRestoredDeviceVisual(record)
+                                    val newId = repository.saveDevice(
+                                        record.entity.copy(id = 0L, imagePath = visualPath),
+                                    )
+                                    if (record.legacyId > 0L) {
+                                        idMap[record.legacyId] = newId
+                                    }
+                                    addedCount++
+                                }
+                            }
+
+                            var addedHistoryCount = 0
+                            if (payload.ownershipHistory.isNotEmpty()) {
+                                val existingHistory = repository.getAllHistoryOnce()
+                                val existingHistoryKeys = existingHistory.map { historyDedupKey(it) }.toSet()
+                                val toAddHistory = payload.ownershipHistory
+                                    .filter { historyDedupKey(it) !in existingHistoryKeys }
+                                    .map { entry ->
+                                        entry.copy(
+                                            id = 0L,
+                                            linkedDeviceId = entry.linkedDeviceId?.let { idMap[it] },
+                                        )
+                                    }
+                                if (toAddHistory.isNotEmpty()) {
+                                    repository.insertHistoryEntries(toAddHistory)
+                                    addedHistoryCount = toAddHistory.size
+                                }
+                            }
+
+                            if (payload.rssFeeds.isNotEmpty()) {
+                                val currentFeeds = repository.settings.first().rssFeeds
+                                val existingUrls = currentFeeds.map { it.url.trim().lowercase() }.toSet()
+                                val extraFeeds = payload.rssFeeds.filter {
+                                    it.url.trim().lowercase() !in existingUrls
+                                }
+                                if (extraFeeds.isNotEmpty()) {
+                                    repository.saveRssFeeds(currentFeeds + extraFeeds)
+                                }
+                            }
+
+                            val importedNgWords = payload.settings?.newsNgWords.orEmpty()
+                            if (importedNgWords.isNotEmpty()) {
+                                val currentNg = repository.settings.first().newsNgWords
+                                val existingNgLower = currentNg.map { it.trim().lowercase() }.toSet()
+                                val extraNg = importedNgWords.filter {
+                                    it.trim().lowercase() !in existingNgLower
+                                }
+                                if (extraNg.isNotEmpty()) {
+                                    repository.saveNewsNgWords(currentNg + extraNg)
+                                }
+                            }
+
+                            if (payload.bookmarkedNews.isNotEmpty()) {
+                                val currentBookmarks = repository.settings.first().bookmarkedNews
+                                val existingBookmarkUrls = currentBookmarks.map { it.sourceUrl }.toSet()
+                                val extraBookmarks = payload.bookmarkedNews.filter {
+                                    it.sourceUrl !in existingBookmarkUrls
+                                }
+                                if (extraBookmarks.isNotEmpty()) {
+                                    repository.saveBookmarkedNews(currentBookmarks + extraBookmarks)
+                                }
+                            }
+
+                            if (repository.settings.first().colorOsHeroBgPath.isBlank() && bundle.colorOsHeroBgEntry != null) {
+                                val copiedHero = GadgetZipBackupManager.copyStagedImageToInternalDir(
+                                    stagingRoot = bundle.extractedImagesDir,
+                                    entryRelativePath = bundle.colorOsHeroBgEntry,
+                                    targetDir = heroBgDir,
+                                    filePrefix = "coloros_bg_restore",
+                                )
+                                if (copiedHero != null) {
+                                    restoredImagesCount++
+                                    repository.setColorOsHeroBgPath(copiedHero)
+                                }
+                            }
+
+                            var addedChatThreads = 0
+                            if (bundle.chatThreads.isNotEmpty()) {
+                                val existingThreads = repository.getAllAiChatThreadsWithMessagesOnce()
+                                val existingThreadKeys = existingThreads.map { (t, _) -> "${t.title.trim()}|${t.createdAt}" }.toSet()
+                                bundle.chatThreads.forEach { threadRec ->
+                                    val tKey = "${threadRec.title.trim()}|${threadRec.createdAt}"
+                                    if (tKey !in existingThreadKeys) {
+                                        val newThreadId = repository.insertAiChatThreadRaw(
+                                            AiChatThreadEntity(
+                                                title = threadRec.title,
+                                                createdAt = threadRec.createdAt,
+                                                updatedAt = threadRec.updatedAt,
+                                            ),
+                                        )
+                                        threadRec.messages.forEach { msgRec ->
+                                            val remappedPaths = msgRec.imageEntryKeys.mapNotNull { key ->
+                                                GadgetZipBackupManager.copyStagedImageToInternalDir(
+                                                    stagingRoot = bundle.extractedImagesDir,
+                                                    entryRelativePath = key,
+                                                    targetDir = chatImagesDir,
+                                                    filePrefix = "chat_restore",
+                                                )?.also { restoredImagesCount++ }
+                                            }
+                                            repository.appendAiChatMessage(
+                                                AiChatMessageEntity(
+                                                    threadId = newThreadId,
+                                                    role = msgRec.role,
+                                                    text = msgRec.text,
+                                                    thoughtText = msgRec.thoughtText,
+                                                    imagePathsJson = AiChatCodec.encodeStringList(remappedPaths),
+                                                    sourcesJson = msgRec.sourcesJson,
+                                                    isError = msgRec.isError,
+                                                    createdAt = msgRec.createdAt,
+                                                ),
+                                            )
+                                        }
+                                        addedChatThreads++
+                                    }
+                                }
+                            }
+
+                            buildString {
+                                append("ZIPから追加マージしました（端末 +${addedCount}件")
+                                if (addedHistoryCount > 0) append("・履歴 +${addedHistoryCount}件")
+                                if (restoredImagesCount > 0) append("・画像 +${restoredImagesCount}枚")
+                                if (addedChatThreads > 0) append("・AI履歴 +${addedChatThreads}件")
+                                if (skippedCount > 0) append("・重複スキップ ${skippedCount}件")
+                                append("）")
+                            }
+                        }
+                    }
+
+                    val latestSettings = repository.settings.first()
+                    AppShortcutManager.syncShortcuts(appContext, latestSettings.aiEnabled)
+                    GadgetWidgetUpdater.refreshAll(appContext)
+                    message
+                }
+            } finally {
+                bundle.cleanupStaging()
+            }
+
+            result.onSuccess { msg ->
+                _snackbarEvents.tryEmit(SnackbarActionEvent.Plain(msg))
+            }.onFailure { err ->
+                _snackbarEvents.tryEmit(
+                    SnackbarActionEvent.Plain(err.message ?: "ZIPバックアップの復元に失敗しました"),
+                )
+            }
+            onComplete(result)
         }
     }
 
@@ -2085,6 +2528,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             result.onSuccess { message ->
+                viewModelScope.launch {
+                    val latestSettings = repository.settings.first()
+                    AppShortcutManager.syncShortcuts(getApplication(), latestSettings.aiEnabled)
+                    GadgetWidgetUpdater.refreshAll(getApplication())
+                }
                 _snackbarEvents.tryEmit(SnackbarActionEvent.Plain(message))
             }.onFailure { err ->
                 _snackbarEvents.tryEmit(

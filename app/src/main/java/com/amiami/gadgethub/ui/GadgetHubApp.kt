@@ -76,6 +76,7 @@ import com.amiami.gadgethub.ui.screens.HomeScreen
 import com.amiami.gadgethub.ui.screens.NewsScreen
 import com.amiami.gadgethub.ui.screens.OwnershipHistoryScreen
 import com.amiami.gadgethub.ui.screens.SettingsScreen
+import com.amiami.gadgethub.ui.screens.StatisticsScreen
 import kotlinx.coroutines.launch
 
 private sealed interface ActiveSurfaceRoute {
@@ -86,6 +87,7 @@ private sealed interface ActiveSurfaceRoute {
     data object History : ActiveSurfaceRoute
     data object News : ActiveSurfaceRoute
     data object AiChat : ActiveSurfaceRoute
+    data object Statistics : ActiveSurfaceRoute
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -159,6 +161,24 @@ fun GadgetHubApp(
         showDeviceEditor = true
     }
 
+    LaunchedEffect(Unit) {
+        viewModel.navigationEvents.collect { navEvent ->
+            when (navEvent) {
+                is AppNavigationEvent.OpenNewDeviceEditor -> {
+                    openNewDeviceEditor(
+                        navEvent.defaultCategory,
+                        DeviceOwnershipStatus.OWNED,
+                        false,
+                    )
+                }
+
+                AppNavigationEvent.OpenReturnDateDialog -> {
+                    showReturnDateDialog = true
+                }
+            }
+        }
+    }
+
     val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val motionScheme = MaterialTheme.motionScheme
 
@@ -168,6 +188,7 @@ fun GadgetHubApp(
         uiState.dedicatedRoute == DedicatedRoute.HISTORY -> ActiveSurfaceRoute.History
         uiState.dedicatedRoute == DedicatedRoute.NEWS -> ActiveSurfaceRoute.News
         uiState.dedicatedRoute == DedicatedRoute.AI_CHAT -> ActiveSurfaceRoute.AiChat
+        uiState.dedicatedRoute == DedicatedRoute.STATISTICS -> ActiveSurfaceRoute.Statistics
         uiState.detailDevice != null -> ActiveSurfaceRoute.DeviceDetail(uiState.detailDevice!!)
         else -> ActiveSurfaceRoute.MainTabs
     }
@@ -202,6 +223,7 @@ fun GadgetHubApp(
                             is ActiveSurfaceRoute.History -> "history"
                             is ActiveSurfaceRoute.News -> "news"
                             is ActiveSurfaceRoute.AiChat -> "ai_chat"
+                            is ActiveSurfaceRoute.Statistics -> "statistics"
                         }
                     },
                     transitionSpec = {
@@ -283,7 +305,9 @@ fun GadgetHubApp(
                                 onResumeInstallPermission = { viewModel.onResumeCheckInstallPermission() },
                                 onResetAppearance = viewModel::resetAppearanceDefaults,
                                 onBuildBackupJson = viewModel::buildBackupJson,
+                                onExportFullBackupZip = viewModel::exportFullBackupZip,
                                 onRestoreBackup = viewModel::restoreBackup,
+                                onRestoreBackupBundle = viewModel::restoreBackupBundle,
                                 onNotifyMessage = viewModel::showPlainMessage,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -305,6 +329,7 @@ fun GadgetHubApp(
                                 onSaveEntry = viewModel::saveHistoryEntry,
                                 onDeleteEntry = viewModel::deleteHistoryEntry,
                                 onImportFromDevices = viewModel::importDevicesToHistory,
+                                onOpenStatistics = viewModel::openStatistics,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -350,6 +375,18 @@ fun GadgetHubApp(
                             )
                         }
 
+                        is ActiveSurfaceRoute.Statistics -> {
+                            StatisticsScreen(
+                                devices = uiState.allDevices,
+                                historyEntries = uiState.ownershipHistory,
+                                expressiveMotionEnabled = uiState.settings.expressiveMotionEnabled,
+                                bottomContentPadding = navBarBottomInset + 36.dp,
+                                onBack = viewModel::closeDedicatedRoute,
+                                onDeviceClick = viewModel::openDeviceDetail,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+
                         is ActiveSurfaceRoute.DeviceDetail -> {
                             DeviceDetailScreen(
                                 device = route.device,
@@ -377,6 +414,7 @@ fun GadgetHubApp(
                                 onCancelAiComplete = viewModel::cancelDetailAiComplete,
                                 onConfirmAiDraft = viewModel::confirmAiDraftDevice,
                                 onOpenSettings = viewModel::openSettings,
+                                onNotifyMessage = viewModel::showPlainMessage,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -413,6 +451,7 @@ fun GadgetHubApp(
                                         },
                                         onOpenAiChat = viewModel::openAiChat,
                                         onOpenHistory = viewModel::openHistory,
+                                        onOpenStatistics = viewModel::openStatistics,
                                         onOpenNews = viewModel::openNews,
                                         onOpenCompare = { viewModel.selectTab(AppTab.COMPARE) },
                                         onSelectNewsCategory = viewModel::selectNewsCategory,

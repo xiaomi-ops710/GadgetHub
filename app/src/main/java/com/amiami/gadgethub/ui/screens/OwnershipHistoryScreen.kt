@@ -108,6 +108,7 @@ fun OwnershipHistoryScreen(
     onSaveEntry: (OwnershipHistoryEntity) -> Unit,
     onDeleteEntry: (OwnershipHistoryEntity) -> Unit,
     onImportFromDevices: () -> Unit,
+    onOpenStatistics: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
@@ -182,6 +183,21 @@ fun OwnershipHistoryScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                },
+                actions = {
+                    IconButton(
+                        onClick = {
+                            haptics.selectionTick()
+                            onOpenStatistics()
+                        },
+                        modifier = Modifier.testTag("history_statistics_action"),
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.BarChart,
+                            contentDescription = "統計ダッシュボードを開く",
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,

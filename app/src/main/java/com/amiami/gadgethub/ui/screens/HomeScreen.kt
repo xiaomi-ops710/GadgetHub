@@ -92,6 +92,7 @@ fun HomeScreen(
     onAddDeviceClick: () -> Unit = onViewAllDevicesClick,
     onOpenAiChat: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
+    onOpenStatistics: () -> Unit = {},
     onOpenNews: () -> Unit = {},
     onOpenCompare: () -> Unit = {},
     onSelectNewsCategory: (String) -> Unit,
@@ -129,6 +130,19 @@ fun HomeScreen(
                     )
                 },
                 actions = {
+                    IconButton(
+                        onClick = {
+                            haptics.selectionTick()
+                            onOpenStatistics()
+                        },
+                        modifier = Modifier.testTag("home_statistics_action"),
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.BarChart,
+                            contentDescription = "ガジェット統計",
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                     if (settings.showReturnCountdown) {
                         IconButton(
                             onClick = {

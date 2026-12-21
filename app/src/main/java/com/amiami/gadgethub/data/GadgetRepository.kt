@@ -219,4 +219,24 @@ class GadgetRepository(
         aiChatDao.deleteThreadById(threadId)
         return imagePaths
     }
+
+    suspend fun getAllAiChatThreadsWithMessagesOnce(): List<Pair<AiChatThreadEntity, List<AiChatMessageEntity>>> {
+        val threads = aiChatDao.getAllThreadsOnce()
+        return threads.map { thread ->
+            thread to aiChatDao.getMessagesForThreadOnce(thread.id)
+        }
+    }
+
+    suspend fun insertAiChatThreadRaw(thread: AiChatThreadEntity): Long =
+        aiChatDao.insertThread(thread)
+
+    suspend fun deleteAllAiChatData(): List<String> {
+        val threads = aiChatDao.getAllThreadsOnce()
+        val imagePaths = threads.flatMap { thread ->
+            aiChatDao.getMessagesForThreadOnce(thread.id).flatMap { it.imagePaths }
+        }
+        aiChatDao.deleteAllMessages()
+        aiChatDao.deleteAllThreads()
+        return imagePaths
+    }
 }

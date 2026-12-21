@@ -59,6 +59,7 @@ import com.amiami.gadgethub.data.DeviceEntity
 import com.amiami.gadgethub.data.DeviceOwnershipStatus
 import com.amiami.gadgethub.ui.components.ColorOsHeroBackgroundSheet
 import com.amiami.gadgethub.ui.components.DeviceArtwork
+import com.amiami.gadgethub.ui.components.DeviceCardExportSheet
 import com.amiami.gadgethub.ui.components.DeviceDetailStylePickerSheet
 import com.amiami.gadgethub.ui.components.ExpressiveSectionLabel
 import com.amiami.gadgethub.ui.components.NeuralAiDraftChip
@@ -99,6 +100,7 @@ internal data class DeviceDetailLayoutActions(
     val onDuplicate: () -> Unit,
     val onRequestImagePicker: () -> Unit,
     val onRequestCutout: () -> Unit,
+    val onRequestExportImage: () -> Unit = {},
     val onRequestColorOsHeroBgPicker: () -> Unit = {},
     val onCompleteMissingSpecs: () -> Unit,
     val onCancelAiComplete: () -> Unit,
@@ -134,6 +136,7 @@ fun DeviceDetailScreen(
     onCancelAiComplete: () -> Unit = {},
     onConfirmAiDraft: (DeviceEntity) -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    onNotifyMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -143,6 +146,7 @@ fun DeviceDetailScreen(
     var showStylePicker by remember { mutableStateOf(false) }
     var showStatusPicker by remember { mutableStateOf(false) }
     var showColorOsHeroBgSheet by remember { mutableStateOf(false) }
+    var showExportSheet by remember { mutableStateOf(false) }
     var cutoutSourceBitmap by remember { mutableStateOf<Bitmap?>(null) }
     val haptics = rememberAppHaptics()
     val scope = rememberCoroutineScope()
@@ -226,6 +230,7 @@ fun DeviceDetailScreen(
         onDuplicate = { onDuplicateClick(device) },
         onRequestImagePicker = { showImagePicker = true },
         onRequestCutout = openCutoutForCurrentImage,
+        onRequestExportImage = { showExportSheet = true },
         onRequestColorOsHeroBgPicker = {
             if (effectiveStyle == DeviceDetailStyle.COLOR_OS_17) {
                 showColorOsHeroBgSheet = true
@@ -299,6 +304,19 @@ fun DeviceDetailScreen(
                     )
                 },
                 actions = {
+                    IconButton(
+                        onClick = {
+                            haptics.selectionTick()
+                            showExportSheet = true
+                        },
+                        modifier = Modifier.testTag("detail_export_image_action"),
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Share,
+                            contentDescription = "端末カードを画像書き出し",
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                     IconButton(
                         onClick = {
                             haptics.selectionTick()
@@ -475,6 +493,21 @@ fun DeviceDetailScreen(
                                 expanded = splitMenuExpanded,
                                 onDismissRequest = { splitMenuExpanded = false },
                             ) {
+                                DropdownMenuItem(
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = AppIcons.Share,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    },
+                                    text = { Text("画像カードで書き出し・共有") },
+                                    onClick = {
+                                        haptics.selectionTick()
+                                        splitMenuExpanded = false
+                                        showExportSheet = true
+                                    },
+                                )
                                 DropdownMenuItem(
                                     leadingIcon = {
                                         Icon(
@@ -994,6 +1027,15 @@ fun DeviceDetailScreen(
                 showIllustrationBuilder = false
                 onUpdateDeviceImage(device, preset.toUriString())
             },
+        )
+    }
+
+    if (showExportSheet) {
+        DeviceCardExportSheet(
+            device = device,
+            initialStyle = effectiveStyle,
+            onDismiss = { showExportSheet = false },
+            onStatusMessage = onNotifyMessage,
         )
     }
 

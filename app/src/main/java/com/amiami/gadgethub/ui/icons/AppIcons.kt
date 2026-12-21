@@ -35,6 +35,158 @@ object AppIcons {
     @Composable
     fun vector(@DrawableRes resId: Int): ImageVector = ImageVector.vectorResource(resId)
 
+    // ===== bar_chart (Material Symbols Rounded) =====
+    @Suppress("CheckReturnValue")
+    public val BarChart: ImageVector
+      get() {
+        if (_bar_chart != null) {
+          return _bar_chart!!
+        }
+        _bar_chart =
+          ImageVector.Builder(
+              name = "bar_chart",
+              defaultWidth = 24.dp,
+              defaultHeight = 24.dp,
+              viewportWidth = 24f,
+              viewportHeight = 24f,
+            )
+            .apply {
+              path(
+                fill = SolidColor(Color.Black),
+                fillAlpha = 1f,
+                stroke = null,
+                strokeAlpha = 1f,
+                strokeLineWidth = 1f,
+                strokeLineCap = StrokeCap.Butt,
+                strokeLineJoin = StrokeJoin.Bevel,
+                strokeLineMiter = 1f,
+                pathFillType = PathFillType.Companion.NonZero,
+              ) {
+                moveTo(5f, 20f)
+                quadTo(4.58f, 20f, 4.29f, 19.71f)
+                quadTo(4f, 19.43f, 4f, 19f)
+                verticalLineTo(10f)
+                quadTo(4f, 9.58f, 4.29f, 9.29f)
+                quadTo(4.58f, 9f, 5f, 9f)
+                horizontalLineTo(7f)
+                quadTo(7.43f, 9f, 7.71f, 9.29f)
+                quadTo(8f, 9.58f, 8f, 10f)
+                verticalLineTo(19f)
+                quadTo(8f, 19.43f, 7.71f, 19.71f)
+                quadTo(7.43f, 20f, 7f, 20f)
+                close()
+                moveTo(11f, 20f)
+                quadTo(10.58f, 20f, 10.29f, 19.71f)
+                quadTo(10f, 19.43f, 10f, 19f)
+                verticalLineTo(5f)
+                quadTo(10f, 4.58f, 10.29f, 4.29f)
+                quadTo(10.58f, 4f, 11f, 4f)
+                horizontalLineTo(13f)
+                quadTo(13.43f, 4f, 13.71f, 4.29f)
+                quadTo(14f, 4.58f, 14f, 5f)
+                verticalLineTo(19f)
+                quadTo(14f, 19.43f, 13.71f, 19.71f)
+                quadTo(13.43f, 20f, 13f, 20f)
+                close()
+                moveTo(17f, 20f)
+                quadTo(16.58f, 20f, 16.29f, 19.71f)
+                quadTo(16f, 19.43f, 16f, 19f)
+                verticalLineTo(14f)
+                quadTo(16f, 13.58f, 16.29f, 13.29f)
+                quadTo(16.58f, 13f, 17f, 13f)
+                horizontalLineTo(19f)
+                quadTo(19.43f, 13f, 19.71f, 13.29f)
+                quadTo(20f, 13.58f, 20f, 14f)
+                verticalLineTo(19f)
+                quadTo(20f, 19.43f, 19.71f, 19.71f)
+                quadTo(19.43f, 20f, 19f, 20f)
+                close()
+              }
+            }
+            .build()
+        return _bar_chart!!
+      }
+
+    private var _bar_chart: ImageVector? = null
+
+    // ===== download (Material Symbols Rounded) =====
+    @Suppress("CheckReturnValue")
+    public val Download: ImageVector
+      get() {
+        if (_download != null) {
+          return _download!!
+        }
+        _download =
+          ImageVector.Builder(
+              name = "download",
+              defaultWidth = 24.dp,
+              defaultHeight = 24.dp,
+              viewportWidth = 24f,
+              viewportHeight = 24f,
+            )
+            .apply {
+              path(
+                fill = SolidColor(Color.Black),
+                fillAlpha = 1f,
+                stroke = null,
+                strokeAlpha = 1f,
+                strokeLineWidth = 1f,
+                strokeLineCap = StrokeCap.Butt,
+                strokeLineJoin = StrokeJoin.Bevel,
+                strokeLineMiter = 1f,
+                pathFillType = PathFillType.Companion.NonZero,
+              ) {
+                moveTo(12f, 15.58f)
+                quadTo(11.8f, 15.58f, 11.63f, 15.5f)
+                quadTo(11.45f, 15.43f, 11.3f, 15.28f)
+                lineTo(7.7f, 11.68f)
+                quadTo(7.4f, 11.38f, 7.41f, 10.98f)
+                quadTo(7.43f, 10.58f, 7.7f, 10.28f)
+                quadTo(8f, 9.98f, 8.41f, 9.96f)
+                quadTo(8.83f, 9.95f, 9.13f, 10.25f)
+                lineTo(11f, 12.13f)
+                verticalLineTo(5f)
+                quadTo(11f, 4.58f, 11.29f, 4.29f)
+                quadTo(11.58f, 4f, 12f, 4f)
+                quadTo(12.43f, 4f, 12.71f, 4.29f)
+                quadTo(13f, 4.58f, 13f, 5f)
+                verticalLineTo(12.13f)
+                lineTo(14.88f, 10.25f)
+                quadTo(15.18f, 9.95f, 15.59f, 9.96f)
+                quadTo(16f, 9.98f, 16.3f, 10.28f)
+                quadTo(16.58f, 10.58f, 16.59f, 10.98f)
+                quadTo(16.6f, 11.38f, 16.3f, 11.68f)
+                lineTo(12.7f, 15.28f)
+                quadTo(12.55f, 15.43f, 12.38f, 15.5f)
+                quadTo(12.2f, 15.58f, 12f, 15.58f)
+                close()
+                moveTo(6f, 20f)
+                quadTo(5.18f, 20f, 4.59f, 19.41f)
+                quadTo(4f, 18.83f, 4f, 18f)
+                verticalLineTo(16f)
+                quadTo(4f, 15.58f, 4.29f, 15.29f)
+                quadTo(4.58f, 15f, 5f, 15f)
+                quadTo(5.43f, 15f, 5.71f, 15.29f)
+                quadTo(6f, 15.58f, 6f, 16f)
+                verticalLineTo(18f)
+                horizontalLineTo(18f)
+                verticalLineTo(16f)
+                quadTo(18f, 15.58f, 18.29f, 15.29f)
+                quadTo(18.58f, 15f, 19f, 15f)
+                quadTo(19.43f, 15f, 19.71f, 15.29f)
+                quadTo(20f, 15.58f, 20f, 16f)
+                verticalLineTo(18f)
+                quadTo(20f, 18.83f, 19.41f, 19.41f)
+                quadTo(18.83f, 20f, 18f, 20f)
+                close()
+              }
+            }
+            .build()
+        return _download!!
+      }
+
+    private var _download: ImageVector? = null
+
     // ===== home =====
     @Suppress("CheckReturnValue")
     public val Home: ImageVector

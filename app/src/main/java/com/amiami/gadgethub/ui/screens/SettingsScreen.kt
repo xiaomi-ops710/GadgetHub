@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -87,13 +88,16 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.amiami.gadgethub.data.AccentColorPreset
 import com.amiami.gadgethub.data.AppSettings
 import com.amiami.gadgethub.data.AppThemeMode
+import com.amiami.gadgethub.data.BackupArchiveFormat
 import com.amiami.gadgethub.data.BackupRestoreMode
 import com.amiami.gadgethub.data.DarkBackgroundStyle
 import com.amiami.gadgethub.data.DeviceDetailStyle
 import com.amiami.gadgethub.data.GadgetBackupManager
 import com.amiami.gadgethub.data.GadgetBackupPayload
+import com.amiami.gadgethub.data.GadgetZipBackupManager
 import com.amiami.gadgethub.data.GeminiConnectionTestResult
 import com.amiami.gadgethub.data.GeminiModelOption
+import com.amiami.gadgethub.data.InspectedBackupBundle
 import com.amiami.gadgethub.ui.AppUpdateCheckStatus
 import com.amiami.gadgethub.ui.AppUpdateUiState
 import com.amiami.gadgethub.ui.components.AppUpdateBottomSheet
@@ -113,7 +117,7 @@ import com.amiami.gadgethub.ui.theme.accentPaletteFor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
+import java.io.OutputStream
 
 private enum class ColorSourceTab(val label: String) {
     WALLPAPER("壁紙カラー"),
@@ -164,7 +168,14 @@ fun SettingsScreen(
     onResumeInstallPermission: () -> Unit = {},
     onResetAppearance: () -> Unit,
     onBuildBackupJson: suspend () -> String = { "" },
+    onExportFullBackupZip: suspend (OutputStream) -> Result<Int> = { Result.success(0) },
     onRestoreBackup: (GadgetBackupPayload, BackupRestoreMode, (Result<String>) -> Unit) -> Unit = { _, _, _ -> },
+    onRestoreBackupBundle: (InspectedBackupBundle, BackupRestoreMode, (Result<String>) -> Unit) -> Unit = { bundle, mode, done ->
+        onRestoreBackup(bundle.payload, mode) { res ->
+            bundle.cleanupStaging()
+            done(res)
+        }
+    },
     onNotifyMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -180,7 +191,8 @@ fun SettingsScreen(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     var isBackupBusy by remember { mutableStateOf(false) }
-    var pendingRestorePayload by remember { mutableStateOf<GadgetBackupPayload?>(null) }
+    var backupBusyLabel by remember { mutableStateOf("バックアップを処理しています…") }
+    var pendingRestoreBundle by remember { mutableStateOf<InspectedBackupBundle?>(null) }
     var backupErrorMessage by remember { mutableStateOf<String?>(null) }
     var showDetailStylePicker by remember { mutableStateOf(false) }
     var showAppUpdateSheet by remember { mutableStateOf(false) }
@@ -191,11 +203,42 @@ fun SettingsScreen(
         }
     }
 
+    val exportZipBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        isBackupBusy = true
+        backupBusyLabel = "まるごとZIPバックアップを作成しています…"
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { stream ->
+                        onExportFullBackupZip(stream).getOrThrow()
+                    } ?: error("保存先ファイルを開けませんでした")
+                }
+            }
+            isBackupBusy = false
+            result.onSuccess { imgCount ->
+                haptics.confirm()
+                val msg = if (imgCount > 0) {
+                    "まるごとZIPバックアップを保存しました（画像 ${imgCount}枚含む）"
+                } else {
+                    "まるごとZIPバックアップを保存しました"
+                }
+                onNotifyMessage(msg)
+            }.onFailure { err ->
+                haptics.reject()
+                backupErrorMessage = "ZIPバックアップの作成に失敗しました。\n${err.message.orEmpty()}"
+            }
+        }
+    }
+
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         isBackupBusy = true
+        backupBusyLabel = "軽量JSONバックアップを作成しています…"
         scope.launch {
             val result = runCatching {
                 val json = onBuildBackupJson()
@@ -209,7 +252,7 @@ fun SettingsScreen(
             isBackupBusy = false
             result.onSuccess {
                 haptics.confirm()
-                onNotifyMessage("バックアップを書き出しました")
+                onNotifyMessage("軽量JSONバックアップを書き出しました")
             }.onFailure { err ->
                 haptics.reject()
                 backupErrorMessage = "バックアップの書き出しに失敗しました。\n${err.message.orEmpty()}"
@@ -222,39 +265,14 @@ fun SettingsScreen(
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         isBackupBusy = true
+        backupBusyLabel = "バックアップファイルを検証しています…"
         scope.launch {
-            val readResult = runCatching {
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        val maxBytes = GadgetBackupManager.MAX_BACKUP_BYTES
-                        val buffer = ByteArray(8192)
-                        val out = ByteArrayOutputStream()
-                        var total = 0
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read <= 0) break
-                            total += read
-                            if (total > maxBytes) {
-                                error("ファイルサイズが大きすぎます（10MB上限）。")
-                            }
-                            out.write(buffer, 0, read)
-                        }
-                        out.toByteArray().toString(Charsets.UTF_8)
-                    } ?: error("選択したファイルを開けませんでした。")
-                }
-            }
-            val parsedResult = readResult.fold(
-                onSuccess = { rawJson ->
-                    withContext(Dispatchers.Default) {
-                        GadgetBackupManager.parseBackupJson(rawJson)
-                    }
-                },
-                onFailure = { err -> Result.failure(err) },
-            )
+            val inspectedResult = GadgetZipBackupManager.inspectBackupUri(context, uri)
             isBackupBusy = false
-            parsedResult.onSuccess { payload ->
+            inspectedResult.onSuccess { bundle ->
                 haptics.selectionTick()
-                pendingRestorePayload = payload
+                pendingRestoreBundle?.cleanupStaging()
+                pendingRestoreBundle = bundle
             }.onFailure { err ->
                 haptics.reject()
                 backupErrorMessage = err.message ?: "バックアップファイルを読み込めませんでした。"
@@ -691,18 +709,36 @@ fun SettingsScreen(
                     )
                 }
 
-                // 7. データ管理 (JSON Backup & Restore)
+                // 7. データ管理 (Full ZIP & Lightweight JSON Backup / Auto-Detect Restore)
                 item(key = "data_management_group") {
                     Column {
                         ExpressiveSectionLabel("データ管理")
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             ExpressiveSettingsRow(
-                                title = "バックアップを書き出し",
-                                subtitle = "端末・比較・設定をJSON保存（APIキー・画像除外）",
+                                title = "まるごとバックアップ（ZIP）",
+                                subtitle = "端末写真・背景・AI履歴も含めて保存（APIキー除外）",
                                 leadingIcon = AppIcons.Backup,
                                 iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                shape = segmentedItemShape(index = 0, count = 2),
+                                shape = segmentedItemShape(index = 0, count = 3),
+                                onClick = {
+                                    if (!isBackupBusy) {
+                                        haptics.selectionTick()
+                                        exportZipBackupLauncher.launch(
+                                            GadgetZipBackupManager.defaultZipFileName(),
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.testTag("settings_backup_zip_export_row"),
+                            )
+
+                            ExpressiveSettingsRow(
+                                title = "軽量バックアップ（JSONのみ）",
+                                subtitle = "端末・比較・履歴・設定をテキスト保存（APIキー・画像除外）",
+                                leadingIcon = AppIcons.ContentCopy,
+                                iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                shape = segmentedItemShape(index = 1, count = 3),
                                 onClick = {
                                     if (!isBackupBusy) {
                                         haptics.selectionTick()
@@ -716,16 +752,16 @@ fun SettingsScreen(
 
                             ExpressiveSettingsRow(
                                 title = "バックアップから復元",
-                                subtitle = "JSONファイルから追加マージまたは上書き復元",
+                                subtitle = "ZIP または JSON ファイルを自動判別して復元",
                                 leadingIcon = AppIcons.Restore,
                                 iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                shape = segmentedItemShape(index = 1, count = 2),
+                                shape = segmentedItemShape(index = 2, count = 3),
                                 onClick = {
                                     if (!isBackupBusy) {
                                         haptics.selectionTick()
                                         importBackupLauncher.launch(
-                                            arrayOf("application/json", "text/plain", "*/*"),
+                                            arrayOf("application/zip", "application/json", "text/plain", "application/octet-stream", "*/*"),
                                         )
                                     }
                                 },
@@ -868,9 +904,35 @@ fun SettingsScreen(
         }
     }
 
-    pendingRestorePayload?.let { payload ->
+    if (isBackupBusy) {
         AlertDialog(
-            onDismissRequest = { if (!isBackupBusy) pendingRestorePayload = null },
+            onDismissRequest = {},
+            icon = {
+                CircularWavyProgressIndicator(
+                    modifier = Modifier.size(36.dp),
+                )
+            },
+            title = { Text("処理中") },
+            text = {
+                Text(
+                    text = backupBusyLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {},
+        )
+    }
+
+    pendingRestoreBundle?.let { bundle ->
+        val payload = bundle.payload
+        AlertDialog(
+            onDismissRequest = {
+                if (!isBackupBusy) {
+                    bundle.cleanupStaging()
+                    pendingRestoreBundle = null
+                }
+            },
             icon = {
                 Icon(
                     imageVector = AppIcons.Restore,
@@ -880,17 +942,39 @@ fun SettingsScreen(
             title = { Text("バックアップから復元") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (bundle.format == BackupArchiveFormat.ZIP) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
+                    ) {
+                        Text(
+                            text = bundle.format.label,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (bundle.format == BackupArchiveFormat.ZIP) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            },
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
                     Text(
                         text = buildString {
                             append("端末 ${payload.devices.size}件")
                             if (payload.ownershipHistory.isNotEmpty()) {
                                 append(" · 履歴 ${payload.ownershipHistory.size}件")
                             }
+                            if (bundle.imageCount > 0) {
+                                append(" · 画像 ${bundle.imageCount}枚")
+                            }
+                            if (bundle.chatThreads.isNotEmpty()) {
+                                append(" · AI履歴 ${bundle.chatThreads.size}件")
+                            }
                             if (payload.compareSlots.isNotEmpty()) {
                                 append(" · 比較 ${payload.compareSlots.size}台")
-                            }
-                            if (payload.rssFeeds.isNotEmpty()) {
-                                append(" · RSS ${payload.rssFeeds.size}件")
                             }
                         },
                         style = MaterialTheme.typography.titleSmall.copy(
@@ -909,7 +993,11 @@ fun SettingsScreen(
                         )
                     }
                     Text(
-                        text = "「追加マージ」は既存データを残して未登録端末を追加します。「上書き復元」は現在の端末一覧と設定をバックアップ内容へ置き換えます（APIキーと端末画像は影響を受けません）。",
+                        text = if (bundle.format == BackupArchiveFormat.ZIP) {
+                            "「追加マージ」は既存データを残して未登録の端末・画像・履歴を追加します。「上書き復元」は現在の内容をバックアップで置き換えます。セキュリティのため Gemini APIキーは上書きされません。"
+                        } else {
+                            "「追加マージ」は既存データを残して未登録端末を追加します。「上書き復元」は現在の端末一覧と設定をバックアップ内容へ置き換えます（APIキーと端末画像は影響を受けません）。"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -918,8 +1006,9 @@ fun SettingsScreen(
                         Button(
                             onClick = {
                                 isBackupBusy = true
-                                pendingRestorePayload = null
-                                onRestoreBackup(payload, BackupRestoreMode.MERGE) { result ->
+                                backupBusyLabel = "追加マージ復元を実行しています…"
+                                pendingRestoreBundle = null
+                                onRestoreBackupBundle(bundle, BackupRestoreMode.MERGE) { result ->
                                     isBackupBusy = false
                                     if (result.isSuccess) haptics.confirm() else haptics.reject()
                                 }
@@ -934,8 +1023,9 @@ fun SettingsScreen(
                         FilledTonalButton(
                             onClick = {
                                 isBackupBusy = true
-                                pendingRestorePayload = null
-                                onRestoreBackup(payload, BackupRestoreMode.OVERWRITE) { result ->
+                                backupBusyLabel = "上書き復元を実行しています…"
+                                pendingRestoreBundle = null
+                                onRestoreBackupBundle(bundle, BackupRestoreMode.OVERWRITE) { result ->
                                     isBackupBusy = false
                                     if (result.isSuccess) haptics.confirm() else haptics.reject()
                                 }
@@ -953,7 +1043,10 @@ fun SettingsScreen(
             confirmButton = {},
             dismissButton = {
                 TextButton(
-                    onClick = { pendingRestorePayload = null },
+                    onClick = {
+                        bundle.cleanupStaging()
+                        pendingRestoreBundle = null
+                    },
                     enabled = !isBackupBusy,
                 ) {
                     Text("キャンセル")

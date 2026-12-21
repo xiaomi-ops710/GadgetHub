@@ -753,6 +753,7 @@ internal fun DeviceDetailHyperOsLayout(
             item(key = "hyperos_actions_card") {
                 val actionRows = buildList<Triple<String, String, () -> Unit>> {
                     add(Triple("比較へ送る", "detail_send_to_compare_button", actions.onSendToCompare))
+                    add(Triple("画像カードで書き出し・共有", "detail_export_image_action", actions.onRequestExportImage))
                     add(
                         Triple(
                             if (device.imagePath.isBlank()) "画像を追加" else "画像を変更",
