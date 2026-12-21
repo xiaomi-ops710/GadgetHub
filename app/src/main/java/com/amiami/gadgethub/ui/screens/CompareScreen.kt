@@ -94,6 +94,7 @@ import com.amiami.gadgethub.ui.components.NeuralAuroraOverlay
 import com.amiami.gadgethub.ui.components.NeuralGlowButton
 import com.amiami.gadgethub.ui.components.NeuralPromptBar
 import com.amiami.gadgethub.ui.components.NeuralThinkingIndicator
+import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
 import com.amiami.gadgethub.ui.components.SettingsGearActionButton
 import com.amiami.gadgethub.ui.components.expressivePressScale
 import com.amiami.gadgethub.ui.components.segmentedItemShape
@@ -235,33 +236,19 @@ fun CompareScreen(
                 },
                 actions = {
                     if (slots.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                haptics.selectionTick()
-                                showExportSheet = true
-                            },
+                        ExpressiveTopBarIconButton(
+                            icon = AppIcons.Share,
+                            contentDescription = "比較表を画像で書き出し",
+                            onClick = { showExportSheet = true },
                             modifier = Modifier.testTag("compare_export_image_action"),
-                        ) {
-                            Icon(
-                                imageVector = AppIcons.Share,
-                                contentDescription = "比較表を画像で書き出し",
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = {
-                            haptics.selectionTick()
-                            showWeightsSheet = true
-                        },
-                        modifier = Modifier.testTag("compare_weights_action"),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Tune,
-                            contentDescription = "重視度を調整",
-                            modifier = Modifier.size(21.dp),
                         )
                     }
+                    ExpressiveTopBarIconButton(
+                        icon = AppIcons.Tune,
+                        contentDescription = "重視度を調整",
+                        onClick = { showWeightsSheet = true },
+                        modifier = Modifier.testTag("compare_weights_action"),
+                    )
                     SettingsGearActionButton(
                         onClick = onOpenSettings,
                         modifier = Modifier.testTag("compare_settings_action"),

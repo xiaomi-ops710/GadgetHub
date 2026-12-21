@@ -64,6 +64,7 @@ import com.amiami.gadgethub.data.AppUpdateService
 import com.amiami.gadgethub.data.AppVersionComparator
 import com.amiami.gadgethub.ui.components.ExpressiveSectionLabel
 import com.amiami.gadgethub.ui.components.ExpressiveSettingsRow
+import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
 import com.amiami.gadgethub.ui.components.expressiveScallopShape
 import com.amiami.gadgethub.ui.components.segmentedItemShape
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
@@ -126,9 +127,22 @@ private data class ChangelogReleaseEntry(
 
 private val AppChangelogEntries = listOf(
     ChangelogReleaseEntry(
+        versionTag = "v1.4",
+        title = "ウィジェット完全修正＆M3E刷新・ニュース内Web表示・M3E UI統一",
+        isLatest = true,
+        highlights = listOf(
+            "ウィジェットのサイズ変更時に中身が消える不具合・＋ボタンの見切れ・「持ってるデバイス」選択が反映されない不具合を根本修正",
+            "3種類のホーム画面ウィジェットを Material 3 Expressive 二層トーナル Bento デザインへ全面刷新し、未入力項目を自動非表示に最適化",
+            "アプリアイコン長押しショートカット（4種）とウィジェット内アイコンをすべて公式 Material Symbols Rounded に統一",
+            "ニュース記事をアプリ内でそのまま読める安全な WebView 表示を追加（リーダー表示⇔Web表示のワンタップ切替・ページ内戻る対応）",
+            "全画面の上部バーアイコンをAndroid設定風の円形背景付きボタンに統一し、一覧タブの＋ボタンを角丸四角形⇔円のモーフィングFABへ刷新",
+            "ホーム画面の右上統計ボタンを4連クイックアクションへ統合し、すっきりとしたヘッダー構成に整理",
+        ),
+    ),
+    ChangelogReleaseEntry(
         versionTag = "v1.3",
         title = "SNS画像書き出し・ウィジェット・統計・ショートカット・ZIP復元",
-        isLatest = true,
+        isLatest = false,
         highlights = listOf(
             "4種類の詳細スタイル・比較表を高解像度PNGで保存＆共有できる「SNSシェア用画像書き出し」を追加（プライバシー項目は初期OFF）",
             "Material 3 Expressive デザインのホーム画面ウィジェットを3種追加（返却カウントダウン／端末ミニスペック／スクロール対応 所持スマホ一覧）",
@@ -207,19 +221,12 @@ fun AboutScreen(
         topBar = {
             LargeFlexibleTopAppBar(
                 navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            haptics.selectionTick()
-                            onBack()
-                        },
+                    ExpressiveTopBarIconButton(
+                        icon = AppIcons.ArrowBack,
+                        contentDescription = "設定へ戻る",
+                        onClick = onBack,
                         modifier = Modifier.testTag("about_back_button"),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.ArrowBack,
-                            contentDescription = "設定へ戻る",
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
+                    )
                 },
                 title = {
                     Text(

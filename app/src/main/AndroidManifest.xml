@@ -31,8 +31,10 @@
 
         <activity
             android:name=".widget.DeviceWidgetConfigActivity"
-            android:exported="false"
+            android:excludeFromRecents="true"
+            android:exported="true"
             android:label="@string/widget_device_spec_picker_title"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.MyApplication">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />

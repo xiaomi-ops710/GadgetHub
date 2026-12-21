@@ -1,341 +1,440 @@
 package com.amiami.gadgethub.widget
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.content.Intent
+import android.os.Bundle
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
+import androidx.glance.Image
+import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
-import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.size
 import androidx.glance.layout.width
+import androidx.glance.state.GlanceStateDefinition
+import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import com.amiami.gadgethub.util.AppDeepLinkDestination
-import com.amiami.gadgethub.util.AppDeepLinks
+import com.amiami.gadgethub.MainActivity
+import com.amiami.gadgethub.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
- * Widget 1: M3E Return Countdown Widget supporting 2x1, 2x2, and 4x2 responsive layouts.
+ * Material 3 Expressive home-screen widget displaying the return-target countdown.
+ * Uses [SizeMode.Exact] to avoid multi-size RemoteViews IPC bloat and HyperOS/AOSP resize blanks.
  */
 class ReturnCountdownWidget : GlanceAppWidget() {
 
-    companion object {
-        private val SIZE_2X1 = DpSize(120.dp, 64.dp)
-        private val SIZE_2X2 = DpSize(130.dp, 130.dp)
-        private val SIZE_4X2 = DpSize(260.dp, 120.dp)
-    }
+    override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
 
-    override val sizeMode: SizeMode = SizeMode.Responsive(
-        setOf(SIZE_2X1, SIZE_2X2, SIZE_4X2),
-    )
+    override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = WidgetDataLoader.loadReturnSnapshot(context)
-        val openAction = actionStartActivity(
-            AppDeepLinks.createIntent(context, AppDeepLinkDestination.ReturnSettings),
+        val snapshot = runCatching {
+            WidgetDataLoader.loadCountdownSnapshot(context)
+        }.getOrElse {
+            CountdownWidgetSnapshot(
+                label = "返却予定",
+                dateIso = "",
+                formattedDate = "",
+                daysRemaining = null,
+                progressFraction = 0f,
+                remainingWeeksLabel = null,
+            )
+        }
+
+        val openIntent = com.amiami.gadgethub.util.AppDeepLinks.createIntent(
+            context = context,
+            destination = com.amiami.gadgethub.util.AppDeepLinkDestination.ReturnSettings,
         )
+
         provideContent {
             GadgetGlanceTheme {
-                ReturnCountdownContent(
-                    snapshot = snapshot,
-                    onTap = openAction,
+                val size = LocalSize.current
+                val layout = WidgetLayoutResolver.resolveCountdownLayout(
+                    widthDp = size.width.value,
+                    heightDp = size.height.value,
                 )
+                CountdownWidgetRoot(
+                    snapshot = snapshot,
+                    layout = layout,
+                    openIntent = openIntent,
+                )
+            }
+        }
+    }
+
+    companion object {
+        val KEY_REFRESH_NONCE = longPreferencesKey("countdown_refresh_nonce")
+    }
+}
+
+@Composable
+private fun CountdownWidgetRoot(
+    snapshot: CountdownWidgetSnapshot,
+    layout: CountdownWidgetLayout,
+    openIntent: Intent,
+) {
+    val openAction = actionStartActivity(openIntent)
+    val days = snapshot.daysRemaining
+    val primaryReadout = when {
+        days == null -> "未設定"
+        days > 0L -> "${days}日"
+        days == 0L -> "本日"
+        else -> "${-days}日超過"
+    }
+    val subStatus = when {
+        days == null -> "タップして設定"
+        days > 0L -> "残り"
+        days == 0L -> "当日"
+        else -> "超過"
+    }
+
+    Box(
+        modifier = GlanceModifier
+            .fillMaxSize()
+            .cornerRadius(24.dp)
+            .background(GlanceTheme.colors.surface)
+            .clickable(openAction)
+            .padding(if (layout == CountdownWidgetLayout.COMPACT) 10.dp else 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        when (layout) {
+            CountdownWidgetLayout.COMPACT -> {
+                Row(
+                    modifier = GlanceModifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = GlanceModifier
+                            .size(32.dp)
+                            .cornerRadius(16.dp)
+                            .background(GlanceTheme.colors.secondaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(
+                            provider = ImageProvider(R.drawable.ic_widget_event),
+                            contentDescription = null,
+                            colorFilter = ColorFilter.tint(GlanceTheme.colors.onSecondaryContainer),
+                            modifier = GlanceModifier.size(18.dp),
+                        )
+                    }
+                    Spacer(GlanceModifier.width(8.dp))
+                    Column(
+                        modifier = GlanceModifier.defaultWeight(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = snapshot.label,
+                            style = TextStyle(
+                                color = GlanceTheme.colors.onSurface,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = if (snapshot.formattedDate.isNotEmpty()) snapshot.formattedDate else "タップして設定",
+                            style = TextStyle(
+                                color = GlanceTheme.colors.onSurfaceVariant,
+                                fontSize = 10.sp,
+                            ),
+                            maxLines = 1,
+                        )
+                    }
+                    Spacer(GlanceModifier.width(6.dp))
+                    Box(
+                        modifier = GlanceModifier
+                            .cornerRadius(16.dp)
+                            .background(GlanceTheme.colors.primaryContainer)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = primaryReadout,
+                            style = TextStyle(
+                                color = GlanceTheme.colors.onPrimaryContainer,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            CountdownWidgetLayout.SQUARE -> {
+                Column(
+                    modifier = GlanceModifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = GlanceModifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = GlanceModifier
+                                .size(24.dp)
+                                .cornerRadius(12.dp)
+                                .background(GlanceTheme.colors.secondaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                provider = ImageProvider(R.drawable.ic_widget_event),
+                                contentDescription = null,
+                                colorFilter = ColorFilter.tint(GlanceTheme.colors.onSecondaryContainer),
+                                modifier = GlanceModifier.size(14.dp),
+                            )
+                        }
+                        Spacer(GlanceModifier.width(6.dp))
+                        Text(
+                            text = snapshot.label,
+                            style = TextStyle(
+                                color = GlanceTheme.colors.onSurfaceVariant,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            maxLines = 1,
+                            modifier = GlanceModifier.defaultWeight(),
+                        )
+                    }
+                    Spacer(GlanceModifier.height(8.dp))
+                    Box(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .defaultWeight()
+                            .cornerRadius(18.dp)
+                            .background(GlanceTheme.colors.primaryContainer)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Column(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = primaryReadout,
+                                style = TextStyle(
+                                    color = GlanceTheme.colors.onPrimaryContainer,
+                                    fontSize = if (days != null) 28.sp else 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = if (snapshot.formattedDate.isNotEmpty()) {
+                                    snapshot.formattedDate
+                                } else {
+                                    "タップして目標日を設定"
+                                },
+                                style = TextStyle(
+                                    color = GlanceTheme.colors.onPrimaryContainer,
+                                    fontSize = 11.sp,
+                                ),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (days != null) {
+                        Spacer(GlanceModifier.height(8.dp))
+                        WidgetRoundedProgressBar(progress = snapshot.progressFraction)
+                    }
+                }
+            }
+
+            CountdownWidgetLayout.WIDE -> {
+                Row(
+                    modifier = GlanceModifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = GlanceModifier
+                            .fillMaxHeight()
+                            .width(104.dp)
+                            .cornerRadius(20.dp)
+                            .background(GlanceTheme.colors.primaryContainer)
+                            .padding(10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = subStatus,
+                                style = TextStyle(
+                                    color = GlanceTheme.colors.onPrimaryContainer,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                maxLines = 1,
+                            )
+                            Spacer(GlanceModifier.height(2.dp))
+                            Text(
+                                text = primaryReadout,
+                                style = TextStyle(
+                                    color = GlanceTheme.colors.onPrimaryContainer,
+                                    fontSize = if (days != null) 26.sp else 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+
+                    Spacer(GlanceModifier.width(12.dp))
+
+                    Column(
+                        modifier = GlanceModifier.defaultWeight(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            modifier = GlanceModifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = GlanceModifier
+                                    .size(22.dp)
+                                    .cornerRadius(11.dp)
+                                    .background(GlanceTheme.colors.secondaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Image(
+                                    provider = ImageProvider(R.drawable.ic_widget_event),
+                                    contentDescription = null,
+                                    colorFilter = ColorFilter.tint(GlanceTheme.colors.onSecondaryContainer),
+                                    modifier = GlanceModifier.size(13.dp),
+                                )
+                            }
+                            Spacer(GlanceModifier.width(6.dp))
+                            Text(
+                                text = snapshot.label,
+                                style = TextStyle(
+                                    color = GlanceTheme.colors.onSurface,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                maxLines = 1,
+                                modifier = GlanceModifier.defaultWeight(),
+                            )
+                        }
+
+                        Spacer(GlanceModifier.height(4.dp))
+
+                        Text(
+                            text = if (snapshot.formattedDate.isNotEmpty()) {
+                                "目標日 ${snapshot.formattedDate}"
+                            } else {
+                                "タップして返却予定日を設定"
+                            },
+                            style = TextStyle(
+                                color = GlanceTheme.colors.onSurfaceVariant,
+                                fontSize = 11.sp,
+                            ),
+                            maxLines = 1,
+                        )
+
+                        if (days != null) {
+                            Spacer(GlanceModifier.height(8.dp))
+                            WidgetRoundedProgressBar(progress = snapshot.progressFraction)
+                            snapshot.remainingWeeksLabel?.let { weeks ->
+                                Spacer(GlanceModifier.height(6.dp))
+                                Box(
+                                    modifier = GlanceModifier
+                                        .cornerRadius(10.dp)
+                                        .background(GlanceTheme.colors.surfaceVariant)
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                ) {
+                                    Text(
+                                        text = weeks,
+                                        style = TextStyle(
+                                            color = GlanceTheme.colors.onSurfaceVariant,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        ),
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ReturnCountdownContent(
-    snapshot: ReturnWidgetSnapshot,
-    onTap: androidx.glance.action.Action,
-) {
-    val size = LocalSize.current
-    val isCompactBar = size.height < 100.dp
-    val isWide = size.width >= 220.dp
-
-    Box(
+private fun WidgetRoundedProgressBar(progress: Float) {
+    val clamped = progress.coerceIn(0.06f, 1f)
+    val filledSegments = (clamped * 20f).toInt().coerceIn(1, 20)
+    Row(
         modifier = GlanceModifier
-            .fillMaxSize()
-            .cornerRadius(24.dp)
-            .background(GlanceTheme.colors.widgetBackground)
-            .clickable(onTap)
-            .padding(if (isCompactBar) 12.dp else 16.dp),
-        contentAlignment = Alignment.CenterStart,
+            .fillMaxWidth()
+            .height(8.dp)
+            .cornerRadius(4.dp)
+            .background(GlanceTheme.colors.surfaceVariant),
     ) {
-        if (!snapshot.isEnabled || snapshot.daysRemaining == null) {
-            Column(
-                modifier = GlanceModifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = GlanceModifier
-                        .cornerRadius(12.dp)
-                        .background(GlanceTheme.colors.secondaryContainer)
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                ) {
-                    Text(
-                        text = "返却カウントダウン",
-                        style = TextStyle(
-                            color = GlanceTheme.colors.onSecondaryContainer,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        maxLines = 1,
-                    )
-                }
-                Spacer(modifier = GlanceModifier.height(6.dp))
-                Text(
-                    text = "タップして返却日を設定",
-                    style = TextStyle(
-                        color = GlanceTheme.colors.onSurface,
-                        fontSize = if (isCompactBar) 13.sp else 15.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    maxLines = 2,
-                )
-            }
-            return@Box
-        }
-
-        val days = snapshot.daysRemaining
-        val dayNumberText = when {
-            days > 0L -> "$days"
-            days == 0L -> "0"
-            else -> "+${-days}"
-        }
-        val dayCaptionText = when {
-            days > 0L -> "日"
-            days == 0L -> "今日"
-            else -> "日経過"
-        }
-
-        when {
-            isCompactBar -> {
-                // 2x1 compact M3E pill layout
-                Row(
-                    modifier = GlanceModifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = GlanceModifier.defaultWeight()) {
-                        Text(
-                            text = snapshot.targetLabel,
-                            style = TextStyle(
-                                color = GlanceTheme.colors.onSurface,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = snapshot.formattedDate,
-                            style = TextStyle(
-                                color = GlanceTheme.colors.onSurfaceVariant,
-                                fontSize = 11.sp,
-                            ),
-                            maxLines = 1,
-                        )
-                    }
-                    Spacer(modifier = GlanceModifier.width(8.dp))
-                    Box(
-                        modifier = GlanceModifier
-                            .cornerRadius(16.dp)
-                            .background(GlanceTheme.colors.primaryContainer)
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            text = if (days > 0L) "あと${days}日" else if (days == 0L) "本日" else "${-days}日超過",
-                            style = TextStyle(
-                                color = GlanceTheme.colors.onPrimaryContainer,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-
-            isWide -> {
-                // 4x2 Expressive two-column card
-                Row(
-                    modifier = GlanceModifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(
-                        modifier = GlanceModifier.defaultWeight(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = GlanceModifier
-                                .cornerRadius(12.dp)
-                                .background(GlanceTheme.colors.secondaryContainer)
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                text = "返却予定日",
-                                style = TextStyle(
-                                    color = GlanceTheme.colors.onSecondaryContainer,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                                maxLines = 1,
-                            )
-                        }
-                        Spacer(modifier = GlanceModifier.height(8.dp))
-                        Text(
-                            text = snapshot.targetLabel,
-                            style = TextStyle(
-                                color = GlanceTheme.colors.onSurface,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            maxLines = 1,
-                        )
-                        Spacer(modifier = GlanceModifier.height(2.dp))
-                        Text(
-                            text = snapshot.formattedDate,
-                            style = TextStyle(
-                                color = GlanceTheme.colors.onSurfaceVariant,
-                                fontSize = 12.sp,
-                            ),
-                            maxLines = 1,
-                        )
-                        Spacer(modifier = GlanceModifier.height(10.dp))
-                        LinearProgressIndicator(
-                            progress = snapshot.progressRatio,
-                            modifier = GlanceModifier.fillMaxWidth().height(6.dp),
-                            color = GlanceTheme.colors.primary,
-                            backgroundColor = GlanceTheme.colors.surfaceVariant,
-                        )
-                    }
-                    Spacer(modifier = GlanceModifier.width(14.dp))
-                    Column(
-                        modifier = GlanceModifier
-                            .cornerRadius(20.dp)
-                            .background(GlanceTheme.colors.primaryContainer)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = if (days > 0L) "あと" else "返却日",
-                            style = TextStyle(
-                                color = GlanceTheme.colors.onPrimaryContainer,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                            ),
-                        )
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(
-                                text = dayNumberText,
-                                style = TextStyle(
-                                    color = GlanceTheme.colors.onPrimaryContainer,
-                                    fontSize = 30.sp,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                maxLines = 1,
-                            )
-                            Spacer(modifier = GlanceModifier.width(2.dp))
-                            Text(
-                                text = dayCaptionText,
-                                style = TextStyle(
-                                    color = GlanceTheme.colors.onPrimaryContainer,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-            }
-
-            else -> {
-                // 2x2 Expressive Square Card
-                Column(
-                    modifier = GlanceModifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = snapshot.targetLabel,
-                        style = TextStyle(
-                            color = GlanceTheme.colors.onSurface,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        maxLines = 1,
-                    )
-                    Spacer(modifier = GlanceModifier.height(4.dp))
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = if (days > 0L) "あと " else "",
-                            style = TextStyle(
-                                color = GlanceTheme.colors.primary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                        )
-                        Text(
-                            text = dayNumberText,
-                            style = TextStyle(
-                                color = GlanceTheme.colors.primary,
-                                fontSize = 34.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            maxLines = 1,
-                        )
-                        Spacer(modifier = GlanceModifier.width(2.dp))
-                        Text(
-                            text = dayCaptionText,
-                            style = TextStyle(
-                                color = GlanceTheme.colors.primary,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                        )
-                    }
-                    Spacer(modifier = GlanceModifier.height(4.dp))
-                    Text(
-                        text = snapshot.formattedDate,
-                        style = TextStyle(
-                            color = GlanceTheme.colors.onSurfaceVariant,
-                            fontSize = 11.sp,
-                        ),
-                        maxLines = 1,
-                    )
-                    Spacer(modifier = GlanceModifier.height(8.dp))
-                    LinearProgressIndicator(
-                        progress = snapshot.progressRatio,
-                        modifier = GlanceModifier.fillMaxWidth().height(5.dp),
-                        color = GlanceTheme.colors.primary,
-                        backgroundColor = GlanceTheme.colors.surfaceVariant,
-                    )
-                }
-            }
-        }
+        Box(
+            modifier = GlanceModifier
+                .fillMaxHeight()
+                .width((filledSegments * 8).dp)
+                .cornerRadius(4.dp)
+                .background(GlanceTheme.colors.primary),
+        ) {}
+        Spacer(GlanceModifier.defaultWeight())
     }
 }
 
 class ReturnCountdownWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = ReturnCountdownWidget()
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        // GlanceAppWidgetReceiver.onAppWidgetOptionsChanged already invokes goAsync();
+        // calling goAsync() a second time returns null and would crash on finish().
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        val appContext = context.applicationContext
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val glanceId = GlanceAppWidgetManager(appContext).getGlanceIdBy(appWidgetId)
+                updateAppWidgetState(appContext, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                    prefs.toMutablePreferences().apply {
+                        this[ReturnCountdownWidget.KEY_REFRESH_NONCE] = System.currentTimeMillis()
+                    }
+                }
+                ReturnCountdownWidget().update(appContext, glanceId)
+            } catch (_: Exception) {
+                // Ignore transient widget ID removal races
+            }
+        }
+    }
 }

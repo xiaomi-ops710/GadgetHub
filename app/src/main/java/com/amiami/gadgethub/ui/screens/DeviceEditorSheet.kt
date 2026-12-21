@@ -77,6 +77,7 @@ import com.amiami.gadgethub.data.DisposalMethod
 import com.amiami.gadgethub.ui.components.DeviceIllustrationBuilderSheet
 import com.amiami.gadgethub.ui.components.ExpressiveConnectedButtonGroup
 import com.amiami.gadgethub.ui.components.ExpressiveFilterChip
+import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
 import com.amiami.gadgethub.ui.components.ExpressiveSwitch
 import com.amiami.gadgethub.ui.components.NeuralAiDraftChip
 import com.amiami.gadgethub.ui.components.NeuralGlowButton
@@ -469,18 +470,12 @@ fun DeviceEditorSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                IconButton(
-                    onClick = {
-                        haptics.selectionTick()
-                        requestClose()
-                    },
+                ExpressiveTopBarIconButton(
+                    icon = AppIcons.Close,
+                    contentDescription = "閉じる",
+                    onClick = requestClose,
                     modifier = Modifier.testTag("editor_close_button"),
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Close,
-                        contentDescription = "閉じる",
-                    )
-                }
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = when {

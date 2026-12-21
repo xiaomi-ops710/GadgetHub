@@ -139,15 +139,15 @@ fun DeviceCardExportSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    IconButton(
+                    ExpressiveTopBarIconButton(
+                        icon = AppIcons.Close,
+                        contentDescription = "閉じる",
                         onClick = {
                             haptics.selectionTick()
                             onDismiss()
                         },
                         modifier = Modifier.testTag("device_export_close_button"),
-                    ) {
-                        Icon(imageVector = AppIcons.Close, contentDescription = "閉じる")
-                    }
+                    )
                     Column {
                         Text(
                             text = "端末カードを画像書き出し",
@@ -447,15 +447,15 @@ fun CompareTableExportSheet(
                     .padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(
+                ExpressiveTopBarIconButton(
+                    icon = AppIcons.Close,
+                    contentDescription = "閉じる",
                     onClick = {
                         haptics.selectionTick()
                         onDismiss()
                     },
                     modifier = Modifier.testTag("compare_export_close_button"),
-                ) {
-                    Icon(imageVector = AppIcons.Close, contentDescription = "閉じる")
-                }
+                )
                 Column {
                     Text(
                         text = "比較表を画像書き出し",

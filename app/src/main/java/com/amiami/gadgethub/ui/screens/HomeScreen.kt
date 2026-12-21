@@ -65,6 +65,7 @@ import com.amiami.gadgethub.data.NewsArticleEntity
 import com.amiami.gadgethub.data.NewsCategories
 import com.amiami.gadgethub.ui.components.DeviceArtwork
 import com.amiami.gadgethub.ui.components.ExpressiveFilterChip
+import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
 import com.amiami.gadgethub.ui.components.FloatingNavScrollBottomClearance
 import com.amiami.gadgethub.ui.components.MinimalNewsRow
 import com.amiami.gadgethub.ui.components.NewsSummaryBottomSheet
@@ -130,33 +131,13 @@ fun HomeScreen(
                     )
                 },
                 actions = {
-                    IconButton(
-                        onClick = {
-                            haptics.selectionTick()
-                            onOpenStatistics()
-                        },
-                        modifier = Modifier.testTag("home_statistics_action"),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.BarChart,
-                            contentDescription = "ガジェット統計",
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
                     if (settings.showReturnCountdown) {
-                        IconButton(
-                            onClick = {
-                                haptics.selectionTick()
-                                onOpenReturnDateEditor()
-                            },
+                        ExpressiveTopBarIconButton(
+                            icon = AppIcons.Today,
+                            contentDescription = "返却予定日を変更",
+                            onClick = onOpenReturnDateEditor,
                             modifier = Modifier.testTag("home_return_date_action"),
-                        ) {
-                            Icon(
-                                imageVector = AppIcons.Today,
-                                contentDescription = "返却予定日を変更",
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
+                        )
                     }
                     SettingsGearActionButton(
                         onClick = onOpenSettings,
@@ -226,9 +207,9 @@ fun HomeScreen(
                         haptics.selectionTick()
                         onOpenNews()
                     },
-                    onOpenCompare = {
+                    onOpenStatistics = {
                         haptics.selectionTick()
-                        onOpenCompare()
+                        onOpenStatistics()
                     },
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
@@ -688,7 +669,7 @@ private fun HomeQuickCircleActionsRow(
     onOpenAiChat: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenNews: () -> Unit,
-    onOpenCompare: () -> Unit,
+    onOpenStatistics: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val actions = buildList {
@@ -720,10 +701,10 @@ private fun HomeQuickCircleActionsRow(
         )
         add(
             HomeQuickCircleAction(
-                key = "compare",
-                label = "比較",
-                icon = AppIcons.CompareArrows,
-                onClick = onOpenCompare,
+                key = "statistics",
+                label = "統計",
+                icon = AppIcons.BarChart,
+                onClick = onOpenStatistics,
             ),
         )
     }

@@ -135,30 +135,44 @@ fun DevicesScreen(
                         },
                         modifier = Modifier.testTag("devices_tag_filter_button"),
                     ) {
-                        BadgedBox(
-                            badge = {
-                                if (selectedTags.isNotEmpty()) {
-                                    Badge(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(8.dp),
-                                    )
-                                }
-                            },
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selectedTags.isNotEmpty()) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = AppIcons.FilterList,
-                                contentDescription = if (selectedTags.isNotEmpty()) {
-                                    "特徴タグで絞り込み中（${selectedTags.size}件）"
-                                } else {
-                                    "特徴タグで絞り込み"
+                            BadgedBox(
+                                badge = {
+                                    if (selectedTags.isNotEmpty()) {
+                                        Badge(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(8.dp),
+                                        )
+                                    }
                                 },
-                                tint = if (selectedTags.isNotEmpty()) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                modifier = Modifier.size(22.dp),
-                            )
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.FilterList,
+                                    contentDescription = if (selectedTags.isNotEmpty()) {
+                                        "特徴タグで絞り込み中（${selectedTags.size}件）"
+                                    } else {
+                                        "特徴タグで絞り込み"
+                                    },
+                                    tint = if (selectedTags.isNotEmpty()) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
                     }
                     SettingsGearActionButton(

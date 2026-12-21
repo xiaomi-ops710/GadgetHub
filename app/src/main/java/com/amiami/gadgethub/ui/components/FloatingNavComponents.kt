@@ -3,7 +3,9 @@ package com.amiami.gadgethub.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,6 +13,9 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -37,13 +42,16 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -59,6 +67,7 @@ import com.amiami.gadgethub.data.DeviceOwnershipStatus
 import com.amiami.gadgethub.ui.AppTab
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
+import com.amiami.gadgethub.ui.theme.LocalExpressiveMotionEnabled
 import com.amiami.gadgethub.ui.theme.LocalIsDarkTheme
 
 // 60dp capsule at 14dp bottom inset -> center at 44dp above nav bar.
@@ -229,6 +238,20 @@ fun AddDeviceFabMenu(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberAppHaptics()
+    val expressiveMotionEnabled = LocalExpressiveMotionEnabled.current
+    var isFabPressed by remember { mutableStateOf(false) }
+
+    // M3E shape morphing: idle rounded square (16dp) -> full circle (28dp) while pressed or expanded
+    val morphCornerRadius by animateDpAsState(
+        targetValue = if (isFabPressed || expanded) FloatingFabButtonSize / 2 else 16.dp,
+        animationSpec = if (expressiveMotionEnabled) {
+            MaterialTheme.motionScheme.fastSpatialSpec()
+        } else {
+            snap()
+        },
+        label = "devices_fab_morph_corner",
+    )
+
     FloatingActionButtonMenu(
         expanded = expanded,
         modifier = modifier,
@@ -244,7 +267,7 @@ fun AddDeviceFabMenu(
                     finalSize = FloatingFabButtonSize,
                 ),
                 containerCornerRadius = ToggleFloatingActionButtonDefaults.containerCornerRadius(
-                    initialSize = FloatingFabButtonSize / 2,
+                    initialSize = morphCornerRadius,
                     finalSize = FloatingFabButtonSize / 2,
                 ),
                 containerColor = ToggleFloatingActionButtonDefaults.containerColor(
@@ -252,6 +275,17 @@ fun AddDeviceFabMenu(
                     finalColor = MaterialTheme.colorScheme.primaryContainer,
                 ),
                 modifier = Modifier
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            isFabPressed = true
+                            try {
+                                waitForUpOrCancellation()
+                            } finally {
+                                isFabPressed = false
+                            }
+                        }
+                    }
                     .semantics {
                         stateDescription = if (expanded) "展開中" else "収納中"
                         contentDescription = if (expanded) "追加メニューを閉じる" else "端末追加メニューを開く"

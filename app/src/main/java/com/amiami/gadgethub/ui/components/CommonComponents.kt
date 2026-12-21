@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -83,37 +84,69 @@ fun Modifier.expressivePressScale(
 }
 
 /**
+ * Unified Android Settings / Material 3 Expressive top-bar icon button.
+ * Renders a 40dp circular tonal container inside a full 48dp accessible touch target
+ * with circular ripple and tactile spring press scale.
+ */
+@Composable
+fun ExpressiveTopBarIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    iconSize: Dp = 20.dp,
+    visualSize: Dp = 40.dp,
+    triggerHaptic: Boolean = true,
+) {
+    val haptics = rememberAppHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
+    IconButton(
+        onClick = {
+            if (triggerHaptic) haptics.selectionTick()
+            onClick()
+        },
+        enabled = enabled,
+        interactionSource = interactionSource,
+        modifier = modifier.expressivePressScale(interactionSource, pressedScale = 0.92f),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(visualSize)
+                .clip(CircleShape)
+                .background(
+                    if (enabled) containerColor else containerColor.copy(alpha = 0.48f),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (enabled) contentColor else contentColor.copy(alpha = 0.42f),
+                modifier = Modifier.size(iconSize),
+            )
+        }
+    }
+}
+
+/**
  * Unified Pixel-style top-right Settings gear button (Material Symbols Rounded 8-tooth gear
- * inside a subtle circular tonal container, keeping a full 48dp accessible touch target).
+ * inside a circular tonal container, keeping a full 48dp accessible touch target).
  */
 @Composable
 fun SettingsGearActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val haptics = rememberAppHaptics()
-    IconButton(
-        onClick = {
-            haptics.selectionTick()
-            onClick()
-        },
+    ExpressiveTopBarIconButton(
+        icon = AppIcons.Settings,
+        contentDescription = "表示とテーマ設定",
+        onClick = onClick,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = AppIcons.Settings,
-                contentDescription = "表示とテーマ設定",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
+    )
 }
 
 /**

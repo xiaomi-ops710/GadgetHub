@@ -6,7 +6,13 @@
     <path
         android:fillColor="#F0DBFF"
         android:pathData="M24,24m-22,0a22,22 0,1 1,44 0a22,22 0,1 1,-44 0" />
-    <path
-        android:fillColor="#3A125C"
-        android:pathData="M24,12l2.8,8.2L35,23l-8.2,2.8L24,34l-2.8,-8.2L13,23l8.2,-2.8L24,12z" />
+    <group
+        android:scaleX="1.0833"
+        android:scaleY="1.0833"
+        android:translateX="11"
+        android:translateY="11">
+        <path
+            android:fillColor="#3A125C"
+            android:pathData="M11.70,2.65Q12.00,1.45 12.30,2.65C13.74,8.41 15.59,10.26 21.35,11.70Q22.55,12.00 21.35,12.30C15.59,13.74 13.74,15.59 12.30,21.35Q12.00,22.55 11.70,21.35C10.26,15.59 8.41,13.74 2.65,12.30Q1.45,12.00 2.65,11.70C8.41,10.26 10.26,8.41 11.70,2.65Z" />
+    </group>
 </vector>

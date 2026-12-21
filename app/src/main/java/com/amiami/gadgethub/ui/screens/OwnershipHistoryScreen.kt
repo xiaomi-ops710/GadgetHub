@@ -82,6 +82,7 @@ import com.amiami.gadgethub.data.OwnershipHistoryFormatter
 import com.amiami.gadgethub.ui.components.DeviceArtwork
 import com.amiami.gadgethub.ui.components.ExpressiveConnectedButtonGroup
 import com.amiami.gadgethub.ui.components.ExpressiveFilterChip
+import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
 import com.amiami.gadgethub.ui.components.expressivePressScale
 import com.amiami.gadgethub.ui.components.segmentedItemShape
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
@@ -163,19 +164,12 @@ fun OwnershipHistoryScreen(
         topBar = {
             LargeFlexibleTopAppBar(
                 navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            haptics.selectionTick()
-                            onBack()
-                        },
+                    ExpressiveTopBarIconButton(
+                        icon = AppIcons.ArrowBack,
+                        contentDescription = "戻る",
+                        onClick = onBack,
                         modifier = Modifier.testTag("history_back_button"),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.ArrowBack,
-                            contentDescription = "戻る",
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
+                    )
                 },
                 title = {
                     Text(
@@ -185,19 +179,12 @@ fun OwnershipHistoryScreen(
                     )
                 },
                 actions = {
-                    IconButton(
-                        onClick = {
-                            haptics.selectionTick()
-                            onOpenStatistics()
-                        },
+                    ExpressiveTopBarIconButton(
+                        icon = AppIcons.BarChart,
+                        contentDescription = "統計ダッシュボードを開く",
+                        onClick = onOpenStatistics,
                         modifier = Modifier.testTag("history_statistics_action"),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.BarChart,
-                            contentDescription = "統計ダッシュボードを開く",
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
+                    )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,

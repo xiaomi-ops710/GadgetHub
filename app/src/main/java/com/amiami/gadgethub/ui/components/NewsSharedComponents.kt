@@ -30,6 +30,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -152,6 +153,8 @@ fun NewsSummaryBottomSheet(
     }
     val bannerBitmap = rememberNewsImageBitmap(article.imageUrl)
     var fontSizeStep by remember(article.id) { mutableIntStateOf(0) }
+    var showInAppWebView by remember(article.id) { mutableStateOf(false) }
+
     val summaryFontSize = when (fontSizeStep) {
         1 -> 18.sp
         2 -> 14.sp
@@ -164,6 +167,19 @@ fun NewsSummaryBottomSheet(
     }
     val hasValidSourceUrl = remember(article.sourceUrl) {
         ExternalUrlGuard.validatePublicHttpUrl(article.sourceUrl).isSuccess
+    }
+
+    if (showInAppWebView && hasValidSourceUrl) {
+        NewsInAppWebViewDialog(
+            article = article,
+            onSwitchToReader = {
+                haptics.selectionTick()
+                showInAppWebView = false
+            },
+            onDismiss = onDismiss,
+            onNotifyMessage = onNotifyMessage,
+        )
+        return
     }
 
     ModalBottomSheet(
@@ -179,6 +195,23 @@ fun NewsSummaryBottomSheet(
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (hasValidSourceUrl) {
+                ExpressiveConnectedButtonGroup(
+                    options = listOf(false, true),
+                    selectedOption = showInAppWebView,
+                    labelProvider = { isWeb -> if (isWeb) "Webページ表示" else "リーダー表示" },
+                    onSelect = { isWeb ->
+                        if (isWeb) {
+                            showInAppWebView = true
+                        }
+                    },
+                    compact = true,
+                    optionTestTag = { isWeb ->
+                        if (isWeb) "news_mode_webview_tab" else "news_mode_reader_tab"
+                    },
+                )
+            }
+
             if (bannerBitmap != null) {
                 Image(
                     bitmap = bannerBitmap,
@@ -207,27 +240,23 @@ fun NewsSummaryBottomSheet(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(
-                        onClick = {
-                            haptics.selectionTick()
-                            fontSizeStep = (fontSizeStep + 1) % 3
+                    ExpressiveTopBarIconButton(
+                        icon = AppIcons.TextFields,
+                        contentDescription = "文字サイズを切り替え",
+                        onClick = { fontSizeStep = (fontSizeStep + 1) % 3 },
+                        contentColor = if (fontSizeStep == 0) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.primary
                         },
+                        visualSize = 36.dp,
+                        iconSize = 18.dp,
                         modifier = Modifier.testTag("news_sheet_text_size_button"),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.TextFields,
-                            contentDescription = "文字サイズを切り替え",
-                            tint = if (fontSizeStep == 0) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    IconButton(
+                    )
+                    ExpressiveTopBarIconButton(
+                        icon = AppIcons.Share,
+                        contentDescription = "記事を共有",
                         onClick = {
-                            haptics.selectionTick()
                             val shareText = if (hasValidSourceUrl) {
                                 "${article.title}\n${article.sourceUrl.trim()}"
                             } else {
@@ -244,15 +273,11 @@ fun NewsSummaryBottomSheet(
                                 onNotifyMessage("共有メニューを開けませんでした")
                             }
                         },
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        visualSize = 36.dp,
+                        iconSize = 18.dp,
                         modifier = Modifier.testTag("news_sheet_share_button"),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Share,
-                            contentDescription = "記事を共有",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    )
                 }
             }
 
@@ -280,6 +305,28 @@ fun NewsSummaryBottomSheet(
             )
 
             Spacer(Modifier.height(4.dp))
+
+            if (hasValidSourceUrl) {
+                Button(
+                    onClick = {
+                        haptics.selectionTick()
+                        showInAppWebView = true
+                    },
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("news_open_in_app_webview_button"),
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Newspaper,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("アプリ内でWeb記事を読む", maxLines = 1)
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -321,7 +368,7 @@ fun NewsSummaryBottomSheet(
                     }
                 }
                 if (hasValidSourceUrl) {
-                    Button(
+                    OutlinedButton(
                         onClick = {
                             try {
                                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(article.sourceUrl.trim()))
@@ -340,7 +387,7 @@ fun NewsSummaryBottomSheet(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("ブラウザで開く", maxLines = 1)
+                        Text("外部ブラウザで開く", maxLines = 1)
                     }
                 }
             }

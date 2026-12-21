@@ -107,6 +107,7 @@ import com.amiami.gadgethub.ui.components.ExpressiveConnectedButtonGroup
 import com.amiami.gadgethub.ui.components.ExpressiveSectionLabel
 import com.amiami.gadgethub.ui.components.ExpressiveSettingsRow
 import com.amiami.gadgethub.ui.components.ExpressiveSwitch
+import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
 import com.amiami.gadgethub.ui.components.M3EThemePreviewIllustration
 import com.amiami.gadgethub.ui.components.expressivePressScale
 import com.amiami.gadgethub.ui.components.segmentedItemShape
@@ -290,19 +291,12 @@ fun SettingsScreen(
         topBar = {
             LargeFlexibleTopAppBar(
                 navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            haptics.selectionTick()
-                            onBack()
-                        },
+                    ExpressiveTopBarIconButton(
+                        icon = AppIcons.ArrowBack,
+                        contentDescription = "戻る",
+                        onClick = onBack,
                         modifier = Modifier.testTag("settings_back_button"),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.ArrowBack,
-                            contentDescription = "戻る",
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
+                    )
                 },
                 title = {
                     Text(
@@ -312,19 +306,16 @@ fun SettingsScreen(
                     )
                 },
                 actions = {
-                    IconButton(
+                    ExpressiveTopBarIconButton(
+                        icon = AppIcons.RestartAlt,
+                        contentDescription = "外観をリセット",
                         onClick = {
                             haptics.reject()
                             onResetAppearance()
                         },
+                        triggerHaptic = false,
                         modifier = Modifier.testTag("settings_reset_action"),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.RestartAlt,
-                            contentDescription = "外観をリセット",
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
+                    )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,

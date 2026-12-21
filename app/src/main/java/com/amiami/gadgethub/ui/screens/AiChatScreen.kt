@@ -111,6 +111,7 @@ import com.amiami.gadgethub.ui.components.AiChatAtmosphereBackground
 import com.amiami.gadgethub.ui.components.AiChatMarkdownContent
 import com.amiami.gadgethub.ui.components.ChatMessageImageRow
 import com.amiami.gadgethub.ui.components.CollapsibleThoughtSection
+import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
 import com.amiami.gadgethub.ui.components.GeminiThinkingDots
 import com.amiami.gadgethub.ui.components.LocalNeuralGlowEnabled
 import com.amiami.gadgethub.ui.components.expressivePressScale
@@ -452,6 +453,7 @@ private fun AiChatTopBar(
     onNewChat: () -> Unit,
 ) {
     val iconTint = if (isDark) Color(0xFFE8EAED) else MaterialTheme.colorScheme.onSurface
+    val circleBg = if (isDark) Color.White.copy(alpha = 0.09f) else MaterialTheme.colorScheme.surfaceContainerHigh
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -459,43 +461,37 @@ private fun AiChatTopBar(
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(
+        ExpressiveTopBarIconButton(
+            icon = AppIcons.ArrowBack,
+            contentDescription = "戻る",
             onClick = onBack,
+            containerColor = circleBg,
+            contentColor = iconTint,
+            triggerHaptic = false,
             modifier = Modifier.testTag("ai_chat_back_button"),
-        ) {
-            Icon(
-                imageVector = AppIcons.ArrowBack,
-                contentDescription = "戻る",
-                tint = iconTint,
-                modifier = Modifier.size(22.dp),
-            )
-        }
-        IconButton(
+        )
+        ExpressiveTopBarIconButton(
+            icon = AppIcons.DragHandle,
+            contentDescription = "履歴メニューを開く",
             onClick = onOpenMenu,
+            containerColor = circleBg,
+            contentColor = iconTint,
+            triggerHaptic = false,
             modifier = Modifier.testTag("ai_chat_menu_button"),
-        ) {
-            Icon(
-                imageVector = AppIcons.DragHandle,
-                contentDescription = "履歴メニューを開く",
-                tint = iconTint,
-                modifier = Modifier.size(22.dp),
-            )
-        }
+        )
 
         Spacer(modifier = Modifier.weight(1f))
 
         if (showNewChatAction) {
-            IconButton(
+            ExpressiveTopBarIconButton(
+                icon = AppIcons.EditSquare,
+                contentDescription = "新しいチャット",
                 onClick = onNewChat,
+                containerColor = circleBg,
+                contentColor = iconTint,
+                triggerHaptic = false,
                 modifier = Modifier.testTag("ai_chat_top_new_button"),
-            ) {
-                Icon(
-                    imageVector = AppIcons.EditSquare,
-                    contentDescription = "新しいチャット",
-                    tint = iconTint,
-                    modifier = Modifier.size(21.dp),
-                )
-            }
+            )
         }
     }
 }

@@ -1,11 +1,17 @@
 package com.amiami.gadgethub.widget
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.drawable.GradientDrawable
+import androidx.core.content.edit
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.appwidget.updateAll
+import androidx.glance.state.PreferencesGlanceStateDefinition
 import com.amiami.gadgethub.data.AppPreferencesRepository
-import com.amiami.gadgethub.data.AppSettings
 import com.amiami.gadgethub.data.DeviceCategory
 import com.amiami.gadgethub.data.DeviceEntity
 import com.amiami.gadgethub.data.DeviceOwnershipStatus
@@ -13,193 +19,416 @@ import com.amiami.gadgethub.data.GadgetDatabase
 import com.amiami.gadgethub.util.DateUtils
 import com.amiami.gadgethub.util.DeviceDetailSpecSplitter
 import com.amiami.gadgethub.util.DeviceIllustrationBitmapRenderer
-import kotlinx.coroutines.CoroutineScope
+import com.amiami.gadgethub.util.EffectiveCostCalculator
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.NumberFormat
+import java.util.Locale
 
-data class ReturnWidgetSnapshot(
-    val isEnabled: Boolean,
-    val targetLabel: String,
-    val targetDateIso: String,
+/**
+ * Persists per-instance widget bindings (`appWidgetId -> deviceId`) synchronously via [commit]
+ * so rapid widget creation, reconfiguration, and launcher resize queries never read stale data.
+ */
+object WidgetPreferencesStore {
+    private const val PREF_NAME = "gadget_hub_widget_prefs"
+    private const val KEY_DEVICE_PREFIX = "mini_spec_device_"
+
+    fun getSelectedDeviceId(context: Context, appWidgetId: Int): Long? {
+        if (appWidgetId <= 0) return null
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getLong("$KEY_DEVICE_PREFIX$appWidgetId", -1L)
+        return raw.takeIf { it > 0L }
+    }
+
+    fun saveSelectedDeviceId(context: Context, appWidgetId: Int, deviceId: Long): Boolean {
+        if (appWidgetId <= 0 || deviceId <= 0L) return false
+        return context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putLong("$KEY_DEVICE_PREFIX$appWidgetId", deviceId)
+            .commit()
+    }
+
+    fun removeWidgetBinding(context: Context, appWidgetId: Int) {
+        if (appWidgetId <= 0) return
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit(commit = true) {
+                remove("$KEY_DEVICE_PREFIX$appWidgetId")
+            }
+    }
+
+    fun getAllBoundWidgetIds(context: Context): Map<Int, Long> {
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        return prefs.all.mapNotNull { (key, value) ->
+            if (!key.startsWith(KEY_DEVICE_PREFIX)) return@mapNotNull null
+            val widgetId = key.removePrefix(KEY_DEVICE_PREFIX).toIntOrNull() ?: return@mapNotNull null
+            val deviceId = (value as? Long)?.takeIf { it > 0L } ?: return@mapNotNull null
+            widgetId to deviceId
+        }.toMap()
+    }
+}
+
+enum class CountdownWidgetLayout { COMPACT, SQUARE, WIDE }
+
+enum class DeviceMiniWidgetLayout { COMPACT, WIDE, LARGE }
+
+data class OwnedListLayoutSpec(
+    val headerTitle: String,
+    val showRowBadge: Boolean,
+    val showRowSubSpec: Boolean,
+)
+
+/**
+ * Pure, deterministic responsive breakpoint resolver shared by all 3 widgets and unit tests.
+ * Guarantees every non-negative width/height maps to a valid non-blank layout.
+ */
+object WidgetLayoutResolver {
+    fun resolveCountdownLayout(widthDp: Float, heightDp: Float): CountdownWidgetLayout = when {
+        heightDp < 96f -> CountdownWidgetLayout.COMPACT
+        widthDp >= 215f -> CountdownWidgetLayout.WIDE
+        else -> CountdownWidgetLayout.SQUARE
+    }
+
+    fun resolveDeviceMiniLayout(widthDp: Float, heightDp: Float): DeviceMiniWidgetLayout = when {
+        widthDp < 200f -> DeviceMiniWidgetLayout.COMPACT
+        widthDp >= 240f && heightDp >= 195f -> DeviceMiniWidgetLayout.LARGE
+        else -> DeviceMiniWidgetLayout.WIDE
+    }
+
+    fun resolveOwnedListLayout(phoneCount: Int, widthDp: Float): OwnedListLayoutSpec {
+        val safeCount = phoneCount.coerceAtLeast(0)
+        val header = if (widthDp < 190f) {
+            "スマホ $safeCount"
+        } else {
+            "所持スマホ (${safeCount}台)"
+        }
+        return OwnedListLayoutSpec(
+            headerTitle = header,
+            showRowBadge = widthDp >= 205f,
+            showRowSubSpec = widthDp >= 155f,
+        )
+    }
+}
+
+data class CountdownWidgetSnapshot(
+    val label: String,
+    val dateIso: String,
     val formattedDate: String,
     val daysRemaining: Long?,
-    val progressRatio: Float,
+    val progressFraction: Float,
+    val remainingWeeksLabel: String?,
+)
+
+enum class DeviceMiniSpecIconType { MEMORY, STORAGE, BATTERY, CAMERA, SCALE, COST }
+
+data class DeviceMiniSpecTile(
+    val iconType: DeviceMiniSpecIconType,
+    val label: String,
+    val value: String,
 )
 
 data class DeviceMiniWidgetSnapshot(
     val device: DeviceEntity?,
-    val artworkBitmap: Bitmap?,
     val osLine: String,
-    val socLine: String,
-    val memLine: String,
-    val batteryLine: String,
-    val displayLine: String,
+    val roleBadge: String?,
+    val specTiles: List<DeviceMiniSpecTile>,
+    val monthlyCostLine: String?,
+    val artworkBitmap: Bitmap?,
+    val isDeletedBinding: Boolean,
 )
 
 data class OwnedSmartphoneRowSnapshot(
     val id: Long,
     val name: String,
-    val subtitle: String,
-    val roleBadge: String,
-    val thumbnail: Bitmap?,
+    val osShort: String,
+    val socShort: String,
+    val memShort: String,
+    val roleBadge: String?,
+    val thumbBitmap: Bitmap?,
 )
 
-object WidgetPreferencesStore {
-    private const val PREFS_NAME = "gadget_hub_widget_prefs"
-    private const val KEY_DEVICE_PREFIX = "widget_device_id_"
-
-    private fun prefs(context: Context): SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-
-    fun saveSelectedDeviceId(context: Context, appWidgetId: Int, deviceId: Long) {
-        prefs(context).edit().putLong("$KEY_DEVICE_PREFIX$appWidgetId", deviceId).apply()
-    }
-
-    fun getSelectedDeviceId(context: Context, appWidgetId: Int): Long? {
-        val value = prefs(context).getLong("$KEY_DEVICE_PREFIX$appWidgetId", -1L)
-        return value.takeIf { it > 0L }
-    }
-
-    fun removeWidgetBinding(context: Context, appWidgetId: Int) {
-        prefs(context).edit().remove("$KEY_DEVICE_PREFIX$appWidgetId").apply()
-    }
-}
+data class OwnedSmartphonesWidgetSnapshot(
+    val phones: List<OwnedSmartphoneRowSnapshot>,
+)
 
 object WidgetDataLoader {
 
-    suspend fun loadReturnSnapshot(context: Context): ReturnWidgetSnapshot = withContext(Dispatchers.IO) {
-        val settings: AppSettings = runCatching {
-            AppPreferencesRepository(context.applicationContext).settingsFlow.first()
-        }.getOrDefault(AppSettings())
+    // Strict IPC bitmap bounds prevent RemoteViews TransactionTooLargeException on resize.
+    const val HERO_BITMAP_MAX_DIM = 280
+    const val LIST_THUMB_MAX_DIM = 96
 
-        val enabled = settings.showReturnCountdown && settings.returnTargetDateIso.isNotBlank()
-        val days = if (enabled) DateUtils.daysUntilIsoDate(settings.returnTargetDateIso) else null
-        val formattedDate = if (settings.returnTargetDateIso.isNotBlank()) {
-            DateUtils.formatJapaneseDate(settings.returnTargetDateIso)
-        } else {
-            ""
+    suspend fun loadCountdownSnapshot(context: Context): CountdownWidgetSnapshot =
+        withContext(Dispatchers.IO) {
+            val settings = runCatching {
+                AppPreferencesRepository(context.applicationContext).settingsFlow.first()
+            }.getOrNull()
+            val label = settings?.returnTargetLabel
+                ?.replace("返却目標", "返却まで")
+                ?.trim()
+                ?.ifBlank { "返却予定" }
+                ?: "返却予定"
+            val dateIso = settings?.returnTargetDateIso?.trim().orEmpty()
+            val days = DateUtils.daysUntilIsoDate(dateIso)
+            val progress = if (days == null) {
+                0f
+            } else {
+                val cycle = 730f
+                ((cycle - days.coerceIn(0L, 730L)) / cycle).coerceIn(0.06f, 1f)
+            }
+            val weeksLabel = when {
+                days == null -> null
+                days > 13L -> "あと約${(days / 7L).coerceAtLeast(1L)}週"
+                days in 1L..13L -> "まもなく期限"
+                days == 0L -> "本日が返却日"
+                else -> "期限を過ぎています"
+            }
+            CountdownWidgetSnapshot(
+                label = label,
+                dateIso = dateIso,
+                formattedDate = if (dateIso.isBlank()) "" else dateIso.replace("-", "/"),
+                daysRemaining = days,
+                progressFraction = progress,
+                remainingWeeksLabel = weeksLabel,
+            )
         }
-        // Expressive progress indicator ratio: shows urgency smoothly over a 365-day window
-        val ratio = when {
-            days == null -> 0f
-            days <= 0L -> 1f
-            else -> (1f - (days.coerceAtMost(365L) / 365f)).coerceIn(0.08f, 1f)
-        }
-        ReturnWidgetSnapshot(
-            isEnabled = enabled,
-            targetLabel = settings.returnTargetLabel.ifBlank { "返却予定の端末" },
-            targetDateIso = settings.returnTargetDateIso,
-            formattedDate = formattedDate,
-            daysRemaining = days,
-            progressRatio = ratio,
-        )
-    }
 
     suspend fun loadDeviceMiniSnapshot(
         context: Context,
+        preferredDeviceId: Long?,
         appWidgetId: Int,
-        artworkSizePx: Int = 280,
     ): DeviceMiniWidgetSnapshot = withContext(Dispatchers.IO) {
-        val dao = GadgetDatabase.getInstance(context.applicationContext).deviceDao()
-        val boundId = WidgetPreferencesStore.getSelectedDeviceId(context, appWidgetId)
-        val device = boundId?.let { dao.getDeviceById(it) }
-            ?: dao.getAllDevicesOnce()
-                .filterNot { it.isArchived }
-                .firstOrNull { it.statusEnum == DeviceOwnershipStatus.OWNED }
-        if (device == null) {
+        val db = GadgetDatabase.getInstance(context.applicationContext)
+        val allDevices = runCatching {
+            db.deviceDao().getAllDevicesOnce().filterNot { it.isArchived }
+        }.getOrDefault(emptyList())
+
+        val boundId = preferredDeviceId?.takeIf { it > 0L }
+            ?: WidgetPreferencesStore.getSelectedDeviceId(context.applicationContext, appWidgetId)
+
+        val matchedById = boundId?.let { targetId -> allDevices.firstOrNull { it.id == targetId } }
+        val isDeletedBinding = boundId != null && matchedById == null
+
+        val target = when {
+            matchedById != null -> matchedById
+            isDeletedBinding -> null
+            else -> allDevices.firstOrNull {
+                it.statusEnum == DeviceOwnershipStatus.OWNED && it.categoryEnum == DeviceCategory.SMARTPHONE
+            } ?: allDevices.firstOrNull {
+                it.statusEnum == DeviceOwnershipStatus.OWNED
+            } ?: allDevices.firstOrNull()
+        }
+
+        if (target == null) {
             return@withContext DeviceMiniWidgetSnapshot(
                 device = null,
-                artworkBitmap = null,
                 osLine = "",
-                socLine = "",
-                memLine = "",
-                batteryLine = "",
-                displayLine = "",
+                roleBadge = null,
+                specTiles = emptyList(),
+                monthlyCostLine = null,
+                artworkBitmap = null,
+                isDeletedBinding = isDeletedBinding,
             )
         }
-        val safeArtSize = artworkSizePx.coerceIn(120, 360)
-        val art = DeviceIllustrationBitmapRenderer.loadOrRenderDeviceArtwork(device, safeArtSize)
-        val parsedMem = DeviceDetailSpecSplitter.parseMemoryAndStorage(device.memoryStorage)
-        val memSummary = listOfNotNull(
-            parsedMem.formattedRam.takeIf { it.isNotBlank() },
-            parsedMem.storageLabel.takeIf { it.isNotBlank() },
-        ).joinToString(" / ").ifBlank { DeviceDetailSpecSplitter.cleanValue(device.memoryStorage) }
+
+        val soc = DeviceDetailSpecSplitter.cleanValue(target.soc)
+        val memStorage = DeviceDetailSpecSplitter.cleanValue(target.memoryStorage)
+        val battery = DeviceDetailSpecSplitter.cleanValue(target.battery)
+        val camera = DeviceDetailSpecSplitter.cleanValue(target.cameraSummary)
+            .substringBefore("\n")
+            .take(26)
+        val weight = DeviceDetailSpecSplitter.cleanValue(target.weight)
+        val os = DeviceDetailSpecSplitter.cleanValue(target.osRom)
+        val role = extractCompactRoleBadge(target.role)
+
+        val costSummary = EffectiveCostCalculator.calculate(target)
+        val monthlyCost = costSummary?.monthlyCostYen?.let { yen ->
+            val fmt = NumberFormat.getNumberInstance(Locale.JAPAN).format(yen)
+            "実質 ¥$fmt/月"
+        }
+
+        val tiles = buildList {
+            if (soc.isNotEmpty()) {
+                add(DeviceMiniSpecTile(DeviceMiniSpecIconType.MEMORY, "SoC", soc))
+            }
+            if (memStorage.isNotEmpty()) {
+                add(DeviceMiniSpecTile(DeviceMiniSpecIconType.STORAGE, "メモリ/容量", memStorage))
+            }
+            if (battery.isNotEmpty()) {
+                add(DeviceMiniSpecTile(DeviceMiniSpecIconType.BATTERY, "バッテリー", battery))
+            }
+            if (camera.isNotEmpty()) {
+                add(DeviceMiniSpecTile(DeviceMiniSpecIconType.CAMERA, "カメラ", camera))
+            }
+            if (weight.isNotEmpty()) {
+                add(DeviceMiniSpecTile(DeviceMiniSpecIconType.SCALE, "重さ", weight))
+            }
+            if (monthlyCost != null) {
+                add(DeviceMiniSpecTile(DeviceMiniSpecIconType.COST, "実質月額", monthlyCost))
+            }
+        }
+
+        val artwork = runCatching {
+            decodeDeviceArtworkBitmap(
+                context = context.applicationContext,
+                device = target,
+                maxDim = HERO_BITMAP_MAX_DIM,
+            )
+        }.getOrNull()
 
         DeviceMiniWidgetSnapshot(
-            device = device,
-            artworkBitmap = art,
-            osLine = DeviceDetailSpecSplitter.cleanValue(device.osRom),
-            socLine = DeviceDetailSpecSplitter.cleanValue(device.soc),
-            memLine = memSummary,
-            batteryLine = listOfNotNull(
-                DeviceDetailSpecSplitter.cleanValue(device.battery).takeIf { it.isNotEmpty() },
-                DeviceDetailSpecSplitter.cleanValue(device.charging).takeIf { it.isNotEmpty() },
-            ).joinToString(" · "),
-            displayLine = DeviceDetailSpecSplitter.cleanValue(device.displaySpec),
+            device = target,
+            osLine = os,
+            roleBadge = role,
+            specTiles = tiles,
+            monthlyCostLine = monthlyCost,
+            artworkBitmap = artwork,
+            isDeletedBinding = false,
         )
     }
 
-    /**
-     * Loads ALL owned smartphones (no truncation limit!) with strictly bounded lightweight thumbnails
-     * (`112px` for large collections, `128px` otherwise) so RemoteViews binder IPC never triggers
-     * TransactionTooLargeException even with 20+ devices.
-     */
-    suspend fun loadOwnedSmartphones(context: Context): List<OwnedSmartphoneRowSnapshot> = withContext(Dispatchers.IO) {
-        val allDevices = runCatching {
-            GadgetDatabase.getInstance(context.applicationContext).deviceDao().getAllDevicesOnce()
-        }.getOrDefault(emptyList())
+    suspend fun loadOwnedSmartphonesSnapshot(context: Context): OwnedSmartphonesWidgetSnapshot =
+        withContext(Dispatchers.IO) {
+            val db = GadgetDatabase.getInstance(context.applicationContext)
+            val allDevices = runCatching {
+                db.deviceDao().getAllDevicesOnce().filterNot { it.isArchived }
+            }.getOrDefault(emptyList())
 
-        val ownedPhones = allDevices
-            .filter {
-                !it.isArchived &&
-                    it.statusEnum == DeviceOwnershipStatus.OWNED &&
+            val phones = allDevices.filter {
+                it.statusEnum == DeviceOwnershipStatus.OWNED &&
                     it.categoryEnum == DeviceCategory.SMARTPHONE
             }
-            .sortedWith(
-                compareBy<DeviceEntity> { if (it.role.contains("メイン")) 0 else 1 }
-                    .thenByDescending { it.updatedAt },
-            )
 
-        // Adaptive thumbnail budget keeps total RemoteViews parcel safely under Android's 1MB Binder cap
-        val thumbSizePx = when {
-            ownedPhones.size > 16 -> 84
-            ownedPhones.size > 10 -> 104
-            else -> 128
+            // Keep IPC payload compact even when the user owns 10+ smartphones.
+            val thumbDim = if (phones.size >= 8) 72 else LIST_THUMB_MAX_DIM
+
+            val rows = phones.map { device ->
+                val os = DeviceDetailSpecSplitter.cleanValue(device.osRom)
+                val soc = DeviceDetailSpecSplitter.cleanValue(device.soc)
+                val mem = DeviceDetailSpecSplitter.cleanValue(device.memoryStorage)
+                val roleBadge = extractCompactRoleBadge(device.role)
+                val thumb = runCatching {
+                    decodeDeviceArtworkBitmap(
+                        context = context.applicationContext,
+                        device = device,
+                        maxDim = thumbDim,
+                    )
+                }.getOrNull()
+                OwnedSmartphoneRowSnapshot(
+                    id = device.id,
+                    name = device.name,
+                    osShort = os,
+                    socShort = soc,
+                    memShort = mem,
+                    roleBadge = roleBadge,
+                    thumbBitmap = thumb,
+                )
+            }
+            OwnedSmartphonesWidgetSnapshot(phones = rows)
         }
 
-        ownedPhones.map { device ->
-            val subParts = listOfNotNull(
-                DeviceDetailSpecSplitter.cleanValue(device.soc).takeIf { it.isNotEmpty() },
-                DeviceDetailSpecSplitter.cleanValue(device.memoryStorage).takeIf { it.isNotEmpty() },
-                DeviceDetailSpecSplitter.cleanValue(device.colorName).takeIf { it.isNotEmpty() },
-            ).take(2).joinToString(" · ")
-            val thumb = DeviceIllustrationBitmapRenderer.loadOrRenderDeviceArtwork(device, thumbSizePx)
-            OwnedSmartphoneRowSnapshot(
-                id = device.id,
-                name = device.name,
-                subtitle = subParts.ifBlank { DeviceDetailSpecSplitter.cleanValue(device.osRom).ifBlank { "タップして詳細を表示" } },
-                roleBadge = DeviceDetailSpecSplitter.cleanValue(device.role),
-                thumbnail = thumb,
-            )
+    fun extractCompactRoleBadge(usageRole: String): String? {
+        val role = DeviceDetailSpecSplitter.cleanValue(usageRole)
+        return when {
+            role.contains("メイン") -> "メイン"
+            role.contains("サブ") -> "サブ"
+            role.contains("検証") || role.contains("ROM") -> "検証"
+            role.isNotEmpty() -> role.take(5)
+            else -> null
         }
+    }
+
+    fun decodeDeviceArtworkBitmap(
+        context: Context,
+        device: DeviceEntity,
+        maxDim: Int,
+    ): Bitmap? {
+        val safeMaxDim = maxDim.coerceIn(48, HERO_BITMAP_MAX_DIM)
+        val rendered = DeviceIllustrationBitmapRenderer.loadOrRenderDeviceArtwork(
+            device = device,
+            targetSizePx = safeMaxDim,
+        )
+        if (rendered != null) return rendered
+        return renderCompactSilhouetteBitmap(device.categoryEnum, device.colorHex, safeMaxDim)
+    }
+
+    private fun renderCompactSilhouetteBitmap(
+        category: DeviceCategory,
+        colorHex: Long,
+        sizePx: Int,
+    ): Bitmap {
+        val w = sizePx.coerceIn(48, HERO_BITMAP_MAX_DIM)
+        val h = sizePx.coerceIn(48, HERO_BITMAP_MAX_DIM)
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+
+        val isTablet = category == DeviceCategory.TABLET
+        val bodyW = if (isTablet) w * 0.72f else w * 0.50f
+        val bodyH = if (isTablet) h * 0.82f else h * 0.84f
+        val left = (w - bodyW) / 2f
+        val top = (h - bodyH) / 2f
+        val radius = bodyW * 0.22f
+
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = colorHex.toInt()
+        }
+        canvas.drawRoundRect(RectF(left, top, left + bodyW, top + bodyH), radius, radius, bodyPaint)
+
+        val bezel = (bodyW * 0.10f).coerceAtLeast(2f)
+        val screenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xE6FFFFFF.toInt()
+        }
+        canvas.drawRoundRect(
+            RectF(left + bezel, top + bezel, left + bodyW - bezel, top + bodyH - bezel),
+            (radius - bezel * 0.5f).coerceAtLeast(2f),
+            (radius - bezel * 0.5f).coerceAtLeast(2f),
+            screenPaint,
+        )
+        return bmp
     }
 }
 
 /**
- * Triggers non-blocking asynchronous Glance widget updates whenever app data or settings change.
+ * Safe helper to refresh all active GadgetHub home-screen widgets after in-app mutations.
+ * Updates Glance state nonces before triggering `updateAll` so Glance never skips re-composition.
  */
 object GadgetWidgetUpdater {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    fun refreshAll(context: Context) {
+    suspend fun refreshAll(context: Context) {
         val appContext = context.applicationContext
-        scope.launch {
-            runCatching { ReturnCountdownWidget().updateAll(appContext) }
-            runCatching { DeviceMiniSpecWidget().updateAll(appContext) }
-            runCatching { OwnedSmartphonesWidget().updateAll(appContext) }
+        val nonce = System.currentTimeMillis()
+        val manager = GlanceAppWidgetManager(appContext)
+
+        runCatching {
+            val ids = manager.getGlanceIds(ReturnCountdownWidget::class.java)
+            ids.forEach { glanceId ->
+                updateAppWidgetState(appContext, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                    prefs.toMutablePreferences().apply {
+                        this[ReturnCountdownWidget.KEY_REFRESH_NONCE] = nonce
+                    }
+                }
+            }
+            ReturnCountdownWidget().updateAll(appContext)
+        }
+        runCatching {
+            val ids = manager.getGlanceIds(DeviceMiniSpecWidget::class.java)
+            ids.forEach { glanceId ->
+                updateAppWidgetState(appContext, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                    prefs.toMutablePreferences().apply {
+                        this[DeviceMiniSpecWidget.KEY_REFRESH_NONCE] = nonce
+                    }
+                }
+            }
+            DeviceMiniSpecWidget().updateAll(appContext)
+        }
+        runCatching {
+            val ids = manager.getGlanceIds(OwnedSmartphonesWidget::class.java)
+            ids.forEach { glanceId ->
+                updateAppWidgetState(appContext, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                    prefs.toMutablePreferences().apply {
+                        this[OwnedSmartphonesWidget.KEY_REFRESH_NONCE] = nonce
+                    }
+                }
+            }
+            OwnedSmartphonesWidget().updateAll(appContext)
         }
     }
 }

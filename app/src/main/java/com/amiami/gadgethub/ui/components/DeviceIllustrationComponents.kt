@@ -473,18 +473,15 @@ fun DeviceIllustrationBuilderSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    IconButton(
+                    ExpressiveTopBarIconButton(
+                        icon = AppIcons.Close,
+                        contentDescription = "閉じる",
                         onClick = {
                             haptics.selectionTick()
                             onDismiss()
                         },
                         modifier = Modifier.testTag("illustration_builder_close_button"),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Close,
-                            contentDescription = "閉じる",
-                        )
-                    }
+                    )
                     Text(
                         text = "端末イラストを作成",
                         style = MaterialTheme.typography.titleLarge,

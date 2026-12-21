@@ -70,6 +70,7 @@ import com.amiami.gadgethub.data.OwnershipHistoryFormatter
 import com.amiami.gadgethub.ui.components.DeviceArtwork
 import com.amiami.gadgethub.ui.components.ExpressiveSectionLabel
 import com.amiami.gadgethub.ui.components.segmentedItemShape
+import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
 import com.amiami.gadgethub.util.CompanionRankingItem
@@ -146,15 +147,12 @@ fun StatisticsScreen(
         topBar = {
             TopAppBar(
                 navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            haptics.selectionTick()
-                            onBack()
-                        },
+                    ExpressiveTopBarIconButton(
+                        icon = AppIcons.ArrowBack,
+                        contentDescription = "戻る",
+                        onClick = onBack,
                         modifier = Modifier.testTag("statistics_back_button"),
-                    ) {
-                        Icon(imageVector = AppIcons.ArrowBack, contentDescription = "戻る")
-                    }
+                    )
                 },
                 title = {
                     Column {

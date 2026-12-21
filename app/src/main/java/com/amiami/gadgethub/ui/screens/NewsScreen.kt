@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import com.amiami.gadgethub.data.NewsArticleEntity
 import com.amiami.gadgethub.data.NewsCategories
 import com.amiami.gadgethub.ui.components.ExpressiveFilterChip
+import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
 import com.amiami.gadgethub.ui.components.MinimalNewsRow
 import com.amiami.gadgethub.ui.components.NewsSummaryBottomSheet
 import com.amiami.gadgethub.ui.components.segmentedItemShape
@@ -119,19 +120,12 @@ fun NewsScreen(
         topBar = {
             TopAppBar(
                 navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            haptics.selectionTick()
-                            onBack()
-                        },
+                    ExpressiveTopBarIconButton(
+                        icon = AppIcons.ArrowBack,
+                        contentDescription = "戻る",
+                        onClick = onBack,
                         modifier = Modifier.testTag("news_back_button"),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.ArrowBack,
-                            contentDescription = "戻る",
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
+                    )
                 },
                 title = {
                     Text(
@@ -141,21 +135,17 @@ fun NewsScreen(
                     )
                 },
                 actions = {
-                    IconButton(
+                    ExpressiveTopBarIconButton(
+                        icon = AppIcons.Refresh,
+                        contentDescription = "最新ニュースを取得",
                         onClick = {
                             if (!isRefreshingNews) {
-                                haptics.selectionTick()
                                 onRefreshNews()
                             }
                         },
+                        enabled = !isRefreshingNews,
                         modifier = Modifier.testTag("news_refresh_action"),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Refresh,
-                            contentDescription = "最新ニュースを取得",
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
+                    )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,

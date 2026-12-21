@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.amiami.gadgethub.data.DeviceCategory
 import com.amiami.gadgethub.data.DeviceOwnershipStatus
 import com.amiami.gadgethub.ui.components.DeviceArtwork
+import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
 import com.amiami.gadgethub.ui.components.NeuralAiDraftChip
 import com.amiami.gadgethub.ui.components.NeuralGlowButton
 import com.amiami.gadgethub.ui.components.NeuralThinkingIndicator
@@ -199,63 +200,42 @@ internal fun DeviceDetailNothingOsLayout(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconButton(
-                            onClick = {
-                                haptics.selectionTick()
-                                actions.onBack()
-                            },
+                        ExpressiveTopBarIconButton(
+                            icon = AppIcons.ArrowBack,
+                            contentDescription = "戻る",
+                            onClick = actions.onBack,
+                            containerColor = palette.card,
+                            contentColor = palette.textPrimary,
                             modifier = Modifier.testTag("detail_back_button"),
-                        ) {
-                            Icon(
-                                imageVector = AppIcons.ArrowBack,
-                                contentDescription = "戻る",
-                                tint = palette.textPrimary,
-                                modifier = Modifier.size(21.dp),
-                            )
-                        }
+                        )
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = {
-                                    haptics.selectionTick()
-                                    actions.onRequestStylePicker()
-                                },
+                            ExpressiveTopBarIconButton(
+                                icon = AppIcons.Palette,
+                                contentDescription = "表示スタイルを変更",
+                                onClick = actions.onRequestStylePicker,
+                                containerColor = palette.card,
+                                contentColor = palette.topBarActionTint,
+                                iconSize = 18.dp,
                                 modifier = Modifier.testTag("detail_style_action"),
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.Palette,
-                                    contentDescription = "表示スタイルを変更",
-                                    tint = palette.topBarActionTint,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    haptics.selectionTick()
-                                    actions.onEdit()
-                                },
+                            )
+                            ExpressiveTopBarIconButton(
+                                icon = AppIcons.Edit,
+                                contentDescription = "端末情報を編集",
+                                onClick = actions.onEdit,
+                                containerColor = palette.card,
+                                contentColor = palette.topBarActionTint,
+                                iconSize = 18.dp,
                                 modifier = Modifier.testTag("detail_edit_action"),
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.Edit,
-                                    contentDescription = "端末情報を編集",
-                                    tint = palette.topBarActionTint,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    haptics.selectionTick()
-                                    actions.onRequestDelete()
-                                },
+                            )
+                            ExpressiveTopBarIconButton(
+                                icon = AppIcons.Delete,
+                                contentDescription = "端末を削除",
+                                onClick = actions.onRequestDelete,
+                                containerColor = palette.card,
+                                contentColor = palette.topBarActionTint,
+                                iconSize = 18.dp,
                                 modifier = Modifier.testTag("detail_delete_action"),
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.Delete,
-                                    contentDescription = "端末を削除",
-                                    tint = palette.topBarActionTint,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
+                            )
                         }
                     }
 

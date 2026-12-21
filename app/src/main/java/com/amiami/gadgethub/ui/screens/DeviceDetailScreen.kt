@@ -62,6 +62,7 @@ import com.amiami.gadgethub.ui.components.DeviceArtwork
 import com.amiami.gadgethub.ui.components.DeviceCardExportSheet
 import com.amiami.gadgethub.ui.components.DeviceDetailStylePickerSheet
 import com.amiami.gadgethub.ui.components.ExpressiveSectionLabel
+import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
 import com.amiami.gadgethub.ui.components.NeuralAiDraftChip
 import com.amiami.gadgethub.ui.components.NeuralGlowButton
 import com.amiami.gadgethub.ui.components.NeuralThinkingIndicator
@@ -282,19 +283,12 @@ fun DeviceDetailScreen(
         topBar = {
             TopAppBar(
                 navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            haptics.selectionTick()
-                            onBack()
-                        },
+                    ExpressiveTopBarIconButton(
+                        icon = AppIcons.ArrowBack,
+                        contentDescription = "戻る",
+                        onClick = onBack,
                         modifier = Modifier.testTag("detail_back_button"),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.ArrowBack,
-                            contentDescription = "戻る",
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
+                    )
                 },
                 title = {
                     Text(
@@ -304,52 +298,30 @@ fun DeviceDetailScreen(
                     )
                 },
                 actions = {
-                    IconButton(
-                        onClick = {
-                            haptics.selectionTick()
-                            showExportSheet = true
-                        },
+                    ExpressiveTopBarIconButton(
+                        icon = AppIcons.Share,
+                        contentDescription = "端末カードを画像書き出し",
+                        onClick = { showExportSheet = true },
                         modifier = Modifier.testTag("detail_export_image_action"),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Share,
-                            contentDescription = "端末カードを画像書き出し",
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            haptics.selectionTick()
-                            showStylePicker = true
-                        },
+                    )
+                    ExpressiveTopBarIconButton(
+                        icon = AppIcons.Palette,
+                        contentDescription = "表示スタイルを変更",
+                        onClick = { showStylePicker = true },
                         modifier = Modifier.testTag("detail_style_action"),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Palette,
-                            contentDescription = "表示スタイルを変更",
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    IconButton(
+                    )
+                    ExpressiveTopBarIconButton(
+                        icon = AppIcons.Edit,
+                        contentDescription = "端末情報を編集",
                         onClick = { onEditClick(device) },
                         modifier = Modifier.testTag("detail_edit_action"),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Edit,
-                            contentDescription = "端末情報を編集",
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    IconButton(
+                    )
+                    ExpressiveTopBarIconButton(
+                        icon = AppIcons.Delete,
+                        contentDescription = "端末を削除",
                         onClick = { showDeleteDialog = true },
                         modifier = Modifier.testTag("detail_delete_action"),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Delete,
-                            contentDescription = "端末を削除",
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,

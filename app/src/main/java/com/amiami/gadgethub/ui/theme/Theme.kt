@@ -26,6 +26,7 @@ import com.amiami.gadgethub.util.DevicePerformanceProfile
 
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
 val LocalIsLowSpecDevice = staticCompositionLocalOf { false }
+val LocalExpressiveMotionEnabled = staticCompositionLocalOf { true }
 
 private fun ColorScheme.withPureBlackDark(): ColorScheme = copy(
     background = PureBlackBackground,
@@ -160,6 +161,7 @@ fun MyGadgetHubTheme(
     CompositionLocalProvider(
         LocalIsDarkTheme provides darkTheme,
         LocalIsLowSpecDevice provides lowSpecDevice,
+        LocalExpressiveMotionEnabled provides effectiveExpressiveMotion,
         LocalAppHapticsEnabled provides hapticsEnabled,
         LocalNeuralGlowEnabled provides effectiveNeuralGlow,
     ) {

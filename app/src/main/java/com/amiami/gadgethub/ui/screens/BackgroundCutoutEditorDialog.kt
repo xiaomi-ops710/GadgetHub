@@ -60,6 +60,7 @@ import com.amiami.gadgethub.ui.components.DeviceImageMemoryCache
 import com.amiami.gadgethub.ui.components.ExpressiveConnectedButtonGroup
 import com.amiami.gadgethub.ui.components.ExpressiveSlider
 import com.amiami.gadgethub.ui.components.ExpressiveSwitch
+import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
 import com.amiami.gadgethub.ui.components.segmentedItemShape
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
@@ -197,21 +198,18 @@ fun BackgroundCutoutEditorDialog(
             topBar = {
                 TopAppBar(
                     navigationIcon = {
-                        IconButton(
+                        ExpressiveTopBarIconButton(
+                            icon = AppIcons.Close,
+                            contentDescription = "閉じる",
                             onClick = {
                                 if (!isSaving) {
                                     haptics.selectionTick()
                                     onDismiss()
                                 }
                             },
+                            enabled = !isSaving,
                             modifier = Modifier.testTag("cutout_close_button"),
-                        ) {
-                            Icon(
-                                imageVector = AppIcons.Close,
-                                contentDescription = "閉じる",
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
+                        )
                     },
                     title = { Text("背景の切り抜き") },
                     actions = {
