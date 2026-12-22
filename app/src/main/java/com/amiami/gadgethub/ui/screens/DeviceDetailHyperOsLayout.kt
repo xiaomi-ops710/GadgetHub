@@ -118,11 +118,124 @@ internal fun DeviceDetailHyperOsLayout(
         }
     }
 
+    val isEarphones = device.isEarphones
+    val isSmartwatch = device.isSmartwatch
+    val isPc = device.isPc
+    val audioSpecs = remember(device.categorySpecsJson) { device.audioSpecs }
+    val watchSpecs = remember(device.categorySpecsJson) { device.watchSpecs }
+    val pcSpecs = remember(device.categorySpecsJson) { device.pcSpecs }
+    val audioPrimaryTiles = remember(device) {
+        if (isEarphones) {
+            audioSpecs.buildPrimaryTiles(
+                fallbackWater = device.waterResistance,
+                fallbackWeight = device.weight,
+            )
+        } else {
+            emptyList()
+        }
+    }
+    val audioDetailedRows = remember(device) {
+        if (isEarphones) {
+            audioSpecs.buildDetailedRows(
+                fallbackWater = device.waterResistance,
+                fallbackWeight = device.weight,
+            )
+        } else {
+            emptyList()
+        }
+    }
+    val watchPrimaryTiles = remember(device) {
+        if (isSmartwatch) {
+            watchSpecs.buildPrimaryTiles(
+                fallbackOs = device.osRom,
+                fallbackDisplay = device.displaySpec,
+                fallbackBattery = device.battery,
+                fallbackWater = device.waterResistance,
+                fallbackWeight = device.weight,
+            )
+        } else {
+            emptyList()
+        }
+    }
+    val watchDetailedRows = remember(device) {
+        if (isSmartwatch) {
+            watchSpecs.buildDetailedRows(
+                fallbackOs = device.osRom,
+                fallbackDisplay = device.displaySpec,
+                fallbackSoc = device.soc,
+                fallbackMemory = device.memoryStorage,
+                fallbackBattery = device.battery,
+                fallbackCharging = device.charging,
+                fallbackWater = device.waterResistance,
+                fallbackWeight = device.weight,
+            )
+        } else {
+            emptyList()
+        }
+    }
+    val pcPrimaryTiles = remember(device) {
+        if (isPc) {
+            pcSpecs.buildPrimaryTiles(
+                fallbackSoc = device.soc,
+                fallbackMemoryStorage = device.memoryStorage,
+                fallbackDisplay = device.displaySpec,
+                fallbackOs = device.osRom,
+                fallbackWeight = device.weight,
+                fallbackBattery = device.battery,
+            )
+        } else {
+            emptyList()
+        }
+    }
+    val pcDetailedRows = remember(device) {
+        if (isPc) {
+            pcSpecs.buildDetailedRows(
+                fallbackSoc = device.soc,
+                fallbackMemoryStorage = device.memoryStorage,
+                fallbackDisplay = device.displaySpec,
+                fallbackOs = device.osRom,
+                fallbackBattery = device.battery,
+                fallbackCharging = device.charging,
+                fallbackWeight = device.weight,
+                fallbackModelNumber = device.modelNumber,
+            )
+        } else {
+            emptyList()
+        }
+    }
+
     val parsedMem = remember(device.memoryStorage) {
         DeviceDetailSpecSplitter.parseMemoryAndStorage(device.memoryStorage)
     }
-    val (osHeadline, osSubtitle) = remember(device) {
-        DeviceDetailSpecSplitter.resolveHeroOsHeadline(device)
+    val (osHeadline, osSubtitle) = remember(device, audioSpecs, watchSpecs, pcSpecs) {
+        when {
+            isEarphones -> {
+                val head = audioSpecs.subtypeShortLabel.ifEmpty { device.manufacturer.ifBlank { "Audio" } }
+                val sub = listOfNotNull(
+                    audioSpecs.fitTypeLabel.takeIf { it.isNotEmpty() },
+                    audioSpecs.formatBluetoothLabel().takeIf { it.isNotEmpty() },
+                ).joinToString(" · ")
+                head to sub
+            }
+
+            isSmartwatch -> {
+                val head = watchSpecs.watchOsLabel
+                    .ifEmpty { DeviceDetailSpecSplitter.cleanValue(device.osRom) }
+                    .ifEmpty { device.manufacturer.ifBlank { "Smartwatch" } }
+                val sub = watchSpecs.formatCaseSummary().ifEmpty { watchSpecs.subtypeLabel }
+                head to sub
+            }
+
+            isPc -> {
+                val head = pcSpecs.osLabel
+                    .ifEmpty { DeviceDetailSpecSplitter.cleanValue(device.osRom) }
+                    .ifEmpty { device.manufacturer.ifBlank { "PC" } }
+                val sub = pcSpecs.subtypeLabel.ifEmpty { pcSpecs.formatCompactCpuLabel(device.soc) }
+                head to sub
+            }
+
+            else -> DeviceDetailSpecSplitter.resolveHeroOsHeadline(device)
+        }
     }
     val cleanOs = remember(device.osRom) { DeviceDetailSpecSplitter.cleanValue(device.osRom) }
     val cleanSoc = remember(device.soc) { DeviceDetailSpecSplitter.cleanValue(device.soc) }
@@ -276,11 +389,8 @@ internal fun DeviceDetailHyperOsLayout(
                 }
             }
 
-            // Group 1: Top Frosted Glass Card (Device Name, Storage, OS / ROM, Status)
+            // Group 1: Top Frosted Glass Card
             item(key = "hyperos_top_grouped_card") {
-                val storageDisplay = parsedMem.storageLabel.ifBlank {
-                    DeviceDetailSpecSplitter.cleanValue(device.memoryStorage)
-                }
                 HyperOsGlassCard(palette = palette) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         HyperOsKeyValueChevronRow(
@@ -293,34 +403,142 @@ internal fun DeviceDetailHyperOsLayout(
                                 actions.onEdit()
                             },
                         )
-                        HorizontalDivider(
-                            color = palette.divider,
-                            thickness = 0.6.dp,
-                            modifier = Modifier.padding(horizontal = 18.dp),
-                        )
-                        HyperOsKeyValueChevronRow(
-                            label = "ストレージ",
-                            value = storageDisplay.ifEmpty { "—" },
-                            palette = palette,
-                            showChevron = true,
-                            onClick = {
-                                haptics.selectionTick()
-                                actions.onEdit()
-                            },
-                        )
-                        if (cleanOs.isNotEmpty()) {
+                        if (isEarphones) {
+                            val typeFit = audioSpecs.formatHeroHeadline()
+                            if (typeFit.isNotEmpty()) {
+                                HorizontalDivider(
+                                    color = palette.divider,
+                                    thickness = 0.6.dp,
+                                    modifier = Modifier.padding(horizontal = 18.dp),
+                                )
+                                HyperOsKeyValueChevronRow(
+                                    label = "タイプ・装着",
+                                    value = typeFit,
+                                    palette = palette,
+                                    showChevron = true,
+                                    onClick = {
+                                        haptics.selectionTick()
+                                        actions.onEdit()
+                                    },
+                                )
+                            }
+                            val connValue = audioSpecs.formatBluetoothLabel()
+                                .ifEmpty { DeviceDetailSpecSplitter.cleanValue(audioSpecs.wiredTerminal) }
+                            if (connValue.isNotEmpty()) {
+                                HorizontalDivider(
+                                    color = palette.divider,
+                                    thickness = 0.6.dp,
+                                    modifier = Modifier.padding(horizontal = 18.dp),
+                                )
+                                HyperOsKeyValueChevronRow(
+                                    label = "接続",
+                                    value = connValue,
+                                    palette = palette,
+                                    showChevron = false,
+                                    onClick = null,
+                                )
+                            }
+                        } else if (isSmartwatch) {
+                            val caseValue = watchSpecs.formatCaseSummary().ifEmpty { watchSpecs.subtypeLabel }
+                            if (caseValue.isNotEmpty()) {
+                                HorizontalDivider(
+                                    color = palette.divider,
+                                    thickness = 0.6.dp,
+                                    modifier = Modifier.padding(horizontal = 18.dp),
+                                )
+                                HyperOsKeyValueChevronRow(
+                                    label = "ケース・形状",
+                                    value = caseValue,
+                                    palette = palette,
+                                    showChevron = true,
+                                    onClick = {
+                                        haptics.selectionTick()
+                                        actions.onEdit()
+                                    },
+                                )
+                            }
+                            val osVal = watchSpecs.watchOsLabel.ifEmpty { cleanOs }
+                            if (osVal.isNotEmpty()) {
+                                HorizontalDivider(
+                                    color = palette.divider,
+                                    thickness = 0.6.dp,
+                                    modifier = Modifier.padding(horizontal = 18.dp),
+                                )
+                                HyperOsKeyValueChevronRow(
+                                    label = "OS",
+                                    value = osVal,
+                                    palette = palette,
+                                    showChevron = false,
+                                    onClick = null,
+                                )
+                            }
+                        } else if (isPc) {
+                            val typeValue = pcSpecs.subtypeLabel.ifEmpty { pcSpecs.osLabel }
+                            if (typeValue.isNotEmpty()) {
+                                HorizontalDivider(
+                                    color = palette.divider,
+                                    thickness = 0.6.dp,
+                                    modifier = Modifier.padding(horizontal = 18.dp),
+                                )
+                                HyperOsKeyValueChevronRow(
+                                    label = "タイプ",
+                                    value = typeValue,
+                                    palette = palette,
+                                    showChevron = true,
+                                    onClick = {
+                                        haptics.selectionTick()
+                                        actions.onEdit()
+                                    },
+                                )
+                            }
+                            val memStorageVal = pcSpecs.formatCompactMemoryStorage(device.memoryStorage)
+                            if (memStorageVal.isNotEmpty()) {
+                                HorizontalDivider(
+                                    color = palette.divider,
+                                    thickness = 0.6.dp,
+                                    modifier = Modifier.padding(horizontal = 18.dp),
+                                )
+                                HyperOsKeyValueChevronRow(
+                                    label = "メモリ / SSD",
+                                    value = memStorageVal,
+                                    palette = palette,
+                                    showChevron = false,
+                                    onClick = null,
+                                )
+                            }
+                        } else {
+                            val storageDisplay = parsedMem.storageLabel.ifBlank {
+                                DeviceDetailSpecSplitter.cleanValue(device.memoryStorage)
+                            }
                             HorizontalDivider(
                                 color = palette.divider,
                                 thickness = 0.6.dp,
                                 modifier = Modifier.padding(horizontal = 18.dp),
                             )
                             HyperOsKeyValueChevronRow(
-                                label = "OS / ROM",
-                                value = cleanOs,
+                                label = "ストレージ",
+                                value = storageDisplay.ifEmpty { "—" },
                                 palette = palette,
-                                showChevron = false,
-                                onClick = null,
+                                showChevron = true,
+                                onClick = {
+                                    haptics.selectionTick()
+                                    actions.onEdit()
+                                },
                             )
+                            if (cleanOs.isNotEmpty()) {
+                                HorizontalDivider(
+                                    color = palette.divider,
+                                    thickness = 0.6.dp,
+                                    modifier = Modifier.padding(horizontal = 18.dp),
+                                )
+                                HyperOsKeyValueChevronRow(
+                                    label = "OS / ROM",
+                                    value = cleanOs,
+                                    palette = palette,
+                                    showChevron = false,
+                                    onClick = null,
+                                )
+                            }
                         }
                         HorizontalDivider(
                             color = palette.divider,
@@ -342,7 +560,7 @@ internal fun DeviceDetailHyperOsLayout(
                 }
             }
 
-            // Group 2: Hardware Spec Glass Card (Device Name + compact right-edge artwork, CPU, RAM(i), Battery, Camera)
+            // Group 2: Hardware Spec Glass Card
             item(key = "hyperos_hardware_card") {
                 val ramDisplay = parsedMem.formattedRam.ifBlank {
                     if (parsedMem.storageLabel.isBlank()) {
@@ -434,10 +652,12 @@ internal fun DeviceDetailHyperOsLayout(
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
-                                            imageVector = if (device.categoryEnum == DeviceCategory.TABLET) {
-                                                AppIcons.Tablet
-                                            } else {
-                                                AppIcons.Smartphone
+                                            imageVector = when (device.categoryEnum) {
+                                                DeviceCategory.TABLET -> AppIcons.Tablet
+                                                DeviceCategory.EARPHONES -> AppIcons.Headphones
+                                                DeviceCategory.SMARTWATCH -> AppIcons.Watch
+                                                DeviceCategory.PC -> AppIcons.Laptop
+                                                else -> AppIcons.Smartphone
                                             },
                                             contentDescription = "${device.name} の画像を追加",
                                             tint = palette.textSecondary.copy(alpha = 0.5f),
@@ -448,116 +668,202 @@ internal fun DeviceDetailHyperOsLayout(
                             }
                         }
 
-                        if (cleanSoc.isNotEmpty()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (isEarphones) {
+                            val highlights = audioPrimaryTiles.take(4)
+                            if (highlights.isEmpty()) {
                                 Text(
-                                    text = cleanSoc,
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    ),
-                                    color = palette.textPrimary,
+                                    text = "スペック未入力（編集またはAI補完で追加）",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.textSecondary.copy(alpha = 0.78f),
                                 )
-                                Text(
-                                    text = "CPU",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.textSecondary,
-                                )
-                            }
-                        }
-
-                        if (ramDisplay.isNotEmpty()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text(
-                                        text = ramDisplay,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            fontFeatureSettings = "tnum",
-                                        ),
-                                        color = palette.textPrimary,
-                                    )
-                                    Icon(
-                                        imageVector = AppIcons.Info,
-                                        contentDescription = null,
-                                        tint = palette.textSecondary.copy(alpha = 0.72f),
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                }
-                                Text(
-                                    text = "RAM",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.textSecondary,
-                                )
-                            }
-                        }
-
-                        if (batteryLine.isNotEmpty()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = batteryLine,
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                    color = palette.textPrimary,
-                                )
-                                Text(
-                                    text = "バッテリー・充電",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.textSecondary,
-                                )
-                            }
-                        }
-
-                        // Camera block right below Battery (tappable to edit camera megapixels)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    haptics.selectionTick()
-                                    actions.onEdit()
-                                }
-                                .padding(vertical = 4.dp)
-                                .testTag("hyperos_spec_camera_block"),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            if (cameraLines.isNotEmpty()) {
-                                cameraLines.forEach { line ->
-                                    Text(
-                                        text = line,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontSize = 15.sp,
-                                            lineHeight = 20.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            fontFeatureSettings = "tnum",
-                                        ),
-                                        color = palette.textPrimary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
                             } else {
+                                highlights.forEach { item ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = item.value,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = palette.textPrimary,
+                                        )
+                                        Text(
+                                            text = item.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.textSecondary,
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (isSmartwatch) {
+                            val highlights = watchPrimaryTiles.take(4)
+                            if (highlights.isEmpty()) {
                                 Text(
-                                    text = "未入力",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Normal,
-                                    ),
-                                    color = palette.textSecondary.copy(alpha = 0.72f),
+                                    text = "スペック未入力（編集またはAI補完で追加）",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.textSecondary.copy(alpha = 0.78f),
+                                )
+                            } else {
+                                highlights.forEach { item ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = item.value,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = palette.textPrimary,
+                                        )
+                                        Text(
+                                            text = item.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.textSecondary,
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (isPc) {
+                            val highlights = pcPrimaryTiles.take(4)
+                            if (highlights.isEmpty()) {
+                                Text(
+                                    text = "スペック未入力（編集またはAI補完で追加）",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.textSecondary.copy(alpha = 0.78f),
+                                )
+                            } else {
+                                highlights.forEach { item ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = item.value,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = palette.textPrimary,
+                                        )
+                                        Text(
+                                            text = item.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.textSecondary,
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            if (cleanSoc.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = cleanSoc,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        ),
+                                        color = palette.textPrimary,
+                                    )
+                                    Text(
+                                        text = "CPU",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.textSecondary,
+                                    )
+                                }
+                            }
+
+                            if (ramDisplay.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = ramDisplay,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = palette.textPrimary,
+                                        )
+                                        Icon(
+                                            imageVector = AppIcons.Info,
+                                            contentDescription = null,
+                                            tint = palette.textSecondary.copy(alpha = 0.72f),
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                    Text(
+                                        text = "RAM",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.textSecondary,
+                                    )
+                                }
+                            }
+
+                            if (batteryLine.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = batteryLine,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = palette.textPrimary,
+                                    )
+                                    Text(
+                                        text = "バッテリー・充電",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.textSecondary,
+                                    )
+                                }
+                            }
+
+                            // Camera block right below Battery (tappable to edit camera megapixels)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        haptics.selectionTick()
+                                        actions.onEdit()
+                                    }
+                                    .padding(vertical = 4.dp)
+                                    .testTag("hyperos_spec_camera_block"),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                if (cameraLines.isNotEmpty()) {
+                                    cameraLines.forEach { line ->
+                                        Text(
+                                            text = line,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontSize = 15.sp,
+                                                lineHeight = 20.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = palette.textPrimary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = "未入力",
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Normal,
+                                        ),
+                                        color = palette.textSecondary.copy(alpha = 0.72f),
+                                    )
+                                }
+                                Text(
+                                    text = "カメラ",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.textSecondary,
                                 )
                             }
-                            Text(
-                                text = "カメラ",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.textSecondary,
-                            )
                         }
                     }
                 }
@@ -596,16 +902,50 @@ internal fun DeviceDetailHyperOsLayout(
                 }
             }
 
-            // Lower Individual Floating Glass Spec Cards (Camera already displayed in Group 2 above)
-            val individualSpecCards = listOf(
-                "画面" to cleanDisplay,
-                "重さ" to cleanWeight,
-                "SIM / eSIM" to cleanSim,
-                "FeliCa" to cleanFelica,
-                "スピーカー" to cleanSpeaker,
-                "防水・防塵" to cleanWater,
-                "参考価格" to cleanPrice,
-            ).filter { it.second.isNotEmpty() }
+            // Lower Individual Floating Glass Spec Cards
+            val individualSpecCards = when {
+                isEarphones -> {
+                    val shownKeys = audioPrimaryTiles.take(4).map { it.key }.toSet()
+                    buildList<Pair<String, String>> {
+                        audioDetailedRows
+                            .filterNot { it.key in shownKeys || it.key == "subtype" || it.key == "fit" }
+                            .forEach { add(it.label to it.value) }
+                        if (cleanPrice.isNotEmpty()) add("参考価格" to cleanPrice)
+                    }
+                }
+
+                isSmartwatch -> {
+                    val shownKeys = watchPrimaryTiles.take(4).map { it.key }.toSet()
+                    buildList<Pair<String, String>> {
+                        watchDetailedRows
+                            .filterNot { it.key in shownKeys || it.key == "os" }
+                            .forEach { add(it.label to it.value) }
+                        if (cleanPrice.isNotEmpty()) add("参考価格" to cleanPrice)
+                    }
+                }
+
+                isPc -> {
+                    val shownKeys = pcPrimaryTiles.take(4).map { it.key }.toSet()
+                    buildList<Pair<String, String>> {
+                        pcDetailedRows
+                            .filterNot { it.key in shownKeys || it.key == "subtype" }
+                            .forEach { add(it.label to it.value) }
+                        if (cleanPrice.isNotEmpty()) add("参考価格" to cleanPrice)
+                    }
+                }
+
+                else -> {
+                    listOf(
+                        "画面" to cleanDisplay,
+                        "重さ" to cleanWeight,
+                        "SIM / eSIM" to cleanSim,
+                        "FeliCa" to cleanFelica,
+                        "スピーカー" to cleanSpeaker,
+                        "防水・防塵" to cleanWater,
+                        "参考価格" to cleanPrice,
+                    ).filter { it.second.isNotEmpty() }
+                }
+            }
 
             individualSpecCards.forEachIndexed { idx, (label, value) ->
                 item(key = "hyperos_spec_$idx") {
@@ -690,8 +1030,12 @@ internal fun DeviceDetailHyperOsLayout(
                     if (device.statusEnum == DeviceOwnershipStatus.PAST && device.disposalSummary.isNotBlank()) {
                         add(Triple("手放した記録", device.disposalSummary, false))
                     }
-                    if (device.chargingLimitMemo.isNotBlank()) add(Triple("充電上限", device.chargingLimitMemo, false))
-                    if (device.customRomMemo.isNotBlank()) add(Triple("カスタムROM / root / リカバリ", device.customRomMemo, true))
+                    if (!isEarphones && !isSmartwatch && !isPc) {
+                        if (device.chargingLimitMemo.isNotBlank()) add(Triple("充電上限", device.chargingLimitMemo, false))
+                        if (device.customRomMemo.isNotBlank()) add(Triple("カスタムROM / root / リカバリ", device.customRomMemo, true))
+                    } else if ((isSmartwatch || isPc) && device.chargingLimitMemo.isNotBlank()) {
+                        add(Triple("充電上限", device.chargingLimitMemo, false))
+                    }
                     if (device.freeMemo.isNotBlank()) add(Triple("自由メモ", device.freeMemo, false))
                 }
                 if (memos.isNotEmpty()) {

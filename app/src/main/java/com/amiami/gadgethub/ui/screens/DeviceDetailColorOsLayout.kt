@@ -59,7 +59,10 @@ import com.amiami.gadgethub.ui.components.NeuralGlowButton
 import com.amiami.gadgethub.ui.components.NeuralThinkingIndicator
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
+import com.amiami.gadgethub.ui.icons.AudioIcons
 import com.amiami.gadgethub.ui.icons.OsStyleIcons
+import com.amiami.gadgethub.ui.icons.PcIcons
+import com.amiami.gadgethub.ui.icons.WatchIcons
 import com.amiami.gadgethub.ui.theme.ColorOsTitleFontFamily
 import com.amiami.gadgethub.ui.theme.JetBrainsMonoFontFamily
 import com.amiami.gadgethub.ui.theme.LocalIsDarkTheme
@@ -125,11 +128,87 @@ internal fun DeviceDetailColorOsLayout(
         }
     }
 
+    val isEarphones = device.isEarphones
+    val isSmartwatch = device.isSmartwatch
+    val isPc = device.isPc
+    val audioSpecs = remember(device.categorySpecsJson) { device.audioSpecs }
+    val watchSpecs = remember(device.categorySpecsJson) { device.watchSpecs }
+    val pcSpecs = remember(device.categorySpecsJson) { device.pcSpecs }
+    val audioDetailedRows = remember(device) {
+        if (isEarphones) {
+            audioSpecs.buildDetailedRows(
+                fallbackWater = device.waterResistance,
+                fallbackWeight = device.weight,
+            )
+        } else {
+            emptyList()
+        }
+    }
+    val watchDetailedRows = remember(device) {
+        if (isSmartwatch) {
+            watchSpecs.buildDetailedRows(
+                fallbackOs = device.osRom,
+                fallbackDisplay = device.displaySpec,
+                fallbackSoc = device.soc,
+                fallbackMemory = device.memoryStorage,
+                fallbackBattery = device.battery,
+                fallbackCharging = device.charging,
+                fallbackWater = device.waterResistance,
+                fallbackWeight = device.weight,
+            )
+        } else {
+            emptyList()
+        }
+    }
+    val pcDetailedRows = remember(device) {
+        if (isPc) {
+            pcSpecs.buildDetailedRows(
+                fallbackSoc = device.soc,
+                fallbackMemoryStorage = device.memoryStorage,
+                fallbackDisplay = device.displaySpec,
+                fallbackOs = device.osRom,
+                fallbackBattery = device.battery,
+                fallbackCharging = device.charging,
+                fallbackWeight = device.weight,
+                fallbackModelNumber = device.modelNumber,
+            )
+        } else {
+            emptyList()
+        }
+    }
+
     val parsedMem = remember(device.memoryStorage) {
         DeviceDetailSpecSplitter.parseMemoryAndStorage(device.memoryStorage)
     }
-    val (osHeadline, osSubtitle) = remember(device) {
-        DeviceDetailSpecSplitter.resolveHeroOsHeadline(device)
+    val (osHeadline, osSubtitle) = remember(device, audioSpecs, watchSpecs, pcSpecs) {
+        when {
+            isEarphones -> {
+                val head = audioSpecs.subtypeShortLabel.ifEmpty { device.manufacturer.ifBlank { "Audio" } }
+                val sub = listOfNotNull(
+                    audioSpecs.fitTypeLabel.takeIf { it.isNotEmpty() },
+                    audioSpecs.formatBluetoothLabel().takeIf { it.isNotEmpty() },
+                ).joinToString(" · ")
+                head to sub
+            }
+
+            isSmartwatch -> {
+                val head = watchSpecs.watchOsLabel
+                    .ifEmpty { DeviceDetailSpecSplitter.cleanValue(device.osRom) }
+                    .ifEmpty { device.manufacturer.ifBlank { "Smartwatch" } }
+                val sub = watchSpecs.formatCaseSummary().ifEmpty { watchSpecs.subtypeLabel }
+                head to sub
+            }
+
+            isPc -> {
+                val head = pcSpecs.osLabel
+                    .ifEmpty { DeviceDetailSpecSplitter.cleanValue(device.osRom) }
+                    .ifEmpty { device.manufacturer.ifBlank { "PC" } }
+                val sub = pcSpecs.subtypeLabel.ifEmpty { pcSpecs.formatCompactCpuLabel(device.soc) }
+                head to sub
+            }
+
+            else -> DeviceDetailSpecSplitter.resolveHeroOsHeadline(device)
+        }
     }
     val cleanOs = remember(device.osRom) { DeviceDetailSpecSplitter.cleanValue(device.osRom) }
     val cleanSoc = remember(device.soc) { DeviceDetailSpecSplitter.cleanValue(device.soc) }
@@ -351,10 +430,26 @@ internal fun DeviceDetailColorOsLayout(
                 }
             }
 
-            // Card 1: Device Name (with fine pencil) + Storage (with conditional usage bar)
+            // Card 1: Device Name (with fine pencil) + Storage (or Audio Connection / Watch Case)
             item(key = "coloros_name_storage_card") {
-                val storageText = parsedMem.storageLabel.ifBlank {
-                    DeviceDetailSpecSplitter.cleanValue(device.memoryStorage)
+                val secondaryLabel = when {
+                    isEarphones -> "接続"
+                    isSmartwatch -> "ケース・画面"
+                    isPc -> "メモリ / ストレージ"
+                    else -> "ストレージ"
+                }
+                val secondaryText = when {
+                    isEarphones -> audioSpecs.formatBluetoothLabel()
+                        .ifEmpty { DeviceDetailSpecSplitter.cleanValue(audioSpecs.wiredTerminal) }
+                        .ifEmpty { audioSpecs.subtypeLabel }
+                    isSmartwatch -> watchSpecs.formatCaseSummary()
+                        .ifEmpty { watchSpecs.formatDisplaySummary(device.displaySpec) }
+                        .ifEmpty { watchSpecs.subtypeLabel }
+                    isPc -> pcSpecs.formatCompactMemoryStorage(device.memoryStorage)
+                        .ifEmpty { pcSpecs.subtypeLabel }
+                    else -> parsedMem.storageLabel.ifBlank {
+                        DeviceDetailSpecSplitter.cleanValue(device.memoryStorage)
+                    }
                 }
                 Surface(
                     shape = cardShape,
@@ -420,7 +515,7 @@ internal fun DeviceDetailColorOsLayout(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "ストレージ",
+                                    text = secondaryLabel,
                                     style = MaterialTheme.typography.titleSmall.copy(
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Medium,
@@ -428,7 +523,7 @@ internal fun DeviceDetailColorOsLayout(
                                     color = palette.textPrimary,
                                 )
                                 Text(
-                                    text = storageText.ifEmpty { "—" },
+                                    text = secondaryText.ifEmpty { "—" },
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontFeatureSettings = "tnum",
                                     ),
@@ -438,25 +533,32 @@ internal fun DeviceDetailColorOsLayout(
                                 )
                             }
 
-                            // ONLY draw segmented bar when actual used/total numbers exist
-                            parsedMem.storageUsedRatio?.let { ratio ->
-                                ColorOsStorageUsageBar(
-                                    usedRatio = ratio,
-                                    trackColor = palette.storageTrack,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(7.dp),
-                                )
+                            // ONLY draw segmented bar for mobile storage when actual used/total numbers exist
+                            if (!isEarphones && !isSmartwatch && !isPc) {
+                                parsedMem.storageUsedRatio?.let { ratio ->
+                                    ColorOsStorageUsageBar(
+                                        usedRatio = ratio,
+                                        trackColor = palette.storageTrack,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(7.dp),
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Card 2: Model Card (with compact device photo thumbnail on right edge when uploaded, else fine phone outline)
+            // Card 2: Model Card (with compact device photo thumbnail on right edge when uploaded)
             item(key = "coloros_model_card") {
                 val subLine = listOfNotNull(
-                    cleanOs.takeIf { it.isNotEmpty() },
+                    when {
+                        isEarphones -> audioSpecs.formatCardSubtitle(device.waterResistance).takeIf { it.isNotEmpty() }
+                        isSmartwatch -> watchSpecs.formatCardSubtitle(device.osRom, device.waterResistance).takeIf { it.isNotEmpty() }
+                        isPc -> pcSpecs.formatCardSubtitle(device.soc, device.memoryStorage).takeIf { it.isNotEmpty() }
+                        else -> cleanOs.takeIf { it.isNotEmpty() }
+                    },
                     cleanRole.takeIf { it.isNotEmpty() },
                     cleanColor.takeIf { it.isNotEmpty() },
                 ).joinToString(" · ")
@@ -546,10 +648,12 @@ internal fun DeviceDetailColorOsLayout(
                             )
                         } else {
                             Icon(
-                                imageVector = if (device.categoryEnum == DeviceCategory.TABLET) {
-                                    OsStyleIcons.TabletOutline
-                                } else {
-                                    OsStyleIcons.ColorOsPhoneOutline
+                                imageVector = when (device.categoryEnum) {
+                                    DeviceCategory.TABLET -> OsStyleIcons.TabletOutline
+                                    DeviceCategory.EARPHONES -> AppIcons.Headphones
+                                    DeviceCategory.SMARTWATCH -> AppIcons.Watch
+                                    DeviceCategory.PC -> AppIcons.Laptop
+                                    else -> OsStyleIcons.ColorOsPhoneOutline
                                 },
                                 contentDescription = "端末画像を設定",
                                 tint = palette.iconTint,
@@ -560,250 +664,514 @@ internal fun DeviceDetailColorOsLayout(
                 }
             }
 
-            // Card 3: Processor (SoC) Card with refined 3-pin/side square IC icon
-            item(key = "coloros_soc_card") {
-                Surface(
-                    shape = cardShape,
-                    color = palette.card,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 17.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = cleanSoc.ifEmpty { "—" },
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontSize = 17.5.sp,
-                                    lineHeight = 23.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                                color = palette.textPrimary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "プロセッサ",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.textSecondary,
-                            )
-                        }
-                        Icon(
-                            imageVector = OsStyleIcons.ColorOsCpuChip,
-                            contentDescription = null,
-                            tint = palette.iconTint,
-                            modifier = Modifier.size(26.dp),
-                        )
-                    }
-                }
-            }
-
-            // Card 4: RAM Card with bottom-pin memory icon & subtle "RAM >" label
-            item(key = "coloros_ram_card") {
-                val ramDisplay = parsedMem.ramPrimary.ifBlank {
-                    if (parsedMem.storageLabel.isBlank()) {
-                        DeviceDetailSpecSplitter.cleanValue(device.memoryStorage)
-                    } else {
-                        ""
-                    }
-                }
-                Surface(
-                    shape = cardShape,
-                    color = palette.card,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 17.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+            if (isEarphones) {
+                val primaryAudioTiles = audioSpecs.buildPrimaryTiles(
+                    fallbackWater = device.waterResistance,
+                    fallbackWeight = device.weight,
+                )
+                primaryAudioTiles.take(2).forEachIndexed { idx, tile ->
+                    item(key = "coloros_audio_feature_$idx") {
+                        Surface(
+                            shape = cardShape,
+                            color = palette.card,
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 17.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Text(
-                                    text = ramDisplay.ifEmpty { "—" },
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontSize = 17.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                    color = palette.textPrimary,
-                                )
-                                if (!parsedMem.ramExtension.isNullOrBlank()) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
                                     Text(
-                                        text = "+",
-                                        style = MaterialTheme.typography.titleMedium,
+                                        text = tile.value,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontSize = 17.5.sp,
+                                            lineHeight = 23.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = palette.textPrimary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = tile.label,
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = palette.textSecondary,
                                     )
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(palette.pillBg)
-                                            .padding(horizontal = 7.dp, vertical = 2.5.dp),
-                                    ) {
-                                        Text(
-                                            text = parsedMem.ramExtension,
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontFeatureSettings = "tnum",
-                                            ),
-                                            color = palette.pillText,
-                                        )
-                                    }
                                 }
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    text = "RAM",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = palette.textSecondary,
-                                )
                                 Icon(
-                                    imageVector = AppIcons.ChevronRight,
+                                    imageVector = AudioIcons.forSpecKey(tile.iconKey),
                                     contentDescription = null,
-                                    tint = palette.textSecondary,
-                                    modifier = Modifier.size(15.dp),
+                                    tint = palette.iconTint,
+                                    modifier = Modifier.size(26.dp),
                                 )
                             }
                         }
-                        Icon(
-                            imageVector = OsStyleIcons.ColorOsRamChip,
-                            contentDescription = null,
-                            tint = palette.iconTint,
-                            modifier = Modifier.size(26.dp),
-                        )
                     }
                 }
-            }
 
-            // Native Japanese ColorOS 17 Vertical Stacked Specs Card (left-aligned label -> bold value blocks)
-            item(key = "coloros_vertical_specs_card") {
-                val cameraLines = remember(cleanCameraRear, cleanCameraFront) {
-                    buildList {
-                        if (cleanCameraRear.isNotEmpty()) add("背面：$cleanCameraRear")
-                        if (cleanCameraFront.isNotEmpty()) add("前面：$cleanCameraFront")
+                // Remaining audio specs in ColorOS vertical stacked card
+                item(key = "coloros_vertical_specs_card") {
+                    val featuredKeys = primaryAudioTiles.take(2).map { it.key }.toSet()
+                    val remainingSpecs = buildList<Pair<String, String>> {
+                        audioDetailedRows
+                            .filterNot { it.key in featuredKeys }
+                            .forEach { add(it.label to it.value) }
+                        if (cleanPrice.isNotEmpty()) add("参考価格" to cleanPrice)
+                    }
+                    if (remainingSpecs.isNotEmpty()) {
+                        Surface(
+                            shape = cardShape,
+                            color = palette.card,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("coloros_vertical_specs_card"),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 18.dp),
+                                verticalArrangement = Arrangement.spacedBy(18.dp),
+                            ) {
+                                remainingSpecs.forEach { (label, value) ->
+                                    ColorOsVerticalSpecBlock(
+                                        label = label,
+                                        lines = listOf(value),
+                                        palette = palette,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
-                val batteryLines = remember(cleanBattery, cleanCharging) {
-                    buildList {
-                        if (cleanBattery.isNotEmpty()) add(cleanBattery)
-                        if (cleanCharging.isNotEmpty()) add("充電：$cleanCharging")
+            } else if (isSmartwatch) {
+                val primaryWatchTiles = watchSpecs.buildPrimaryTiles(
+                    fallbackOs = device.osRom,
+                    fallbackDisplay = device.displaySpec,
+                    fallbackBattery = device.battery,
+                    fallbackWater = device.waterResistance,
+                    fallbackWeight = device.weight,
+                )
+                primaryWatchTiles.take(2).forEachIndexed { idx, tile ->
+                    item(key = "coloros_watch_feature_$idx") {
+                        Surface(
+                            shape = cardShape,
+                            color = palette.card,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 17.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = tile.value,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontSize = 17.5.sp,
+                                            lineHeight = 23.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = palette.textPrimary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = tile.label,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.textSecondary,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = WatchIcons.forSpecKey(tile.iconKey),
+                                    contentDescription = null,
+                                    tint = palette.iconTint,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
+                        }
                     }
                 }
-                val otherSpecs = remember(cleanSim, cleanFelica, cleanWeight, cleanSpeaker, cleanWater, cleanPrice) {
-                    listOf(
-                        "SIM / eSIM" to cleanSim,
-                        "FeliCa" to cleanFelica,
-                        "重さ" to cleanWeight,
-                        "スピーカー" to cleanSpeaker,
-                        "防水・防塵" to cleanWater,
-                        "参考価格" to cleanPrice,
-                    ).filter { it.second.isNotEmpty() }
+
+                // Remaining smartwatch specs in ColorOS vertical stacked card
+                item(key = "coloros_vertical_specs_card") {
+                    val featuredKeys = primaryWatchTiles.take(2).map { it.key }.toSet()
+                    val remainingSpecs = buildList<Pair<String, String>> {
+                        watchDetailedRows
+                            .filterNot { it.key in featuredKeys }
+                            .forEach { add(it.label to it.value) }
+                        if (cleanPrice.isNotEmpty()) add("参考価格" to cleanPrice)
+                    }
+                    if (remainingSpecs.isNotEmpty()) {
+                        Surface(
+                            shape = cardShape,
+                            color = palette.card,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("coloros_vertical_specs_card"),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 18.dp),
+                                verticalArrangement = Arrangement.spacedBy(18.dp),
+                            ) {
+                                remainingSpecs.forEach { (label, value) ->
+                                    ColorOsVerticalSpecBlock(
+                                        label = label,
+                                        lines = listOf(value),
+                                        palette = palette,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (isPc) {
+                val primaryPcTiles = pcSpecs.buildPrimaryTiles(
+                    fallbackSoc = device.soc,
+                    fallbackMemoryStorage = device.memoryStorage,
+                    fallbackDisplay = device.displaySpec,
+                    fallbackOs = device.osRom,
+                    fallbackWeight = device.weight,
+                    fallbackBattery = device.battery,
+                )
+                primaryPcTiles.take(2).forEachIndexed { idx, tile ->
+                    item(key = "coloros_pc_feature_$idx") {
+                        Surface(
+                            shape = cardShape,
+                            color = palette.card,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 17.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = tile.value,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontSize = 17.5.sp,
+                                            lineHeight = 23.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = palette.textPrimary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = tile.label,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.textSecondary,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = PcIcons.forSpecKey(tile.iconKey),
+                                    contentDescription = null,
+                                    tint = palette.iconTint,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
+                        }
+                    }
                 }
 
-                val hasAnyVerticalSpec = cameraLines.isNotEmpty() ||
-                    batteryLines.isNotEmpty() ||
-                    cleanDisplay.isNotEmpty() ||
-                    otherSpecs.isNotEmpty()
-
-                if (hasAnyVerticalSpec) {
+                // Remaining PC specs in ColorOS vertical stacked card
+                item(key = "coloros_vertical_specs_card") {
+                    val featuredKeys = primaryPcTiles.take(2).map { it.key }.toSet()
+                    val remainingSpecs = buildList<Pair<String, String>> {
+                        pcDetailedRows
+                            .filterNot { it.key in featuredKeys }
+                            .forEach { add(it.label to it.value) }
+                        if (cleanPrice.isNotEmpty()) add("参考価格" to cleanPrice)
+                    }
+                    if (remainingSpecs.isNotEmpty()) {
+                        Surface(
+                            shape = cardShape,
+                            color = palette.card,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("coloros_vertical_specs_card"),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 18.dp),
+                                verticalArrangement = Arrangement.spacedBy(18.dp),
+                            ) {
+                                remainingSpecs.forEach { (label, value) ->
+                                    ColorOsVerticalSpecBlock(
+                                        label = label,
+                                        lines = listOf(value),
+                                        palette = palette,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Card 3: Processor (SoC) Card with refined 3-pin/side square IC icon
+                item(key = "coloros_soc_card") {
                     Surface(
                         shape = cardShape,
                         color = palette.card,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("coloros_vertical_specs_card"),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 18.dp, vertical = 18.dp),
-                            verticalArrangement = Arrangement.spacedBy(18.dp),
+                                .padding(horizontal = 18.dp, vertical = 17.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            // Camera block (always shown if populated, tappable to edit)
-                            if (cameraLines.isNotEmpty()) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable {
-                                            haptics.selectionTick()
-                                            actions.onEdit()
-                                        },
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = cleanSoc.ifEmpty { "—" },
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = 17.5.sp,
+                                        lineHeight = 23.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = palette.textPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "プロセッサ",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textSecondary,
+                                )
+                            }
+                            Icon(
+                                imageVector = OsStyleIcons.ColorOsCpuChip,
+                                contentDescription = null,
+                                tint = palette.iconTint,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                    }
+                }
+
+                // Card 4: RAM Card with bottom-pin memory icon & subtle "RAM >" label
+                item(key = "coloros_ram_card") {
+                    val ramDisplay = parsedMem.ramPrimary.ifBlank {
+                        if (parsedMem.storageLabel.isBlank()) {
+                            DeviceDetailSpecSplitter.cleanValue(device.memoryStorage)
+                        } else {
+                            ""
+                        }
+                    }
+                    Surface(
+                        shape = cardShape,
+                        color = palette.card,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 17.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
+                                    Text(
+                                        text = ramDisplay.ifEmpty { "—" },
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontSize = 17.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = palette.textPrimary,
+                                    )
+                                    if (!parsedMem.ramExtension.isNullOrBlank()) {
                                         Text(
-                                            text = "カメラ",
-                                            style = MaterialTheme.typography.bodySmall,
+                                            text = "+",
+                                            style = MaterialTheme.typography.titleMedium,
                                             color = palette.textSecondary,
                                         )
-                                        Icon(
-                                            imageVector = AppIcons.ChevronRight,
-                                            contentDescription = null,
-                                            tint = palette.textSecondary,
-                                            modifier = Modifier.size(15.dp),
-                                        )
-                                    }
-                                    cameraLines.forEach { line ->
-                                        Text(
-                                            text = line,
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontSize = 15.5.sp,
-                                                lineHeight = 22.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontFeatureSettings = "tnum",
-                                            ),
-                                            color = palette.textPrimary,
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(palette.pillBg)
+                                                .padding(horizontal = 7.dp, vertical = 2.5.dp),
+                                        ) {
+                                            Text(
+                                                text = parsedMem.ramExtension,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontFeatureSettings = "tnum",
+                                                ),
+                                                color = palette.pillText,
+                                            )
+                                        }
                                     }
                                 }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = "RAM",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.textSecondary,
+                                    )
+                                    Icon(
+                                        imageVector = AppIcons.ChevronRight,
+                                        contentDescription = null,
+                                        tint = palette.textSecondary,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
                             }
+                            Icon(
+                                imageVector = OsStyleIcons.ColorOsRamChip,
+                                contentDescription = null,
+                                tint = palette.iconTint,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                    }
+                }
 
-                            // Battery + Charging vertical block
-                            if (batteryLines.isNotEmpty()) {
-                                ColorOsVerticalSpecBlock(
-                                    label = "バッテリー",
-                                    lines = batteryLines,
-                                    palette = palette,
-                                )
-                            }
+                // Native Japanese ColorOS 17 Vertical Stacked Specs Card (left-aligned label -> bold value blocks)
+                item(key = "coloros_vertical_specs_card") {
+                    val cameraLines = remember(cleanCameraRear, cleanCameraFront) {
+                        buildList {
+                            if (cleanCameraRear.isNotEmpty()) add("背面：$cleanCameraRear")
+                            if (cleanCameraFront.isNotEmpty()) add("前面：$cleanCameraFront")
+                        }
+                    }
+                    val batteryLines = remember(cleanBattery, cleanCharging) {
+                        buildList {
+                            if (cleanBattery.isNotEmpty()) add(cleanBattery)
+                            if (cleanCharging.isNotEmpty()) add("充電：$cleanCharging")
+                        }
+                    }
+                    val otherSpecs = remember(cleanSim, cleanFelica, cleanWeight, cleanSpeaker, cleanWater, cleanPrice) {
+                        listOf(
+                            "SIM / eSIM" to cleanSim,
+                            "FeliCa" to cleanFelica,
+                            "重さ" to cleanWeight,
+                            "スピーカー" to cleanSpeaker,
+                            "防水・防塵" to cleanWater,
+                            "参考価格" to cleanPrice,
+                        ).filter { it.second.isNotEmpty() }
+                    }
 
-                            // Display vertical block
-                            if (cleanDisplay.isNotEmpty()) {
-                                ColorOsVerticalSpecBlock(
-                                    label = "ディスプレイ",
-                                    lines = listOf(cleanDisplay),
-                                    palette = palette,
-                                )
-                            }
+                    val hasAnyVerticalSpec = cameraLines.isNotEmpty() ||
+                        batteryLines.isNotEmpty() ||
+                        cleanDisplay.isNotEmpty() ||
+                        otherSpecs.isNotEmpty()
 
-                            // Other major hardware items in matching left-aligned vertical rhythm
-                            otherSpecs.forEach { (label, value) ->
-                                ColorOsVerticalSpecBlock(
-                                    label = label,
-                                    lines = listOf(value),
-                                    palette = palette,
-                                )
+                    if (hasAnyVerticalSpec) {
+                        Surface(
+                            shape = cardShape,
+                            color = palette.card,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("coloros_vertical_specs_card"),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 18.dp),
+                                verticalArrangement = Arrangement.spacedBy(18.dp),
+                            ) {
+                                // Camera block (always shown if populated, tappable to edit)
+                                if (cameraLines.isNotEmpty()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                haptics.selectionTick()
+                                                actions.onEdit()
+                                            },
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                text = "カメラ",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = palette.textSecondary,
+                                            )
+                                            Icon(
+                                                imageVector = AppIcons.ChevronRight,
+                                                contentDescription = null,
+                                                tint = palette.textSecondary,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                        }
+                                        cameraLines.forEach { line ->
+                                            Text(
+                                                text = line,
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontSize = 15.5.sp,
+                                                    lineHeight = 22.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontFeatureSettings = "tnum",
+                                                ),
+                                                color = palette.textPrimary,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Battery + Charging vertical block
+                                if (batteryLines.isNotEmpty()) {
+                                    ColorOsVerticalSpecBlock(
+                                        label = "バッテリー",
+                                        lines = batteryLines,
+                                        palette = palette,
+                                    )
+                                }
+
+                                // Display vertical block
+                                if (cleanDisplay.isNotEmpty()) {
+                                    ColorOsVerticalSpecBlock(
+                                        label = "ディスプレイ",
+                                        lines = listOf(cleanDisplay),
+                                        palette = palette,
+                                    )
+                                }
+
+                                // Other major hardware items in matching left-aligned vertical rhythm
+                                otherSpecs.forEach { (label, value) ->
+                                    ColorOsVerticalSpecBlock(
+                                        label = label,
+                                        lines = listOf(value),
+                                        palette = palette,
+                                    )
+                                }
                             }
                         }
                     }
@@ -915,8 +1283,12 @@ internal fun DeviceDetailColorOsLayout(
                     if (device.statusEnum == DeviceOwnershipStatus.PAST && device.disposalSummary.isNotBlank()) {
                         add(Triple("手放した記録", device.disposalSummary, false))
                     }
-                    if (device.chargingLimitMemo.isNotBlank()) add(Triple("充電上限", device.chargingLimitMemo, false))
-                    if (device.customRomMemo.isNotBlank()) add(Triple("カスタムROM / root / リカバリ", device.customRomMemo, true))
+                    if (!isEarphones && !isSmartwatch && !isPc) {
+                        if (device.chargingLimitMemo.isNotBlank()) add(Triple("充電上限", device.chargingLimitMemo, false))
+                        if (device.customRomMemo.isNotBlank()) add(Triple("カスタムROM / root / リカバリ", device.customRomMemo, true))
+                    } else if ((isSmartwatch || isPc) && device.chargingLimitMemo.isNotBlank()) {
+                        add(Triple("充電上限", device.chargingLimitMemo, false))
+                    }
                     if (device.freeMemo.isNotBlank()) add(Triple("自由メモ", device.freeMemo, false))
                 }
                 if (memos.isNotEmpty()) {

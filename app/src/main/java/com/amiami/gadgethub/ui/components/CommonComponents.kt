@@ -60,6 +60,9 @@ import com.amiami.gadgethub.util.DateUtils
 fun deviceCategoryIcon(category: DeviceCategory): ImageVector = when (category) {
     DeviceCategory.SMARTPHONE -> AppIcons.Smartphone
     DeviceCategory.TABLET -> AppIcons.Tablet
+    DeviceCategory.EARPHONES -> AppIcons.Headphones
+    DeviceCategory.SMARTWATCH -> AppIcons.Watch
+    DeviceCategory.PC -> AppIcons.Laptop
     DeviceCategory.CANDIDATE -> AppIcons.BookmarkAdd
 }
 
@@ -165,6 +168,9 @@ fun MinimalDeviceSilhouette(
     val detailColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
     val width = when (category) {
         DeviceCategory.TABLET -> height * 0.82f
+        DeviceCategory.EARPHONES -> height * 0.86f
+        DeviceCategory.SMARTWATCH -> height * 0.68f
+        DeviceCategory.PC -> height * 1.12f
         else -> height * 0.56f
     }
 
@@ -175,6 +181,88 @@ fun MinimalDeviceSilhouette(
     ) {
         val w = size.width
         val h = size.height
+        if (category == DeviceCategory.PC) {
+            val lidW = w * 0.84f
+            val lidH = h * 0.62f
+            val lidLeft = (w - lidW) / 2f
+            val lidTop = h * 0.12f
+            val lidR = lidH * 0.12f
+            drawRoundRect(
+                color = bodyColor,
+                topLeft = Offset(lidLeft, lidTop),
+                size = Size(lidW, lidH),
+                cornerRadius = CornerRadius(lidR, lidR),
+            )
+            val bezel = (lidH * 0.12f).coerceAtLeast(1.8.dp.toPx())
+            drawRoundRect(
+                color = screenTint.copy(alpha = 0.88f),
+                topLeft = Offset(lidLeft + bezel, lidTop + bezel),
+                size = Size(lidW - bezel * 2f, lidH - bezel * 2f),
+                cornerRadius = CornerRadius((lidR * 0.5f).coerceAtLeast(1.dp.toPx()), (lidR * 0.5f).coerceAtLeast(1.dp.toPx())),
+            )
+            val baseH = (h * 0.13f).coerceAtLeast(3.dp.toPx())
+            drawRoundRect(
+                color = bodyColor.copy(alpha = 0.90f),
+                topLeft = Offset(w * 0.03f, lidTop + lidH + h * 0.03f),
+                size = Size(w * 0.94f, baseH),
+                cornerRadius = CornerRadius(baseH / 2f, baseH / 2f),
+            )
+            return@Canvas
+        }
+        if (category == DeviceCategory.SMARTWATCH) {
+            val strapW = w * 0.44f
+            drawRoundRect(
+                color = bodyColor.copy(alpha = 0.65f),
+                topLeft = Offset((w - strapW) / 2f, h * 0.04f),
+                size = Size(strapW, h * 0.92f),
+                cornerRadius = CornerRadius(strapW * 0.25f, strapW * 0.25f),
+            )
+            val dialR = (minOf(w, h) * 0.37f)
+            val cx = w / 2f
+            val cy = h / 2f
+            drawCircle(color = bodyColor, radius = dialR, center = Offset(cx, cy))
+            drawCircle(color = screenTint.copy(alpha = 0.90f), radius = dialR * 0.78f, center = Offset(cx, cy))
+            // Minimal watch hands
+            drawLine(
+                color = bodyColor,
+                start = Offset(cx, cy),
+                end = Offset(cx, cy - dialR * 0.44f),
+                strokeWidth = 1.6.dp.toPx(),
+            )
+            drawLine(
+                color = bodyColor.copy(alpha = 0.75f),
+                start = Offset(cx, cy),
+                end = Offset(cx + dialR * 0.36f, cy + dialR * 0.14f),
+                strokeWidth = 1.4.dp.toPx(),
+            )
+            return@Canvas
+        }
+        if (category == DeviceCategory.EARPHONES) {
+            val caseW = w * 0.78f
+            val caseH = h * 0.62f
+            val left = (w - caseW) / 2f
+            val top = (h - caseH) / 2f + h * 0.08f
+            val r = caseH * 0.34f
+            drawRoundRect(
+                color = bodyColor,
+                topLeft = Offset(left, top),
+                size = Size(caseW, caseH),
+                cornerRadius = CornerRadius(r, r),
+            )
+            drawLine(
+                color = screenTint.copy(alpha = 0.72f),
+                start = Offset(left + 2.dp.toPx(), top + caseH * 0.35f),
+                end = Offset(left + caseW - 2.dp.toPx(), top + caseH * 0.35f),
+                strokeWidth = 1.4.dp.toPx(),
+            )
+            // Twin earbud crowns peeking above the case
+            val budR = (w * 0.13f).coerceAtLeast(3.dp.toPx())
+            drawCircle(color = bodyColor.copy(alpha = 0.88f), radius = budR, center = Offset(w * 0.35f, top - budR * 0.32f))
+            drawCircle(color = bodyColor.copy(alpha = 0.88f), radius = budR, center = Offset(w * 0.65f, top - budR * 0.32f))
+            drawCircle(color = screenTint.copy(alpha = 0.9f), radius = (w * 0.045f).coerceAtLeast(1.4.dp.toPx()), center = Offset(w / 2f, top + caseH * 0.56f))
+            return@Canvas
+        }
+
         val outerRadius = if (category == DeviceCategory.TABLET) w * 0.14f else w * 0.22f
         val bezel = (w * 0.11f).coerceAtLeast(2.dp.toPx())
 

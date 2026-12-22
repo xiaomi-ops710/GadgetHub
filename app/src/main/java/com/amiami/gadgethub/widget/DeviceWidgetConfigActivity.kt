@@ -250,8 +250,29 @@ private fun WidgetDevicePickerScreen(
         } else {
             base.filter { d ->
                 d.name.lowercase().contains(q) ||
+                    d.manufacturer.lowercase().contains(q) ||
+                    d.categoryEnum.label.lowercase().contains(q) ||
                     d.soc.lowercase().contains(q) ||
-                    d.osRom.lowercase().contains(q)
+                    d.osRom.lowercase().contains(q) ||
+                    (d.isEarphones && (
+                        d.audioSpecs.subtypeLabel.lowercase().contains(q) ||
+                            d.audioSpecs.formatCodecsSummary().lowercase().contains(q) ||
+                            d.audioSpecs.driverConfig.lowercase().contains(q)
+                        )) ||
+                    (d.isSmartwatch && (
+                        d.watchSpecs.watchOsLabel.lowercase().contains(q) ||
+                            d.watchSpecs.formatCaseSummary().lowercase().contains(q) ||
+                            d.watchSpecs.nfcPaymentLabel.lowercase().contains(q) ||
+                            d.watchSpecs.gpsTypeLabel.lowercase().contains(q)
+                        )) ||
+                    (d.isPc && (
+                        d.pcSpecs.cpuModel.lowercase().contains(q) ||
+                            d.pcSpecs.gpuModel.lowercase().contains(q) ||
+                            d.pcSpecs.subtypeLabel.lowercase().contains(q) ||
+                            d.pcSpecs.skuModelNumber.lowercase().contains(q) ||
+                            d.pcSpecs.osLabel.lowercase().contains(q) ||
+                            d.pcSpecs.formatPortsSummary().lowercase().contains(q)
+                        ))
             }
         }
     }
@@ -360,7 +381,7 @@ private fun WidgetDevicePickerScreen(
                             ) {
                                 if (searchQuery.isEmpty()) {
                                     Text(
-                                        text = "機種名・SoCで絞り込み",
+                                        text = "機種名・メーカー・CPU/SoC・OSで絞り込み",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -480,11 +501,34 @@ private fun WidgetDevicePickerScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
-                                    val sub = listOfNotNull(
-                                        device.statusEnum.label,
-                                        DeviceDetailSpecSplitter.cleanValue(device.soc).takeIf { it.isNotEmpty() },
-                                        DeviceDetailSpecSplitter.cleanValue(device.memoryStorage).takeIf { it.isNotEmpty() },
-                                    ).joinToString(" · ")
+                                    val sub = if (device.isEarphones) {
+                                        listOfNotNull(
+                                            device.statusEnum.label,
+                                            device.audioSpecs.formatCardSubtitle(device.waterResistance)
+                                                .takeIf { it.isNotEmpty() }
+                                                ?: device.categoryEnum.label,
+                                        ).joinToString(" · ")
+                                    } else if (device.isSmartwatch) {
+                                        listOfNotNull(
+                                            device.statusEnum.label,
+                                            device.watchSpecs.formatCardSubtitle(device.osRom, device.waterResistance)
+                                                .takeIf { it.isNotEmpty() }
+                                                ?: device.categoryEnum.label,
+                                        ).joinToString(" · ")
+                                    } else if (device.isPc) {
+                                        listOfNotNull(
+                                            device.statusEnum.label,
+                                            device.pcSpecs.formatCardSubtitle(device.soc, device.memoryStorage)
+                                                .takeIf { it.isNotEmpty() }
+                                                ?: device.categoryEnum.label,
+                                        ).joinToString(" · ")
+                                    } else {
+                                        listOfNotNull(
+                                            device.statusEnum.label,
+                                            DeviceDetailSpecSplitter.cleanValue(device.soc).takeIf { it.isNotEmpty() },
+                                            DeviceDetailSpecSplitter.cleanValue(device.memoryStorage).takeIf { it.isNotEmpty() },
+                                        ).joinToString(" · ")
+                                    }
                                     Text(
                                         text = sub,
                                         style = MaterialTheme.typography.bodySmall,

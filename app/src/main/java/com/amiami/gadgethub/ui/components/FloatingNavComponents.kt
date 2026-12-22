@@ -336,29 +336,59 @@ fun AddDeviceFabMenu(
                 onExpandedChange(false)
                 onAddDevice(DeviceCategory.SMARTPHONE, DeviceOwnershipStatus.OWNED)
             },
-            text = { Text("スマホを追加") },
+            text = { Text("スマホ・タブレットを追加") },
             icon = {
                 Icon(
-                    imageVector = AppIcons.Smartphone,
+                    imageVector = AppIcons.Devices,
                     contentDescription = null,
                 )
             },
-            modifier = Modifier.testTag("fab_menu_add_smartphone"),
+            modifier = Modifier.testTag("fab_menu_add_mobile"),
         )
         FloatingActionButtonMenuItem(
             onClick = {
                 haptics.selectionTick()
                 onExpandedChange(false)
-                onAddDevice(DeviceCategory.TABLET, DeviceOwnershipStatus.OWNED)
+                onAddDevice(DeviceCategory.EARPHONES, DeviceOwnershipStatus.OWNED)
             },
-            text = { Text("タブレットを追加") },
+            text = { Text("イヤホンを追加") },
             icon = {
                 Icon(
-                    imageVector = AppIcons.Tablet,
+                    imageVector = AppIcons.Headphones,
                     contentDescription = null,
                 )
             },
-            modifier = Modifier.testTag("fab_menu_add_tablet"),
+            modifier = Modifier.testTag("fab_menu_add_earphones"),
+        )
+        FloatingActionButtonMenuItem(
+            onClick = {
+                haptics.selectionTick()
+                onExpandedChange(false)
+                onAddDevice(DeviceCategory.SMARTWATCH, DeviceOwnershipStatus.OWNED)
+            },
+            text = { Text("スマートウォッチを追加") },
+            icon = {
+                Icon(
+                    imageVector = AppIcons.Watch,
+                    contentDescription = null,
+                )
+            },
+            modifier = Modifier.testTag("fab_menu_add_smartwatch"),
+        )
+        FloatingActionButtonMenuItem(
+            onClick = {
+                haptics.selectionTick()
+                onExpandedChange(false)
+                onAddDevice(DeviceCategory.PC, DeviceOwnershipStatus.OWNED)
+            },
+            text = { Text("パソコンを追加") },
+            icon = {
+                Icon(
+                    imageVector = AppIcons.Laptop,
+                    contentDescription = null,
+                )
+            },
+            modifier = Modifier.testTag("fab_menu_add_pc"),
         )
     }
 }

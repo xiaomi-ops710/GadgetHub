@@ -150,6 +150,9 @@ object PersistedCompareSlotsCodec {
                 "spec",
                 JSONObject().apply {
                     put("name", slot.spec.name)
+                    put("category", slot.spec.category.name)
+                    if (slot.spec.manufacturer.isNotBlank()) put("manufacturer", slot.spec.manufacturer)
+                    if (slot.spec.releaseOrPurchaseYear.isNotBlank()) put("releaseOrPurchaseYear", slot.spec.releaseOrPurchaseYear)
                     put("displaySpec", slot.spec.displaySpec)
                     put("soc", slot.spec.soc)
                     put("memoryStorage", slot.spec.memoryStorage)
@@ -165,6 +168,17 @@ object PersistedCompareSlotsCodec {
                     put("cameraRear", slot.spec.cameraRear)
                     put("cameraFront", slot.spec.cameraFront)
                     put("notes", slot.spec.notes)
+                    val encodedCategorySpecs = when (slot.spec.category) {
+                        DeviceCategory.EARPHONES -> CategorySpecsCodec.encodeAudioSpecs(slot.spec.audioSpecs)
+                        DeviceCategory.SMARTWATCH -> CategorySpecsCodec.encodeWatchSpecs(slot.spec.watchSpecs)
+                        DeviceCategory.PC -> CategorySpecsCodec.encodePcSpecs(slot.spec.pcSpecs)
+                        else -> CategorySpecsCodec.encodeAudioSpecs(slot.spec.audioSpecs)
+                            ?: CategorySpecsCodec.encodeWatchSpecs(slot.spec.watchSpecs)
+                            ?: CategorySpecsCodec.encodePcSpecs(slot.spec.pcSpecs)
+                    }
+                    encodedCategorySpecs?.let { encoded ->
+                        put("categorySpecsJson", encoded)
+                    }
                 },
             )
         }
@@ -194,8 +208,16 @@ object PersistedCompareSlotsCodec {
             val source = cleanJsonString(obj, "source").ifBlank { "EMPTY" }
             val specObj = obj.optJSONObject("spec")
             val spec = if (specObj != null) {
+                val category = DeviceCategory.fromName(cleanJsonString(specObj, "category"))
+                val rawCategorySpecs = cleanJsonString(specObj, "categorySpecsJson")
+                val audioSpecs = CategorySpecsCodec.decodeAudioSpecs(rawCategorySpecs)
+                val watchSpecs = CategorySpecsCodec.decodeWatchSpecs(rawCategorySpecs)
+                val pcSpecs = CategorySpecsCodec.decodePcSpecs(rawCategorySpecs)
                 CompareSpecDraft(
                     name = cleanJsonString(specObj, "name"),
+                    category = category,
+                    manufacturer = cleanJsonString(specObj, "manufacturer"),
+                    releaseOrPurchaseYear = cleanJsonString(specObj, "releaseOrPurchaseYear"),
                     displaySpec = cleanJsonString(specObj, "displaySpec"),
                     soc = cleanJsonString(specObj, "soc"),
                     memoryStorage = cleanJsonString(specObj, "memoryStorage"),
@@ -211,6 +233,9 @@ object PersistedCompareSlotsCodec {
                     cameraRear = cleanJsonString(specObj, "cameraRear"),
                     cameraFront = cleanJsonString(specObj, "cameraFront"),
                     notes = cleanJsonString(specObj, "notes"),
+                    audioSpecs = audioSpecs,
+                    watchSpecs = watchSpecs,
+                    pcSpecs = pcSpecs,
                 )
             } else {
                 CompareSpecDraft()

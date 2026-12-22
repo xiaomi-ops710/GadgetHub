@@ -68,6 +68,7 @@ import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
 import com.amiami.gadgethub.ui.screens.AboutScreen
 import com.amiami.gadgethub.ui.screens.AiChatScreen
+import com.amiami.gadgethub.ui.screens.AiQuickAddSheet
 import com.amiami.gadgethub.ui.screens.CompareScreen
 import com.amiami.gadgethub.ui.screens.DeviceDetailScreen
 import com.amiami.gadgethub.ui.screens.DeviceEditorSheet
@@ -105,6 +106,7 @@ fun GadgetHubApp(
     val haptics = rememberAppHaptics()
 
     var showReturnDateDialog by remember { mutableStateOf(false) }
+    var showAiQuickAddSheet by remember { mutableStateOf(false) }
     var showDeviceEditor by remember { mutableStateOf(false) }
     var editingDevice by remember { mutableStateOf<DeviceEntity?>(null) }
     var newDeviceCategory by remember { mutableStateOf(DeviceCategory.SMARTPHONE) }
@@ -472,10 +474,12 @@ fun GadgetHubApp(
                                         },
                                         archivedCount = uiState.archivedCount,
                                         selectedFilter = uiState.deviceListFilter,
+                                        selectedCategoryFilter = uiState.deviceCategoryFilter,
                                         selectedTags = uiState.selectedFeatureTags,
                                         searchQuery = uiState.deviceSearchQuery,
                                         bottomContentPadding = scrollBottomPadding,
                                         onFilterSelected = viewModel::selectDeviceListFilter,
+                                        onCategoryFilterSelected = viewModel::selectDeviceCategoryFilter,
                                         onToggleTag = viewModel::toggleFeatureTag,
                                         onClearTags = viewModel::clearFeatureTags,
                                         onSearchQueryChange = viewModel::updateDeviceSearchQuery,
@@ -626,11 +630,7 @@ fun GadgetHubApp(
                             onExpandedChange = { fabMenuExpanded = it },
                             aiEnabled = uiState.settings.aiEnabled,
                             onAddWithAi = {
-                                openNewDeviceEditor(
-                                    DeviceCategory.SMARTPHONE,
-                                    DeviceOwnershipStatus.OWNED,
-                                    true,
-                                )
+                                showAiQuickAddSheet = true
                             },
                             onAddDevice = { category, status ->
                                 openNewDeviceEditor(category, status, false)
@@ -717,11 +717,7 @@ fun GadgetHubApp(
                         onExpandedChange = { fabMenuExpanded = it },
                         aiEnabled = uiState.settings.aiEnabled,
                         onAddWithAi = {
-                            openNewDeviceEditor(
-                                DeviceCategory.SMARTPHONE,
-                                DeviceOwnershipStatus.OWNED,
-                                true,
-                            )
+                            showAiQuickAddSheet = true
                         },
                         onAddDevice = { category, status ->
                             openNewDeviceEditor(category, status, false)
@@ -756,6 +752,47 @@ fun GadgetHubApp(
         )
     }
 
+    if (showAiQuickAddSheet) {
+        AiQuickAddSheet(
+            hasGeminiApiKey = uiState.hasGeminiApiKey,
+            geminiGroundingEnabled = uiState.settings.geminiGroundingEnabled,
+            onFetchAiSpecDraft = { name, cat, hint, onStage, onComplete ->
+                viewModel.fetchAiSpecDraftWithHints(
+                    deviceName = name,
+                    targetCategory = cat,
+                    variantHint = hint,
+                    existingConstraints = "",
+                    onStage = onStage,
+                    onComplete = onComplete,
+                )
+            },
+            onCancelAiFetch = viewModel::cancelEditorAiFetch,
+            onOpenSettings = {
+                viewModel.cancelEditorAiFetch()
+                showAiQuickAddSheet = false
+                viewModel.openSettings()
+            },
+            onSaveDirect = { builtDevice ->
+                viewModel.cancelEditorAiFetch()
+                viewModel.saveDevice(builtDevice)
+                showAiQuickAddSheet = false
+            },
+            onEditBeforeSave = { builtDevice ->
+                viewModel.cancelEditorAiFetch()
+                showAiQuickAddSheet = false
+                editingDevice = builtDevice
+                newDeviceCategory = builtDevice.categoryEnum
+                newDeviceStatus = builtDevice.statusEnum
+                editorStartInAiMode = false
+                showDeviceEditor = true
+            },
+            onDismiss = {
+                viewModel.cancelEditorAiFetch()
+                showAiQuickAddSheet = false
+            },
+        )
+    }
+
     if (showDeviceEditor) {
         DeviceEditorSheet(
             initialDevice = editingDevice,
@@ -764,7 +801,16 @@ fun GadgetHubApp(
             startInAiMode = editorStartInAiMode,
             aiEnabled = uiState.settings.aiEnabled,
             hasGeminiApiKey = uiState.hasGeminiApiKey,
-            onFetchAiSpecDraft = viewModel::fetchAiSpecDraftForEditor,
+            onFetchAiSpecDraft = { name, cat, constraints, onStage, onComplete ->
+                viewModel.fetchAiSpecDraftWithHints(
+                    deviceName = name,
+                    targetCategory = cat,
+                    variantHint = "",
+                    existingConstraints = constraints,
+                    onStage = onStage,
+                    onComplete = onComplete,
+                )
+            },
             onCancelAiSpecDraft = viewModel::cancelEditorAiFetch,
             onOpenSettings = {
                 viewModel.cancelEditorAiFetch()

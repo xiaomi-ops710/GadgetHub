@@ -22,6 +22,7 @@ import com.amiami.gadgethub.data.AppUpdateService
 import com.amiami.gadgethub.data.AppVersionComparator
 import com.amiami.gadgethub.data.BackupArchiveFormat
 import com.amiami.gadgethub.data.BackupRestoreMode
+import com.amiami.gadgethub.data.CategorySpecsCodec
 import com.amiami.gadgethub.data.CompareSpecDraft
 import com.amiami.gadgethub.data.DarkBackgroundStyle
 import com.amiami.gadgethub.data.DeviceCategory
@@ -205,6 +206,7 @@ private data class LocalUiOverrides(
     val newsSearchQuery: String = "",
     val newsSelectedSource: String? = null,
     val deviceListFilter: DeviceListFilter = DeviceListFilter.OWNED,
+    val deviceCategoryFilter: DeviceCategory? = null,
     val selectedFeatureTags: Set<DeviceFeatureTag> = emptySet(),
     val deviceSearchQuery: String = "",
     val compareDiffOnly: Boolean = false,
@@ -237,6 +239,7 @@ data class MainUiState(
     val filteredDevices: List<DeviceEntity> = emptyList(),
     val ownershipHistory: List<OwnershipHistoryEntity> = emptyList(),
     val deviceListFilter: DeviceListFilter = DeviceListFilter.OWNED,
+    val deviceCategoryFilter: DeviceCategory? = null,
     val selectedFeatureTags: Set<DeviceFeatureTag> = emptySet(),
     val deviceSearchQuery: String = "",
     val allNews: List<NewsArticleEntity> = emptyList(),
@@ -419,10 +422,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        val categoryFiltered = when (val catFilter = overrides.deviceCategoryFilter) {
+            null -> baseList
+            DeviceCategory.SMARTPHONE -> baseList.filter {
+                it.categoryEnum == DeviceCategory.SMARTPHONE || it.categoryEnum == DeviceCategory.CANDIDATE
+            }
+            else -> baseList.filter { it.categoryEnum == catFilter }
+        }
+
         val tagFiltered = if (overrides.selectedFeatureTags.isEmpty()) {
-            baseList
+            categoryFiltered
         } else {
-            baseList.filter { device ->
+            categoryFiltered.filter { device ->
                 overrides.selectedFeatureTags.all { tag -> tag.matches(device) }
             }
         }
@@ -432,12 +443,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             tagFiltered
         } else {
             tagFiltered.filter { device ->
+                val audioSearchBlob = if (device.isEarphones) {
+                    val a = device.audioSpecs
+                    "${a.subtypeLabel} ${a.fitTypeLabel} ${a.driverConfig} ${a.formatCodecsSummary()} ${a.formatAncSummary()} ${a.bluetoothVersion}".lowercase()
+                } else {
+                    ""
+                }
+                val watchSearchBlob = if (device.isSmartwatch) {
+                    val w = device.watchSpecs
+                    "${w.subtypeLabel} ${w.caseShapeLabel} ${w.caseSizeMm} ${w.watchOsLabel} ${w.nfcPaymentLabel} ${w.gpsTypeLabel} ${w.formatSensorsSummary()} ${w.waterDurability}".lowercase()
+                } else {
+                    ""
+                }
+                val pcSearchBlob = if (device.isPc) {
+                    val p = device.pcSpecs
+                    "${p.subtypeLabel} ${p.skuModelNumber} ${p.cpuModel} ${p.gpuModel} ${p.memoryCapacityGb} ${p.memoryType} ${p.storageSummary} ${p.osLabel} ${p.formatPortsSummary()} ${p.motherboardChipset}".lowercase()
+                } else {
+                    ""
+                }
                 device.name.lowercase().contains(query) ||
+                    device.manufacturer.lowercase().contains(query) ||
+                    device.categoryEnum.label.lowercase().contains(query) ||
                     device.role.lowercase().contains(query) ||
                     device.osRom.lowercase().contains(query) ||
                     device.modelNumber.lowercase().contains(query) ||
                     device.simInfo.lowercase().contains(query) ||
-                    device.soc.lowercase().contains(query)
+                    device.soc.lowercase().contains(query) ||
+                    audioSearchBlob.contains(query) ||
+                    watchSearchBlob.contains(query) ||
+                    pcSearchBlob.contains(query)
             }
         }
 
@@ -487,6 +521,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             filteredDevices = filteredDevices,
             ownershipHistory = historyEntries,
             deviceListFilter = overrides.deviceListFilter,
+            deviceCategoryFilter = overrides.deviceCategoryFilter,
             selectedFeatureTags = overrides.selectedFeatureTags,
             deviceSearchQuery = overrides.deviceSearchQuery,
             allNews = visibleNews,
@@ -698,6 +733,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectDeviceListFilter(filter: DeviceListFilter) {
         localOverrides.update { it.copy(deviceListFilter = filter) }
+    }
+
+    fun selectDeviceCategoryFilter(category: DeviceCategory?) {
+        localOverrides.update { it.copy(deviceCategoryFilter = category) }
     }
 
     fun toggleFeatureTag(tag: DeviceFeatureTag) {
@@ -1083,12 +1122,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val draft = slot.spec
         if (draft.name.isBlank()) return
         viewModelScope.launch {
+            val savedCategory = when {
+                draft.isEarphones -> DeviceCategory.EARPHONES
+                draft.isSmartwatch -> DeviceCategory.SMARTWATCH
+                draft.isPc -> DeviceCategory.PC
+                else -> draft.category
+            }
             val newEntity = DeviceEntity(
                 name = draft.name.trim(),
-                category = DeviceCategory.CANDIDATE.name,
+                category = savedCategory.name,
                 isOwned = false,
                 ownershipStatus = DeviceOwnershipStatus.WISHLIST.name,
                 role = "ほしい",
+                manufacturer = draft.manufacturer,
                 osRom = draft.osRom,
                 displaySpec = draft.displaySpec,
                 soc = draft.soc,
@@ -1107,6 +1153,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 colorName = "グレー",
                 colorHex = 0xFF5D6670L,
                 isAiDraft = slot.source == CompareDraftSource.AI_DRAFT,
+                categorySpecsJson = when (savedCategory) {
+                    DeviceCategory.EARPHONES -> CategorySpecsCodec.encodeAudioSpecs(draft.audioSpecs)
+                    DeviceCategory.SMARTWATCH -> CategorySpecsCodec.encodeWatchSpecs(draft.watchSpecs)
+                    DeviceCategory.PC -> CategorySpecsCodec.encodePcSpecs(draft.pcSpecs)
+                    else -> null
+                },
             )
             repository.saveDevice(newEntity)
             _snackbarEvents.tryEmit(
@@ -1494,11 +1546,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             try {
+                val existingSlots = localOverrides.value.comparisonSlots
+                val inferredCategory: DeviceCategory? = when {
+                    existingSlots.isNotEmpty() && existingSlots.all { it.spec.category == DeviceCategory.EARPHONES } ->
+                        DeviceCategory.EARPHONES
+                    existingSlots.isNotEmpty() && existingSlots.all { it.spec.category == DeviceCategory.SMARTWATCH } ->
+                        DeviceCategory.SMARTWATCH
+                    existingSlots.isNotEmpty() && existingSlots.all { it.spec.category == DeviceCategory.PC } ->
+                        DeviceCategory.PC
+                    else -> null
+                }
                 val result = GeminiSpecService.fetchDeviceSpec(
                     apiKey = key,
                     modelId = settings.geminiModelId,
                     deviceName = query,
                     useGrounding = settings.geminiGroundingEnabled,
+                    targetCategory = inferredCategory,
                     onStageChange = { stage ->
                         if (compareAddAiRequestId.get() == requestId) {
                             localOverrides.update { it.copy(aiStatusMessage = stage) }
@@ -1587,11 +1650,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             try {
+                val currentSlot = localOverrides.value.comparisonSlots.getOrNull(slotIndex)
+                val otherSlots = localOverrides.value.comparisonSlots.filterIndexed { idx, _ -> idx != slotIndex }
+                val inferredCategory: DeviceCategory? = when {
+                    currentSlot?.spec?.category == DeviceCategory.EARPHONES -> DeviceCategory.EARPHONES
+                    currentSlot?.spec?.category == DeviceCategory.SMARTWATCH -> DeviceCategory.SMARTWATCH
+                    currentSlot?.spec?.category == DeviceCategory.PC -> DeviceCategory.PC
+                    otherSlots.isNotEmpty() && otherSlots.all { it.spec.category == DeviceCategory.EARPHONES } -> DeviceCategory.EARPHONES
+                    otherSlots.isNotEmpty() && otherSlots.all { it.spec.category == DeviceCategory.SMARTWATCH } -> DeviceCategory.SMARTWATCH
+                    otherSlots.isNotEmpty() && otherSlots.all { it.spec.category == DeviceCategory.PC } -> DeviceCategory.PC
+                    else -> null
+                }
                 val result = GeminiSpecService.fetchDeviceSpec(
                     apiKey = key,
                     modelId = settings.geminiModelId,
                     deviceName = query,
                     useGrounding = settings.geminiGroundingEnabled,
+                    targetCategory = inferredCategory,
                     onStageChange = { stage ->
                         if (compareSlotAiRequestId.get() == requestId) {
                             localOverrides.update { it.copy(aiStatusMessage = stage) }
@@ -1684,11 +1759,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             try {
+                val existingConstraints = if (device.isPc) {
+                    GeminiSpecService.buildExistingPcConstraints(device)
+                } else {
+                    ""
+                }
                 val result = GeminiSpecService.fetchDeviceSpec(
                     apiKey = key,
                     modelId = settings.geminiModelId,
                     deviceName = device.name,
                     useGrounding = settings.geminiGroundingEnabled,
+                    targetCategory = device.categoryEnum,
+                    existingConstraints = existingConstraints,
                     onStageChange = { stage ->
                         if (detailAiRequestId.get() == requestId) {
                             localOverrides.update { it.copy(aiStatusMessage = stage) }
@@ -1747,6 +1829,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun fetchAiSpecDraftForEditor(
         deviceName: String,
+        targetCategory: DeviceCategory? = null,
+        onStage: (String) -> Unit,
+        onComplete: (Result<AiDeviceSpecDraft>) -> Unit,
+    ) {
+        fetchAiSpecDraftWithHints(
+            deviceName = deviceName,
+            targetCategory = targetCategory,
+            variantHint = "",
+            existingConstraints = "",
+            onStage = onStage,
+            onComplete = onComplete,
+        )
+    }
+
+    fun fetchAiSpecDraftWithHints(
+        deviceName: String,
+        targetCategory: DeviceCategory? = null,
+        variantHint: String = "",
+        existingConstraints: String = "",
         onStage: (String) -> Unit,
         onComplete: (Result<AiDeviceSpecDraft>) -> Unit,
     ) {
@@ -1766,6 +1867,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     modelId = settings.geminiModelId,
                     deviceName = deviceName,
                     useGrounding = settings.geminiGroundingEnabled,
+                    targetCategory = targetCategory,
+                    variantHint = variantHint,
+                    existingConstraints = existingConstraints,
                     onStageChange = { stage ->
                         if (editorAiRequestId.get() == requestId) {
                             onStage(stage)

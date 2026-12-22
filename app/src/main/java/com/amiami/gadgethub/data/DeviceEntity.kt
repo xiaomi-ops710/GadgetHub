@@ -6,11 +6,65 @@ import androidx.room.PrimaryKey
 enum class DeviceCategory(val label: String) {
     SMARTPHONE("スマホ"),
     TABLET("タブレット"),
+    EARPHONES("イヤホン"),
+    SMARTWATCH("スマートウォッチ"),
+    PC("パソコン"),
     CANDIDATE("検討候補");
 
+    val isAudioCategory: Boolean
+        get() = this == EARPHONES
+
+    val isWatchCategory: Boolean
+        get() = this == SMARTWATCH
+
+    val isPcCategory: Boolean
+        get() = this == PC
+
+    val isMobileCategory: Boolean
+        get() = this == SMARTPHONE || this == TABLET || this == CANDIDATE
+
+    /**
+     * Categories whose devices have mobile SoCs included in the Statistics Mobile SoC chart.
+     * Excludes audio gear (Phase 1), smartwatches (Phase 2), and PCs (tracked in dedicated PC CPU chart).
+     */
+    val supportsSocStats: Boolean
+        get() = this == SMARTPHONE || this == TABLET || this == CANDIDATE
+
+    val supportsPcCpuStats: Boolean
+        get() = this == PC
+
+    val selectableForEditor: Boolean
+        get() = this != CANDIDATE
+
     companion object {
-        fun fromName(raw: String): DeviceCategory =
-            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: SMARTPHONE
+        fun fromName(raw: String): DeviceCategory {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return SMARTPHONE
+            return entries.firstOrNull {
+                it.name.equals(trimmed, ignoreCase = true) || it.label == trimmed
+            } ?: when {
+                trimmed.equals("COMPUTER", ignoreCase = true) ||
+                    trimmed.equals("LAPTOP", ignoreCase = true) ||
+                    trimmed.equals("DESKTOP", ignoreCase = true) ||
+                    trimmed.equals("MINI_PC", ignoreCase = true) ||
+                    trimmed.contains("パソコン") ||
+                    trimmed.contains("ノートPC", ignoreCase = true) ||
+                    trimmed.contains("デスクトップ") ||
+                    trimmed.contains("ミニPC", ignoreCase = true) -> PC
+                trimmed.equals("WATCH", ignoreCase = true) ||
+                    trimmed.equals("WEARABLE", ignoreCase = true) ||
+                    trimmed.contains("ウォッチ") ||
+                    trimmed.contains("スマートバンド") ||
+                    trimmed.contains("腕時計") ||
+                    trimmed.contains("watch", ignoreCase = true) -> SMARTWATCH
+                trimmed.equals("AUDIO", ignoreCase = true) ||
+                    trimmed.equals("HEADPHONES", ignoreCase = true) ||
+                    trimmed.contains("イヤホン") ||
+                    trimmed.contains("ヘッドホン") -> EARPHONES
+                trimmed.contains("タブレット") -> TABLET
+                else -> SMARTPHONE
+            }
+        }
     }
 }
 
@@ -114,10 +168,29 @@ data class DeviceEntity(
     val imagePath: String = "",
     val isAiDraft: Boolean = false,
     val detailStyleOverride: String = "",
+    val categorySpecsJson: String? = null,
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
     val categoryEnum: DeviceCategory
         get() = DeviceCategory.fromName(category)
+
+    val isEarphones: Boolean
+        get() = categoryEnum == DeviceCategory.EARPHONES
+
+    val isSmartwatch: Boolean
+        get() = categoryEnum == DeviceCategory.SMARTWATCH
+
+    val isPc: Boolean
+        get() = categoryEnum == DeviceCategory.PC
+
+    val audioSpecs: AudioSpecs
+        get() = if (categorySpecsJson.isNullOrBlank()) AudioSpecs() else CategorySpecsCodec.decodeAudioSpecs(categorySpecsJson)
+
+    val watchSpecs: WatchSpecs
+        get() = if (categorySpecsJson.isNullOrBlank()) WatchSpecs() else CategorySpecsCodec.decodeWatchSpecs(categorySpecsJson)
+
+    val pcSpecs: PcSpecs
+        get() = if (categorySpecsJson.isNullOrBlank()) PcSpecs() else CategorySpecsCodec.decodePcSpecs(categorySpecsJson)
 
     val statusEnum: DeviceOwnershipStatus
         get() = DeviceOwnershipStatus.fromRaw(ownershipStatus, legacyIsOwned = isOwned)
@@ -151,6 +224,9 @@ data class DeviceEntity(
  */
 data class CompareSpecDraft(
     val name: String = "",
+    val category: DeviceCategory = DeviceCategory.SMARTPHONE,
+    val manufacturer: String = "",
+    val releaseOrPurchaseYear: String = "",
     val displaySpec: String = "",
     val soc: String = "",
     val memoryStorage: String = "",
@@ -166,9 +242,21 @@ data class CompareSpecDraft(
     val cameraRear: String = "",
     val cameraFront: String = "",
     val notes: String = "",
+    val audioSpecs: AudioSpecs = AudioSpecs(),
+    val watchSpecs: WatchSpecs = WatchSpecs(),
+    val pcSpecs: PcSpecs = PcSpecs(),
 ) {
     val cameraSummary: String
         get() = formatCameraSummary(cameraRear, cameraFront)
+
+    val isEarphones: Boolean
+        get() = category == DeviceCategory.EARPHONES
+
+    val isSmartwatch: Boolean
+        get() = category == DeviceCategory.SMARTWATCH
+
+    val isPc: Boolean
+        get() = category == DeviceCategory.PC
 }
 
 fun formatCameraSummary(
@@ -184,21 +272,71 @@ fun formatCameraSummary(
     }.joinToString(separator)
 }
 
-fun DeviceEntity.toCompareSpecDraft(): CompareSpecDraft = CompareSpecDraft(
-    name = name,
-    displaySpec = displaySpec,
-    soc = soc,
-    memoryStorage = memoryStorage,
-    battery = battery,
-    charging = charging,
-    weight = weight,
-    felicaSupport = felicaSupport,
-    speaker = speaker,
-    osRom = osRom,
-    referencePrice = referencePrice,
-    simInfo = simInfo,
-    waterResistance = waterResistance,
-    cameraRear = cameraRear,
-    cameraFront = cameraFront,
-    notes = freeMemo,
-)
+fun DeviceEntity.toCompareSpecDraft(): CompareSpecDraft {
+    val parsedAudio = audioSpecs
+    val parsedWatch = watchSpecs
+    val parsedPc = pcSpecs
+    val year = when {
+        isEarphones && parsedAudio.releaseYear.isNotBlank() -> parsedAudio.releaseYear
+        isSmartwatch && parsedWatch.releaseYear.isNotBlank() -> parsedWatch.releaseYear
+        isPc && parsedPc.releaseYear.isNotBlank() -> parsedPc.releaseYear
+        else -> purchaseDate.take(4).takeIf { it.length == 4 && it.all(Char::isDigit) }.orEmpty()
+    }
+    return CompareSpecDraft(
+        name = name,
+        category = categoryEnum,
+        manufacturer = manufacturer,
+        releaseOrPurchaseYear = year,
+        displaySpec = when {
+            isSmartwatch -> parsedWatch.formatDisplaySummary(displaySpec)
+            isPc -> parsedPc.formatDisplaySummary(displaySpec)
+            else -> displaySpec
+        },
+        soc = when {
+            isSmartwatch -> parsedWatch.soc.ifBlank { soc }
+            isPc -> parsedPc.formatCompactCpuLabel(soc)
+            else -> soc
+        },
+        memoryStorage = when {
+            isSmartwatch -> parsedWatch.memoryStorage.ifBlank { memoryStorage }
+            isPc -> parsedPc.formatCompactMemoryStorage(memoryStorage)
+            else -> memoryStorage
+        },
+        battery = when {
+            isSmartwatch -> parsedWatch.formatBatterySummary(battery)
+            isPc -> parsedPc.formatPowerOrBatterySummary(battery, charging)
+            else -> battery
+        },
+        charging = when {
+            isSmartwatch -> parsedWatch.formatChargingSummary(charging)
+            isPc -> parsedPc.chargingLabel.ifBlank { parsedPc.psuAdapterSpec }.ifBlank { charging }
+            else -> charging
+        },
+        weight = when {
+            isEarphones -> parsedAudio.formatWeightSummary(weight)
+            isSmartwatch -> parsedWatch.formatWeightSummary(weight)
+            isPc -> parsedPc.formatWeightSummary(weight)
+            else -> weight
+        },
+        felicaSupport = if (isSmartwatch) parsedWatch.nfcPaymentLabel.ifBlank { felicaSupport } else felicaSupport,
+        speaker = if (isPc) parsedPc.speakerMicMemo.ifBlank { speaker } else speaker,
+        osRom = when {
+            isSmartwatch -> parsedWatch.watchOsLabel.ifBlank { osRom }
+            isPc -> parsedPc.osLabel.ifBlank { osRom }
+            else -> osRom
+        },
+        referencePrice = referencePrice,
+        simInfo = simInfo,
+        waterResistance = when {
+            isEarphones -> parsedAudio.waterResistance.ifBlank { waterResistance }
+            isSmartwatch -> parsedWatch.waterDurability.ifBlank { waterResistance }
+            else -> waterResistance
+        },
+        cameraRear = cameraRear,
+        cameraFront = cameraFront,
+        notes = freeMemo,
+        audioSpecs = parsedAudio,
+        watchSpecs = parsedWatch,
+        pcSpecs = parsedPc,
+    )
+}

@@ -14,6 +14,7 @@ import androidx.glance.state.PreferencesGlanceStateDefinition
 import com.amiami.gadgethub.data.AppPreferencesRepository
 import com.amiami.gadgethub.data.DeviceCategory
 import com.amiami.gadgethub.data.DeviceEntity
+import com.amiami.gadgethub.data.DeviceIllustrationPreset
 import com.amiami.gadgethub.data.DeviceOwnershipStatus
 import com.amiami.gadgethub.data.GadgetDatabase
 import com.amiami.gadgethub.util.DateUtils
@@ -119,7 +120,28 @@ data class CountdownWidgetSnapshot(
     val remainingWeeksLabel: String?,
 )
 
-enum class DeviceMiniSpecIconType { MEMORY, STORAGE, BATTERY, CAMERA, SCALE, COST }
+enum class DeviceMiniSpecIconType {
+    MEMORY,
+    STORAGE,
+    BATTERY,
+    CAMERA,
+    SCALE,
+    COST,
+    HEADPHONES,
+    BLUETOOTH,
+    GRAPHIC_EQ,
+    NOISE_CONTROL,
+    WATER_DROP,
+    WATCH,
+    LOCATION,
+    CONTACTLESS,
+    HEART,
+    DISPLAY,
+    LAPTOP,
+    COMPUTER,
+    USB,
+    LAN,
+}
 
 data class DeviceMiniSpecTile(
     val iconType: DeviceMiniSpecIconType,
@@ -230,40 +252,166 @@ object WidgetDataLoader {
             )
         }
 
-        val soc = DeviceDetailSpecSplitter.cleanValue(target.soc)
-        val memStorage = DeviceDetailSpecSplitter.cleanValue(target.memoryStorage)
-        val battery = DeviceDetailSpecSplitter.cleanValue(target.battery)
-        val camera = DeviceDetailSpecSplitter.cleanValue(target.cameraSummary)
-            .substringBefore("\n")
-            .take(26)
-        val weight = DeviceDetailSpecSplitter.cleanValue(target.weight)
-        val os = DeviceDetailSpecSplitter.cleanValue(target.osRom)
         val role = extractCompactRoleBadge(target.role)
-
         val costSummary = EffectiveCostCalculator.calculate(target)
         val monthlyCost = costSummary?.monthlyCostYen?.let { yen ->
             val fmt = NumberFormat.getNumberInstance(Locale.JAPAN).format(yen)
             "実質 ¥$fmt/月"
         }
 
-        val tiles = buildList {
-            if (soc.isNotEmpty()) {
-                add(DeviceMiniSpecTile(DeviceMiniSpecIconType.MEMORY, "SoC", soc))
+        val osLine: String
+        val tiles: List<DeviceMiniSpecTile>
+        if (target.isEarphones) {
+            val audio = target.audioSpecs
+            osLine = audio.formatHeroHeadline()
+            val bt = audio.formatBluetoothLabel()
+            val codecs = audio.formatCodecsSummary(maxItems = 3)
+            val anc = audio.formatAncSummary()
+            val batt = audio.formatCompactBatterySummary()
+            val water = DeviceDetailSpecSplitter.cleanValue(audio.waterResistance)
+                .ifEmpty { DeviceDetailSpecSplitter.cleanValue(target.waterResistance) }
+            val driver = DeviceDetailSpecSplitter.cleanValue(audio.driverConfig)
+            val weight = audio.formatCompactWeightLabel(target.weight)
+            tiles = buildList {
+                if (bt.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.BLUETOOTH, "Bluetooth", bt))
+                }
+                if (codecs.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.GRAPHIC_EQ, "コーデック", codecs))
+                }
+                if (anc.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.NOISE_CONTROL, "ANC", anc))
+                }
+                if (batt.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.BATTERY, "再生時間", batt))
+                }
+                if (water.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.WATER_DROP, "防水・防塵", water))
+                }
+                if (driver.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.HEADPHONES, "ドライバー", driver))
+                }
+                if (weight.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.SCALE, "重さ", weight))
+                }
+                if (monthlyCost != null) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.COST, "実質月額", monthlyCost))
+                }
             }
-            if (memStorage.isNotEmpty()) {
-                add(DeviceMiniSpecTile(DeviceMiniSpecIconType.STORAGE, "メモリ/容量", memStorage))
+        } else if (target.isSmartwatch) {
+            val watch = target.watchSpecs
+            osLine = watch.formatHeroHeadline(target.osRom)
+            val disp = watch.formatDisplaySummary(target.displaySpec)
+            val batt = watch.formatCompactBatteryLabel(target.battery)
+            val gps = watch.gpsTypeLabel
+            val nfc = watch.nfcPaymentLabel
+            val water = DeviceDetailSpecSplitter.cleanValue(watch.waterDurability)
+                .ifEmpty { DeviceDetailSpecSplitter.cleanValue(target.waterResistance) }
+            val caseInfo = watch.formatCaseSummary()
+            val sensors = watch.formatSensorsSummary(maxItems = 2)
+            val weight = watch.formatCompactWeightLabel(target.weight)
+            tiles = buildList {
+                if (disp.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.DISPLAY, "画面", disp))
+                }
+                if (batt.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.BATTERY, "バッテリー", batt))
+                }
+                if (gps.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.LOCATION, "GPS", gps))
+                }
+                if (nfc.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.CONTACTLESS, "決済", nfc))
+                }
+                if (water.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.WATER_DROP, "防水・耐久", water))
+                }
+                if (caseInfo.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.WATCH, "ケース", caseInfo))
+                }
+                if (sensors.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.HEART, "センサー", sensors))
+                }
+                if (weight.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.SCALE, "重さ", weight))
+                }
+                if (monthlyCost != null) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.COST, "実質月額", monthlyCost))
+                }
             }
-            if (battery.isNotEmpty()) {
-                add(DeviceMiniSpecTile(DeviceMiniSpecIconType.BATTERY, "バッテリー", battery))
+        } else if (target.isPc) {
+            val pc = target.pcSpecs
+            osLine = pc.formatHeroHeadline(target.osRom)
+            val cpu = pc.formatCompactCpuLabel(target.soc)
+            val gpu = pc.formatGpuSummary()
+            val memStorage = pc.formatCompactMemoryStorage(target.memoryStorage)
+            val display = pc.formatDisplaySummary(target.displaySpec)
+            val ports = pc.formatPortsSummary(maxItems = 3)
+            val network = pc.formatWirelessSummary()
+            val power = pc.formatPowerOrBatterySummary(target.battery, target.charging)
+            val weight = pc.formatWeightSummary(target.weight)
+            tiles = buildList {
+                if (cpu.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.MEMORY, "CPU", cpu))
+                }
+                if (gpu.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.COMPUTER, "GPU", gpu))
+                }
+                if (memStorage.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.STORAGE, "メモリ/SSD", memStorage))
+                }
+                if (display.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.DISPLAY, "画面", display))
+                } else if (ports.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.USB, "ポート", ports))
+                }
+                if (network.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.LAN, "通信", network))
+                }
+                if (power.isNotEmpty()) {
+                    val powerLabel = if (pc.subtypeEnum?.isDesktopClass == true || pc.subtypeEnum?.isMiniPcClass == true) {
+                        "電源"
+                    } else {
+                        "バッテリー"
+                    }
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.BATTERY, powerLabel, power))
+                }
+                if (weight.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.SCALE, "重さ", weight))
+                }
+                if (monthlyCost != null) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.COST, "実質月額", monthlyCost))
+                }
             }
-            if (camera.isNotEmpty()) {
-                add(DeviceMiniSpecTile(DeviceMiniSpecIconType.CAMERA, "カメラ", camera))
-            }
-            if (weight.isNotEmpty()) {
-                add(DeviceMiniSpecTile(DeviceMiniSpecIconType.SCALE, "重さ", weight))
-            }
-            if (monthlyCost != null) {
-                add(DeviceMiniSpecTile(DeviceMiniSpecIconType.COST, "実質月額", monthlyCost))
+        } else {
+            val soc = DeviceDetailSpecSplitter.cleanValue(target.soc)
+            val memStorage = DeviceDetailSpecSplitter.cleanValue(target.memoryStorage)
+            val battery = DeviceDetailSpecSplitter.cleanValue(target.battery)
+            val camera = DeviceDetailSpecSplitter.cleanValue(target.cameraSummary)
+                .substringBefore("\n")
+                .take(26)
+            val weight = DeviceDetailSpecSplitter.cleanValue(target.weight)
+            osLine = DeviceDetailSpecSplitter.cleanValue(target.osRom)
+
+            tiles = buildList {
+                if (soc.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.MEMORY, "SoC", soc))
+                }
+                if (memStorage.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.STORAGE, "メモリ/容量", memStorage))
+                }
+                if (battery.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.BATTERY, "バッテリー", battery))
+                }
+                if (camera.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.CAMERA, "カメラ", camera))
+                }
+                if (weight.isNotEmpty()) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.SCALE, "重さ", weight))
+                }
+                if (monthlyCost != null) {
+                    add(DeviceMiniSpecTile(DeviceMiniSpecIconType.COST, "実質月額", monthlyCost))
+                }
             }
         }
 
@@ -277,7 +425,7 @@ object WidgetDataLoader {
 
         DeviceMiniWidgetSnapshot(
             device = target,
-            osLine = os,
+            osLine = osLine,
             roleBadge = role,
             specTiles = tiles,
             monthlyCostLine = monthlyCost,
@@ -286,6 +434,17 @@ object WidgetDataLoader {
         )
     }
 
+    /**
+     * Pure filter for [OwnedSmartphonesWidget]: keeps only non-archived, currently OWNED
+     * [DeviceCategory.SMARTPHONE] devices (explicitly excluding Tablets, Earphones, Smartwatches, Wishlist, and Past).
+     */
+    fun filterOwnedSmartphones(devices: List<DeviceEntity>): List<DeviceEntity> =
+        devices.filter {
+            !it.isArchived &&
+                it.statusEnum == DeviceOwnershipStatus.OWNED &&
+                it.categoryEnum == DeviceCategory.SMARTPHONE
+        }
+
     suspend fun loadOwnedSmartphonesSnapshot(context: Context): OwnedSmartphonesWidgetSnapshot =
         withContext(Dispatchers.IO) {
             val db = GadgetDatabase.getInstance(context.applicationContext)
@@ -293,10 +452,7 @@ object WidgetDataLoader {
                 db.deviceDao().getAllDevicesOnce().filterNot { it.isArchived }
             }.getOrDefault(emptyList())
 
-            val phones = allDevices.filter {
-                it.statusEnum == DeviceOwnershipStatus.OWNED &&
-                    it.categoryEnum == DeviceCategory.SMARTPHONE
-            }
+            val phones = filterOwnedSmartphones(allDevices)
 
             // Keep IPC payload compact even when the user owns 10+ smartphones.
             val thumbDim = if (phones.size >= 8) 72 else LIST_THUMB_MAX_DIM
@@ -358,6 +514,13 @@ object WidgetDataLoader {
     ): Bitmap {
         val w = sizePx.coerceIn(48, HERO_BITMAP_MAX_DIM)
         val h = sizePx.coerceIn(48, HERO_BITMAP_MAX_DIM)
+        if (category == DeviceCategory.EARPHONES || category == DeviceCategory.SMARTWATCH || category == DeviceCategory.PC) {
+            return DeviceIllustrationBitmapRenderer.renderPresetToBitmap(
+                preset = DeviceIllustrationPreset.defaultFor(category, colorHex),
+                widthPx = w,
+                heightPx = h,
+            )
+        }
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
 

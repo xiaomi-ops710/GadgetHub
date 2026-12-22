@@ -17,6 +17,14 @@ enum class SocFamily(val label: String) {
     OTHER_OR_UNSET("その他・未入力"),
 }
 
+enum class PcCpuFamily(val label: String) {
+    INTEL("Intel"),
+    AMD_RYZEN("AMD Ryzen"),
+    APPLE_SILICON("Apple Silicon"),
+    SNAPDRAGON_X("Snapdragon X"),
+    OTHER_OR_UNSET("その他・未入力"),
+}
+
 data class StatShareSlice(
     val label: String,
     val count: Int,
@@ -55,6 +63,11 @@ data class GadgetStatisticsSnapshot(
     val yearlyFinance: List<YearlyFinanceStat>,
     val categoryShares: List<StatShareSlice>,
     val longestCompanions: List<CompanionRankingItem>,
+    val socExcludedCount: Int = 0,
+    val pcCpuShares: List<StatShareSlice> = emptyList(),
+    val mobileSocDeviceCount: Int = 0,
+    val pcCpuDeviceCount: Int = 0,
+    val nonProcessorDeviceCount: Int = 0,
 )
 
 /**
@@ -93,25 +106,109 @@ object GadgetStatisticsCalculator {
         }
     }
 
+    fun classifyPcCpuFamily(rawCpu: String): PcCpuFamily {
+        val cleaned = DeviceDetailSpecSplitter.cleanValue(rawCpu).lowercase()
+        if (cleaned.isEmpty()) return PcCpuFamily.OTHER_OR_UNSET
+        return when {
+            cleaned.contains("snapdragon x") ||
+                cleaned.contains("qualcomm") ||
+                cleaned.contains("x elite") ||
+                cleaned.contains("x plus") -> PcCpuFamily.SNAPDRAGON_X
+
+            cleaned.contains("apple") ||
+                Regex("""\bm[1-9](\s*(pro|max|ultra))?\b""").containsMatchIn(cleaned) -> PcCpuFamily.APPLE_SILICON
+
+            cleaned.contains("ryzen") ||
+                cleaned.contains("amd") ||
+                cleaned.contains("threadripper") ||
+                cleaned.contains("epyc") ||
+                cleaned.contains("athlon") -> PcCpuFamily.AMD_RYZEN
+
+            cleaned.contains("intel") ||
+                cleaned.contains("core ultra") ||
+                Regex("""\bcore\s*i[3579]\b""").containsMatchIn(cleaned) ||
+                Regex("""\bi[3579]-\d{4,5}""").containsMatchIn(cleaned) ||
+                Regex("""\bcore\s*[3579]\b""").containsMatchIn(cleaned) ||
+                Regex("""\bn(95|97|100|150|200|305)\b""").containsMatchIn(cleaned) ||
+                cleaned.contains("xeon") ||
+                cleaned.contains("celeron") ||
+                cleaned.contains("pentium") -> PcCpuFamily.INTEL
+
+            else -> PcCpuFamily.OTHER_OR_UNSET
+        }
+    }
+
     fun inferManufacturerLabel(device: DeviceEntity): String {
         val explicit = DeviceDetailSpecSplitter.cleanValue(device.manufacturer)
         if (explicit.isNotEmpty()) return normalizeBrandName(explicit)
 
         val lowerName = device.name.lowercase()
         return when {
-            lowerName.contains("iphone") || lowerName.contains("ipad") || lowerName.contains("mac") -> "Apple"
+            lowerName.contains("apple watch") || lowerName.contains("airpods") || lowerName.contains("beats") ||
+                lowerName.contains("iphone") || lowerName.contains("ipad") ||
+                lowerName.contains("macbook") || lowerName.contains("mac mini") ||
+                lowerName.contains("mac studio") || lowerName.contains("imac") ||
+                lowerName.contains("mac pro") -> "Apple"
+            lowerName.contains("thinkpad") || lowerName.contains("ideapad") || lowerName.contains("legion") ||
+                lowerName.contains("thinkbook") || lowerName.contains("yoga ") || lowerName.contains("lenovo") -> "Lenovo"
+            lowerName.contains("surface") || lowerName.contains("microsoft") -> "Microsoft"
+            lowerName.contains("xps ") || lowerName.contains("alienware") || lowerName.contains("inspiron") ||
+                lowerName.contains("latitude") || lowerName.contains("optiplex") || lowerName.contains("dell") -> "Dell"
+            lowerName.contains("spectre") || lowerName.contains("pavilion") || lowerName.contains("elitebook") ||
+                lowerName.contains("probook") || lowerName.contains("omen") || lowerName.contains("envy") ||
+                lowerName.startsWith("hp ") || lowerName.contains(" hp ") -> "HP"
+            lowerName.contains("gmktec") -> "GMKtec"
+            lowerName.contains("minisforum") -> "Minisforum"
+            lowerName.contains("beelink") -> "Beelink"
+            lowerName.contains("vaio") -> "VAIO"
+            lowerName.contains("fmv") || lowerName.contains("lifebook") || lowerName.contains("富士通") ||
+                lowerName.contains("fujitsu") -> "富士通"
+            lowerName.contains("let's note") || lowerName.contains("lets note") || lowerName.contains("panasonic") -> "Panasonic"
+            lowerName.contains("msi ") || lowerName.startsWith("msi") -> "MSI"
+            lowerName.contains("acer") || lowerName.contains("swift ") || lowerName.contains("predator") -> "Acer"
+            lowerName.contains("razer") || lowerName.contains("blade ") -> "Razer"
+            lowerName.contains("gigabyte") || lowerName.contains("aorus") -> "GIGABYTE"
+            lowerName.contains("galleria") -> "GALLERIA"
+            lowerName.contains("mouse ") || lowerName.contains("g-tune") || lowerName.contains("daiv") -> "Mouse"
             lowerName.contains("pixel") || lowerName.contains("nexus") -> "Google"
+            lowerName.contains("fitbit") -> "Fitbit"
             lowerName.contains("galaxy") || lowerName.contains("samsung") -> "Samsung"
-            lowerName.contains("xiaomi") || lowerName.contains("redmi") || lowerName.contains("poco") -> "Xiaomi"
-            lowerName.contains("xperia") -> "Sony"
+            lowerName.contains("garmin") || lowerName.contains("forerunner") || lowerName.contains("fenix") ||
+                lowerName.contains("epix") || lowerName.contains("venu ") || lowerName.contains("instinct") -> "Garmin"
+            lowerName.contains("amazfit") || lowerName.contains("zepp") -> "Amazfit"
+            lowerName.contains("suunto") -> "Suunto"
+            lowerName.contains("coros") -> "COROS"
+            lowerName.contains("polar ") || lowerName.startsWith("polar") -> "Polar"
+            lowerName.contains("casio") || lowerName.contains("g-shock") || lowerName.contains("gshock") -> "Casio"
+            lowerName.contains("withings") || lowerName.contains("scanwatch") -> "Withings"
+            lowerName.contains("mobvoi") || lowerName.contains("ticwatch") -> "Mobvoi"
+            lowerName.contains("xiaomi") || lowerName.contains("redmi") || lowerName.contains("poco") ||
+                lowerName.contains("mi band") || lowerName.contains("smart band") -> "Xiaomi"
+            lowerName.contains("xperia") || lowerName.contains("wf-") || lowerName.contains("wh-") ||
+                lowerName.contains("linkbuds") || lowerName.contains("sony") -> "Sony"
+            lowerName.contains("bose") || lowerName.contains("quietcomfort") -> "Bose"
+            lowerName.contains("sennheiser") || lowerName.contains("momentum") ||
+                Regex("""\bie\s*\d{2,3}""").containsMatchIn(lowerName) -> "Sennheiser"
+            lowerName.contains("technics") || lowerName.contains("eah-") -> "Technics"
+            lowerName.contains("anker") || lowerName.contains("soundcore") -> "Anker"
+            lowerName.contains("audio-technica") || lowerName.contains("ath-") -> "Audio-Technica"
+            lowerName.contains("jbl") -> "JBL"
+            lowerName.contains("shokz") || lowerName.contains("openrun") || lowerName.contains("openfit") -> "Shokz"
+            lowerName.contains("final ") || lowerName.contains("ze8000") || lowerName.contains("ze3000") -> "final"
+            lowerName.contains("moondrop") || lowerName.contains("水月雨") -> "Moondrop"
+            lowerName.contains("shure") || lowerName.contains("se215") || lowerName.contains("aonic") -> "Shure"
             lowerName.contains("aquos") -> "SHARP"
-            lowerName.contains("oppo") || lowerName.contains("find x") || lowerName.contains("reno") -> "OPPO"
+            lowerName.contains("oppo") || lowerName.contains("find x") || lowerName.contains("reno") || lowerName.contains("enco") -> "OPPO"
             lowerName.contains("oneplus") -> "OnePlus"
-            lowerName.contains("nothing") || lowerName.contains("cmf") -> "Nothing"
-            lowerName.contains("zenfone") || lowerName.contains("rog phone") -> "ASUS"
+            lowerName.contains("nothing") || lowerName.contains("cmf") || lowerName.contains("ear (") -> "Nothing"
+            lowerName.contains("zenfone") || lowerName.contains("rog ") || lowerName.contains("rog phone") ||
+                lowerName.contains("zenbook") || lowerName.contains("vivobook") || lowerName.contains("tuf ") ||
+                lowerName.contains("asus") -> "ASUS"
             lowerName.contains("motorola") || lowerName.contains("moto ") || lowerName.contains("razr") -> "Motorola"
             lowerName.contains("vivo") || lowerName.contains("iqoo") -> "vivo"
-            lowerName.contains("huawei") -> "HUAWEI"
+            lowerName.contains("huawei") || lowerName.contains("freebuds") ||
+                lowerName.contains("watch gt") || lowerName.contains("watch fit") ||
+                lowerName.contains("matebook") -> "HUAWEI"
             lowerName.contains("honor") -> "HONOR"
             lowerName.contains("arrows") -> "FCNT"
             lowerName.contains("libero") || lowerName.contains("nubia") || lowerName.contains("redmagic") -> "ZTE"
@@ -209,18 +306,49 @@ object GadgetStatisticsCalculator {
             otherLabel = "その他",
         )
 
-        // SoC family distribution
-        val socCounts = SocFamily.entries.mapNotNull { family ->
-            val count = distributionTarget.count { classifySocFamily(it.soc) == family }
-            if (count > 0) family.label to count else null
-        }.sortedByDescending { it.second }
-        val socTotal = distributionTarget.size.coerceAtLeast(1)
-        val socShares = socCounts.map { (label, count) ->
-            StatShareSlice(
-                label = label,
-                count = count,
-                ratio = count.toFloat() / socTotal.toFloat(),
-            )
+        // Mobile SoC family distribution (Smartphones / Tablets / Candidates only)
+        val socEligible = distributionTarget.filter { it.categoryEnum.supportsSocStats }
+        val socExcludedCount = (distributionTarget.size - socEligible.size).coerceAtLeast(0)
+        val socShares = if (socEligible.isEmpty()) {
+            emptyList()
+        } else {
+            val socCounts = SocFamily.entries.mapNotNull { family ->
+                val count = socEligible.count { classifySocFamily(it.soc) == family }
+                if (count > 0) family.label to count else null
+            }.sortedByDescending { it.second }
+            val socTotal = socEligible.size.coerceAtLeast(1)
+            socCounts.map { (label, count) ->
+                StatShareSlice(
+                    label = label,
+                    count = count,
+                    ratio = count.toFloat() / socTotal.toFloat(),
+                )
+            }
+        }
+
+        // PC CPU family distribution (PCs only; Earphones & Smartwatches excluded from both)
+        val pcCpuEligible = distributionTarget.filter { it.categoryEnum.supportsPcCpuStats }
+        val nonProcessorDeviceCount = distributionTarget.count {
+            !it.categoryEnum.supportsSocStats && !it.categoryEnum.supportsPcCpuStats
+        }
+        val pcCpuShares = if (pcCpuEligible.isEmpty()) {
+            emptyList()
+        } else {
+            val pcCpuCounts = PcCpuFamily.entries.mapNotNull { family ->
+                val count = pcCpuEligible.count { device ->
+                    val rawCpu = device.pcSpecs.cpuModel.ifBlank { device.soc }
+                    classifyPcCpuFamily(rawCpu) == family
+                }
+                if (count > 0) family.label to count else null
+            }.sortedByDescending { it.second }
+            val pcTotal = pcCpuEligible.size.coerceAtLeast(1)
+            pcCpuCounts.map { (label, count) ->
+                StatShareSlice(
+                    label = label,
+                    count = count,
+                    ratio = count.toFloat() / pcTotal.toFloat(),
+                )
+            }
         }
 
         // Category breakdown (across all active devices)
@@ -269,6 +397,11 @@ object GadgetStatisticsCalculator {
             yearlyFinance = yearlyFinance,
             categoryShares = categoryShares,
             longestCompanions = companionItems.take(5),
+            socExcludedCount = socExcludedCount,
+            pcCpuShares = pcCpuShares,
+            mobileSocDeviceCount = socEligible.size,
+            pcCpuDeviceCount = pcCpuEligible.size,
+            nonProcessorDeviceCount = nonProcessorDeviceCount,
         )
     }
 
@@ -328,16 +461,51 @@ object GadgetStatisticsCalculator {
     private fun normalizeBrandName(raw: String): String {
         val trimmed = raw.trim()
         return when (trimmed.lowercase()) {
-            "apple" -> "Apple"
+            "apple", "beats" -> "Apple"
             "google" -> "Google"
+            "fitbit" -> "Fitbit"
             "samsung" -> "Samsung"
+            "garmin", "ガーミン" -> "Garmin"
+            "amazfit", "zepp", "アマズフィット" -> "Amazfit"
+            "suunto", "スント" -> "Suunto"
+            "coros", "カロス" -> "COROS"
+            "polar", "ポラール" -> "Polar"
+            "casio", "g-shock", "カシオ" -> "Casio"
+            "withings", "ウィジングズ" -> "Withings"
+            "mobvoi", "ticwatch" -> "Mobvoi"
             "xiaomi", "redmi", "poco" -> "Xiaomi"
-            "sony" -> "Sony"
+            "sony", "ソニー" -> "Sony"
+            "bose", "ボーズ" -> "Bose"
+            "sennheiser", "ゼンハイザー" -> "Sennheiser"
+            "technics", "テクニクス" -> "Technics"
+            "anker", "soundcore", "アンカー" -> "Anker"
+            "audio-technica", "オーディオテクニカ" -> "Audio-Technica"
+            "jbl" -> "JBL"
+            "shokz", "ショックス" -> "Shokz"
+            "final" -> "final"
+            "moondrop", "水月雨" -> "Moondrop"
+            "shure", "シュア" -> "Shure"
             "sharp" -> "SHARP"
             "oppo" -> "OPPO"
             "oneplus" -> "OnePlus"
-            "nothing" -> "Nothing"
+            "nothing", "cmf" -> "Nothing"
             "asus" -> "ASUS"
+            "lenovo", "レノボ" -> "Lenovo"
+            "dell", "デル" -> "Dell"
+            "hp" -> "HP"
+            "microsoft", "マイクロソフト" -> "Microsoft"
+            "gmktec" -> "GMKtec"
+            "minisforum" -> "Minisforum"
+            "beelink" -> "Beelink"
+            "vaio" -> "VAIO"
+            "fujitsu", "富士通" -> "富士通"
+            "panasonic", "パナソニック" -> "Panasonic"
+            "msi" -> "MSI"
+            "acer" -> "Acer"
+            "razer" -> "Razer"
+            "gigabyte" -> "GIGABYTE"
+            "galleria" -> "GALLERIA"
+            "mouse", "マウスコンピューター" -> "Mouse"
             "motorola" -> "Motorola"
             "huawei" -> "HUAWEI"
             else -> trimmed

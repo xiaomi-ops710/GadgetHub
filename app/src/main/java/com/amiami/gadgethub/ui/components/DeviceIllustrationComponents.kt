@@ -71,11 +71,35 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.amiami.gadgethub.data.DeviceIllustrationPreset
+import com.amiami.gadgethub.data.IllustrationAudioFinish
+import com.amiami.gadgethub.data.IllustrationAudioForm
+import com.amiami.gadgethub.data.IllustrationAudioLayout
+import com.amiami.gadgethub.data.IllustrationAudioTip
 import com.amiami.gadgethub.data.IllustrationCutoutType
+import com.amiami.gadgethub.data.IllustrationDesktopCase
+import com.amiami.gadgethub.data.IllustrationDesktopFront
+import com.amiami.gadgethub.data.IllustrationDesktopInterior
+import com.amiami.gadgethub.data.IllustrationDesktopSetup
+import com.amiami.gadgethub.data.IllustrationDesktopSidePanel
 import com.amiami.gadgethub.data.IllustrationDeviceType
 import com.amiami.gadgethub.data.IllustrationFrameColor
 import com.amiami.gadgethub.data.IllustrationFrameStyle
+import com.amiami.gadgethub.data.IllustrationLaptopBezel
+import com.amiami.gadgethub.data.IllustrationLaptopFinish
+import com.amiami.gadgethub.data.IllustrationLaptopForm
+import com.amiami.gadgethub.data.IllustrationLaptopKeyboard
+import com.amiami.gadgethub.data.IllustrationLaptopScreen
+import com.amiami.gadgethub.data.IllustrationMiniPcFinish
+import com.amiami.gadgethub.data.IllustrationMiniPcPlacement
+import com.amiami.gadgethub.data.IllustrationMiniPcShape
 import com.amiami.gadgethub.data.IllustrationOrientation
+import com.amiami.gadgethub.data.IllustrationPcLedColor
+import com.amiami.gadgethub.data.IllustrationWatchBandColor
+import com.amiami.gadgethub.data.IllustrationWatchBandMaterial
+import com.amiami.gadgethub.data.IllustrationWatchBezel
+import com.amiami.gadgethub.data.IllustrationWatchFace
+import com.amiami.gadgethub.data.IllustrationWatchShape
+import com.amiami.gadgethub.data.IllustrationWatchSideParts
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
 import kotlin.math.min
@@ -99,6 +123,19 @@ fun DeviceIllustrationCanvas(
 
     Canvas(modifier = semanticsModifier) {
         if (size.width <= 2f || size.height <= 2f) return@Canvas
+
+        if (preset.deviceType == IllustrationDeviceType.EARPHONES) {
+            drawEarphonePresetIllustration(preset)
+            return@Canvas
+        }
+        if (preset.deviceType == IllustrationDeviceType.SMARTWATCH) {
+            drawWatchPresetIllustration(preset)
+            return@Canvas
+        }
+        if (preset.deviceType.isPcType) {
+            drawPcPresetIllustration(preset)
+            return@Canvas
+        }
 
         val isTablet = preset.deviceType == IllustrationDeviceType.TABLET
         val isLandscape = preset.orientation == IllustrationOrientation.LANDSCAPE
@@ -555,7 +592,7 @@ fun DeviceIllustrationBuilderSheet(
                         contentPadding = PaddingValues(end = 8.dp),
                     ) {
                         items(
-                            items = DeviceIllustrationPreset.QuickPresets,
+                            items = DeviceIllustrationPreset.quickPresetsFor(draft.deviceType),
                             key = { it.first },
                             contentType = { "quick_preset" },
                         ) { (label, preset) ->
@@ -605,44 +642,632 @@ fun DeviceIllustrationBuilderSheet(
                     }
                 }
 
-                // Type & Orientation
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                // Device type selector (7 types cleanly wrapped in M3E FilterChips)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "タイプ",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        IllustrationDeviceType.entries.forEach { type ->
+                            FilterChip(
+                                selected = draft.deviceType == type,
+                                onClick = {
+                                    haptics.selectionTick()
+                                    draft = draft.copy(deviceType = type)
+                                },
+                                label = { Text(type.label, maxLines = 1) },
+                                modifier = Modifier.testTag("illustration_type_${type.name.lowercase()}"),
+                            )
+                        }
+                    }
+                }
+
+                if (draft.deviceType == IllustrationDeviceType.EARPHONES) {
+                    // Earphone form factor
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "タイプ",
+                            text = "形状タイプ",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            IllustrationDeviceType.entries.forEachIndexed { index, type ->
-                                SegmentedButton(
-                                    selected = draft.deviceType == type,
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            IllustrationAudioForm.entries.forEach { form ->
+                                FilterChip(
+                                    selected = draft.audioForm == form,
                                     onClick = {
                                         haptics.selectionTick()
-                                        draft = draft.copy(deviceType = type)
+                                        draft = draft.copy(audioForm = form)
                                     },
-                                    shape = SegmentedButtonDefaults.itemShape(
-                                        index = index,
-                                        count = IllustrationDeviceType.entries.size,
-                                    ),
-                                    modifier = Modifier.testTag("illustration_type_${type.name.lowercase()}"),
-                                ) {
-                                    Text(type.label, maxLines = 1)
+                                    label = { Text(form.label) },
+                                    modifier = Modifier.testTag("illustration_aform_${form.name.lowercase()}"),
+                                )
+                            }
+                        }
+                    }
+
+                    // Display composition (TWS / Open-ear cuff only)
+                    AnimatedVisibility(
+                        visible = draft.audioForm.supportsCaseLayout,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "表示構成",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                IllustrationAudioLayout.entries.forEachIndexed { index, layout ->
+                                    SegmentedButton(
+                                        selected = draft.audioLayout == layout,
+                                        onClick = {
+                                            haptics.selectionTick()
+                                            draft = draft.copy(audioLayout = layout)
+                                        },
+                                        shape = SegmentedButtonDefaults.itemShape(
+                                            index = index,
+                                            count = IllustrationAudioLayout.entries.size,
+                                        ),
+                                        modifier = Modifier.testTag("illustration_alayout_${layout.name.lowercase()}"),
+                                    ) {
+                                        Text(layout.shortLabel, maxLines = 1)
+                                    }
                                 }
                             }
                         }
                     }
 
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    // Ear tip style (Earphone forms only)
+                    AnimatedVisibility(
+                        visible = draft.audioForm.supportsTipSelection,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
                     ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "イヤーピース形状",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                IllustrationAudioTip.entries.forEachIndexed { index, tip ->
+                                    SegmentedButton(
+                                        selected = draft.audioTip == tip,
+                                        onClick = {
+                                            haptics.selectionTick()
+                                            draft = draft.copy(audioTip = tip)
+                                        },
+                                        shape = SegmentedButtonDefaults.itemShape(
+                                            index = index,
+                                            count = IllustrationAudioTip.entries.size,
+                                        ),
+                                        modifier = Modifier.testTag("illustration_atip_${tip.name.lowercase()}"),
+                                    ) {
+                                        Text(tip.shortLabel, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Surface finish
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "質感・ディテール",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            IllustrationAudioFinish.entries.forEachIndexed { index, finish ->
+                                SegmentedButton(
+                                    selected = draft.audioFinish == finish,
+                                    onClick = {
+                                        haptics.selectionTick()
+                                        draft = draft.copy(audioFinish = finish)
+                                    },
+                                    shape = SegmentedButtonDefaults.itemShape(
+                                        index = index,
+                                        count = IllustrationAudioFinish.entries.size,
+                                    ),
+                                    modifier = Modifier.testTag("illustration_afinish_${finish.name.lowercase()}"),
+                                ) {
+                                    Text(finish.label, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                } else if (draft.deviceType == IllustrationDeviceType.SMARTWATCH) {
+                    // Case shape
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "ケース形状",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            IllustrationWatchShape.entries.forEach { shape ->
+                                FilterChip(
+                                    selected = draft.watchShape == shape,
+                                    onClick = {
+                                        haptics.selectionTick()
+                                        draft = draft.copy(watchShape = shape)
+                                    },
+                                    label = { Text(shape.label) },
+                                    modifier = Modifier.testTag("illustration_wshape_${shape.name.lowercase()}"),
+                                )
+                            }
+                        }
+                    }
+
+                    // Side hardware (crown / buttons)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "側面パーツ（クラウン・ボタン）",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            IllustrationWatchSideParts.entries.forEach { side ->
+                                FilterChip(
+                                    selected = draft.watchSideParts == side,
+                                    onClick = {
+                                        haptics.selectionTick()
+                                        draft = draft.copy(watchSideParts = side)
+                                    },
+                                    label = { Text(side.label) },
+                                    modifier = Modifier.testTag("illustration_wside_${side.name.lowercase()}"),
+                                )
+                            }
+                        }
+                    }
+
+                    // Bezel style
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "ベゼルスタイル",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            IllustrationWatchBezel.entries.forEachIndexed { index, bezel ->
+                                SegmentedButton(
+                                    selected = draft.watchBezel == bezel,
+                                    onClick = {
+                                        haptics.selectionTick()
+                                        draft = draft.copy(watchBezel = bezel)
+                                    },
+                                    shape = SegmentedButtonDefaults.itemShape(
+                                        index = index,
+                                        count = IllustrationWatchBezel.entries.size,
+                                    ),
+                                    modifier = Modifier.testTag("illustration_wbezel_${bezel.name.lowercase()}"),
+                                ) {
+                                    Text(
+                                        text = when (bezel) {
+                                            IllustrationWatchBezel.SLIM -> "スリム"
+                                            IllustrationWatchBezel.GRADUATED -> "目盛り"
+                                            IllustrationWatchBezel.TOUGH -> "タフネス"
+                                        },
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Band material
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "バンド素材・スタイル",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            IllustrationWatchBandMaterial.entries.forEach { band ->
+                                FilterChip(
+                                    selected = draft.watchBandMaterial == band,
+                                    onClick = {
+                                        haptics.selectionTick()
+                                        draft = draft.copy(watchBandMaterial = band)
+                                    },
+                                    label = { Text(band.label) },
+                                    modifier = Modifier.testTag("illustration_wband_${band.name.lowercase()}"),
+                                )
+                            }
+                        }
+                    }
+
+                    // Watch face design
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "文字盤デザイン",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            IllustrationWatchFace.entries.forEach { face ->
+                                FilterChip(
+                                    selected = draft.watchFace == face,
+                                    onClick = {
+                                        haptics.selectionTick()
+                                        draft = draft.copy(watchFace = face)
+                                    },
+                                    label = { Text(face.label) },
+                                    modifier = Modifier.testTag("illustration_wface_${face.name.lowercase()}"),
+                                )
+                            }
+                        }
+                    }
+                } else if (draft.deviceType == IllustrationDeviceType.LAPTOP) {
+                    // Laptop form factor
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "ノートPCスタイル",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            IllustrationLaptopForm.entries.forEach { form ->
+                                FilterChip(
+                                    selected = draft.laptopForm == form,
+                                    onClick = {
+                                        haptics.selectionTick()
+                                        draft = draft.copy(laptopForm = form)
+                                    },
+                                    label = { Text(form.label) },
+                                    modifier = Modifier.testTag("illustration_lform_${form.name.lowercase()}"),
+                                )
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = draft.laptopForm != IllustrationLaptopForm.CLOSED,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            // Bezel
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "ベゼル形状",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    IllustrationLaptopBezel.entries.forEachIndexed { index, bezel ->
+                                        SegmentedButton(
+                                            selected = draft.laptopBezel == bezel,
+                                            onClick = {
+                                                haptics.selectionTick()
+                                                draft = draft.copy(laptopBezel = bezel)
+                                            },
+                                            shape = SegmentedButtonDefaults.itemShape(index, IllustrationLaptopBezel.entries.size),
+                                            modifier = Modifier.testTag("illustration_lbezel_${bezel.name.lowercase()}"),
+                                        ) {
+                                            Text(bezel.shortLabel, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Screen theme
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "画面表示",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    IllustrationLaptopScreen.entries.forEach { screen ->
+                                        FilterChip(
+                                            selected = draft.laptopScreen == screen,
+                                            onClick = {
+                                                haptics.selectionTick()
+                                                draft = draft.copy(laptopScreen = screen)
+                                            },
+                                            label = { Text(screen.label) },
+                                            modifier = Modifier.testTag("illustration_lscreen_${screen.name.lowercase()}"),
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Keyboard lighting (Clamshell / Gaming)
+                            if (draft.laptopForm != IllustrationLaptopForm.TWO_IN_ONE) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "キーボード",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                        IllustrationLaptopKeyboard.entries.forEachIndexed { index, kb ->
+                                            SegmentedButton(
+                                                selected = draft.laptopKeyboard == kb,
+                                                onClick = {
+                                                    haptics.selectionTick()
+                                                    draft = draft.copy(laptopKeyboard = kb)
+                                                },
+                                                shape = SegmentedButtonDefaults.itemShape(index, IllustrationLaptopKeyboard.entries.size),
+                                                modifier = Modifier.testTag("illustration_lkb_${kb.name.lowercase()}"),
+                                            ) {
+                                                Text(kb.shortLabel, maxLines = 1)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Body finish
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "筐体仕上げ",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            IllustrationLaptopFinish.entries.forEachIndexed { index, finish ->
+                                SegmentedButton(
+                                    selected = draft.laptopFinish == finish,
+                                    onClick = {
+                                        haptics.selectionTick()
+                                        draft = draft.copy(laptopFinish = finish)
+                                    },
+                                    shape = SegmentedButtonDefaults.itemShape(index, IllustrationLaptopFinish.entries.size),
+                                    modifier = Modifier.testTag("illustration_lfinish_${finish.name.lowercase()}"),
+                                ) {
+                                    Text(finish.shortLabel, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                } else if (draft.deviceType == IllustrationDeviceType.DESKTOP) {
+                    // Desktop Case
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "ケース形状",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            IllustrationDesktopCase.entries.forEach { dCase ->
+                                FilterChip(
+                                    selected = draft.desktopCase == dCase,
+                                    onClick = {
+                                        haptics.selectionTick()
+                                        draft = draft.copy(desktopCase = dCase)
+                                    },
+                                    label = { Text(dCase.label) },
+                                    modifier = Modifier.testTag("illustration_dcase_${dCase.name.lowercase()}"),
+                                )
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = draft.desktopCase.supportsTowerDetails,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            // Setup (Tower only vs Monitor + Tower)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "表示構成",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    IllustrationDesktopSetup.entries.forEachIndexed { index, setup ->
+                                        SegmentedButton(
+                                            selected = draft.desktopSetup == setup,
+                                            onClick = {
+                                                haptics.selectionTick()
+                                                draft = draft.copy(desktopSetup = setup)
+                                            },
+                                            shape = SegmentedButtonDefaults.itemShape(index, IllustrationDesktopSetup.entries.size),
+                                            modifier = Modifier.testTag("illustration_dsetup_${setup.name.lowercase()}"),
+                                        ) {
+                                            Text(setup.shortLabel, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Side panel
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "サイドパネル",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    IllustrationDesktopSidePanel.entries.forEach { side ->
+                                        FilterChip(
+                                            selected = draft.desktopSidePanel == side,
+                                            onClick = {
+                                                haptics.selectionTick()
+                                                draft = draft.copy(desktopSidePanel = side)
+                                            },
+                                            label = { Text(side.label) },
+                                            modifier = Modifier.testTag("illustration_dside_${side.name.lowercase()}"),
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Interior components (when glass panel selected)
+                            AnimatedVisibility(
+                                visible = draft.desktopSidePanel.showsInterior,
+                                enter = fadeIn() + expandVertically(),
+                                exit = fadeOut() + shrinkVertically(),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "内部パーツ構成",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        IllustrationDesktopInterior.entries.forEach { interior ->
+                                            FilterChip(
+                                                selected = draft.desktopInterior == interior,
+                                                onClick = {
+                                                    haptics.selectionTick()
+                                                    draft = draft.copy(desktopInterior = interior)
+                                                },
+                                                label = { Text(interior.label) },
+                                                modifier = Modifier.testTag("illustration_dint_${interior.name.lowercase()}"),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Front panel style (non-pillarless)
+                            if (draft.desktopCase != IllustrationDesktopCase.PILLARLESS_GLASS) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "フロントパネル",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        IllustrationDesktopFront.entries.forEach { front ->
+                                            FilterChip(
+                                                selected = draft.desktopFront == front,
+                                                onClick = {
+                                                    haptics.selectionTick()
+                                                    draft = draft.copy(desktopFront = front)
+                                                },
+                                                label = { Text(front.label) },
+                                                modifier = Modifier.testTag("illustration_dfront_${front.name.lowercase()}"),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (draft.deviceType == IllustrationDeviceType.MINI_PC) {
+                    // Mini PC Shape
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "ミニPC形状",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            IllustrationMiniPcShape.entries.forEach { shape ->
+                                FilterChip(
+                                    selected = draft.miniPcShape == shape,
+                                    onClick = {
+                                        haptics.selectionTick()
+                                        draft = draft.copy(miniPcShape = shape)
+                                    },
+                                    label = { Text(shape.label) },
+                                    modifier = Modifier.testTag("illustration_mshape_${shape.name.lowercase()}"),
+                                )
+                            }
+                        }
+                    }
+
+                    // Mini PC Placement
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "設置スタイル・構成",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            IllustrationMiniPcPlacement.entries.forEachIndexed { index, place ->
+                                SegmentedButton(
+                                    selected = draft.miniPcPlacement == place,
+                                    onClick = {
+                                        haptics.selectionTick()
+                                        draft = draft.copy(miniPcPlacement = place)
+                                    },
+                                    shape = SegmentedButtonDefaults.itemShape(index, IllustrationMiniPcPlacement.entries.size),
+                                    modifier = Modifier.testTag("illustration_mplace_${place.name.lowercase()}"),
+                                ) {
+                                    Text(place.shortLabel, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+
+                    // Mini PC Finish / Vent detail
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "仕上げ・排気スリット",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            IllustrationMiniPcFinish.entries.forEach { finish ->
+                                FilterChip(
+                                    selected = draft.miniPcFinish == finish,
+                                    onClick = {
+                                        haptics.selectionTick()
+                                        draft = draft.copy(miniPcFinish = finish)
+                                    },
+                                    label = { Text(finish.label) },
+                                    modifier = Modifier.testTag("illustration_mfinish_${finish.name.lowercase()}"),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    // Orientation (Smartphone / Tablet)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = "向き",
                             style = MaterialTheme.typography.labelLarge,
@@ -667,109 +1292,109 @@ fun DeviceIllustrationBuilderSheet(
                             }
                         }
                     }
-                }
 
-                // Frame style
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "フレームスタイル",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        IllustrationFrameStyle.entries.forEachIndexed { index, style ->
-                            SegmentedButton(
-                                selected = draft.frameStyle == style,
-                                onClick = {
-                                    haptics.selectionTick()
-                                    draft = draft.copy(frameStyle = style)
-                                },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = index,
-                                    count = IllustrationFrameStyle.entries.size,
-                                ),
-                                modifier = Modifier.testTag("illustration_frame_${style.name.lowercase()}"),
-                            ) {
-                                Text(style.label, maxLines = 1)
-                            }
-                        }
-                    }
-                }
-
-                // Classic home button option
-                AnimatedVisibility(
-                    visible = draft.frameStyle == IllustrationFrameStyle.CLASSIC,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically(),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "丸型ホームボタン",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                Text(
-                                    text = "クラシックベゼル下部にボタンを表示",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Switch(
-                                checked = draft.classicHomeButton,
-                                onCheckedChange = { checked ->
-                                    haptics.toggle(checked)
-                                    draft = draft.copy(classicHomeButton = checked)
-                                },
-                                modifier = Modifier.testTag("illustration_classic_home_switch"),
-                            )
-                        }
-                    }
-                }
-
-                // Front camera cutout (for Full-Screen style)
-                AnimatedVisibility(
-                    visible = draft.frameStyle == IllustrationFrameStyle.FULL_SCREEN,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically(),
-                ) {
+                    // Frame style
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "上部インカメラ形状",
+                            text = "フレームスタイル",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            IllustrationCutoutType.entries.forEach { cutout ->
-                                FilterChip(
-                                    selected = draft.cutout == cutout,
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            IllustrationFrameStyle.entries.forEachIndexed { index, style ->
+                                SegmentedButton(
+                                    selected = draft.frameStyle == style,
                                     onClick = {
                                         haptics.selectionTick()
-                                        draft = draft.copy(cutout = cutout)
+                                        draft = draft.copy(frameStyle = style)
                                     },
-                                    label = { Text(cutout.label) },
-                                    modifier = Modifier.testTag("illustration_cutout_${cutout.name.lowercase()}"),
+                                    shape = SegmentedButtonDefaults.itemShape(
+                                        index = index,
+                                        count = IllustrationFrameStyle.entries.size,
+                                    ),
+                                    modifier = Modifier.testTag("illustration_frame_${style.name.lowercase()}"),
+                                ) {
+                                    Text(style.label, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+
+                    // Classic home button option
+                    AnimatedVisibility(
+                        visible = draft.frameStyle == IllustrationFrameStyle.CLASSIC,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "丸型ホームボタン",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Text(
+                                        text = "クラシックベゼル下部にボタンを表示",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = draft.classicHomeButton,
+                                    onCheckedChange = { checked ->
+                                        haptics.toggle(checked)
+                                        draft = draft.copy(classicHomeButton = checked)
+                                    },
+                                    modifier = Modifier.testTag("illustration_classic_home_switch"),
                                 )
+                            }
+                        }
+                    }
+
+                    // Front camera cutout (for Full-Screen style)
+                    AnimatedVisibility(
+                        visible = draft.frameStyle == IllustrationFrameStyle.FULL_SCREEN,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "上部インカメラ形状",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                IllustrationCutoutType.entries.forEach { cutout ->
+                                    FilterChip(
+                                        selected = draft.cutout == cutout,
+                                        onClick = {
+                                            haptics.selectionTick()
+                                            draft = draft.copy(cutout = cutout)
+                                        },
+                                        label = { Text(cutout.label) },
+                                        modifier = Modifier.testTag("illustration_cutout_${cutout.name.lowercase()}"),
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                // Frame color palette
+                // Frame / Body / Case color palette
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -777,7 +1402,14 @@ fun DeviceIllustrationBuilderSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "フレームカラー",
+                            text = when {
+                                draft.isWatchPreset -> "ケースカラー"
+                                draft.deviceType == IllustrationDeviceType.DESKTOP -> "ケースカラー"
+                                draft.deviceType == IllustrationDeviceType.MINI_PC -> "筐体カラー"
+                                draft.deviceType == IllustrationDeviceType.LAPTOP -> "ボディカラー"
+                                draft.isAudioPreset -> "本体カラー"
+                                else -> "フレームカラー"
+                            },
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -832,6 +1464,159 @@ fun DeviceIllustrationBuilderSheet(
                                             tint = checkTint,
                                             modifier = Modifier.size(18.dp),
                                         )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Separate Watch Band Color picker
+                AnimatedVisibility(
+                    visible = draft.isWatchPreset,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "バンドカラー",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = draft.watchBandColor.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            IllustrationWatchBandColor.entries.forEach { bandColor ->
+                                val selected = draft.watchBandColor == bandColor
+                                val swatchColor = Color(bandColor.primaryArgb)
+                                val checkTint = if (swatchColor.luminance() > 0.55f) Color(0xFF1A1C1E) else Color.White
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable(
+                                            role = Role.RadioButton,
+                                            onClickLabel = bandColor.label,
+                                        ) {
+                                            haptics.selectionTick()
+                                            draft = draft.copy(watchBandColor = bandColor)
+                                        }
+                                        .testTag("illustration_band_color_${bandColor.name.lowercase()}"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(swatchColor)
+                                            .border(
+                                                width = if (selected) 2.5.dp else 1.dp,
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.outlineVariant
+                                                },
+                                                shape = CircleShape,
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = AppIcons.Check,
+                                                contentDescription = "バンドカラー ${bandColor.label}を選択中",
+                                                tint = checkTint,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Separate PC LED Accent Color picker (Desktop / Mini PC)
+                AnimatedVisibility(
+                    visible = (draft.deviceType == IllustrationDeviceType.DESKTOP && draft.desktopCase.supportsTowerDetails) ||
+                        draft.deviceType == IllustrationDeviceType.MINI_PC,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "LED / アクセントカラー",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = draft.pcLedColor.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            IllustrationPcLedColor.entries.forEach { ledColor ->
+                                val selected = draft.pcLedColor == ledColor
+                                val swatchColor = Color(ledColor.primaryArgb)
+                                val checkTint = if (swatchColor.luminance() > 0.55f) Color(0xFF1A1C1E) else Color.White
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable(
+                                            role = Role.RadioButton,
+                                            onClickLabel = ledColor.label,
+                                        ) {
+                                            haptics.selectionTick()
+                                            draft = draft.copy(pcLedColor = ledColor)
+                                        }
+                                        .testTag("illustration_pc_led_${ledColor.name.lowercase()}"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(swatchColor)
+                                            .border(
+                                                width = if (selected) 2.5.dp else 1.dp,
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.outlineVariant
+                                                },
+                                                shape = CircleShape,
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = AppIcons.Check,
+                                                contentDescription = "LEDカラー ${ledColor.label}を選択中",
+                                                tint = checkTint,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }

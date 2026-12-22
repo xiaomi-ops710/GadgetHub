@@ -58,8 +58,11 @@ import com.amiami.gadgethub.ui.components.NeuralThinkingIndicator
 import com.amiami.gadgethub.ui.components.segmentedItemShape
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
+import com.amiami.gadgethub.ui.icons.AudioIcons
 import com.amiami.gadgethub.ui.icons.DotMatrixText
 import com.amiami.gadgethub.ui.icons.OsStyleIcons
+import com.amiami.gadgethub.ui.icons.PcIcons
+import com.amiami.gadgethub.ui.icons.WatchIcons
 import com.amiami.gadgethub.ui.theme.JetBrainsMonoFontFamily
 import com.amiami.gadgethub.ui.theme.LocalIsDarkTheme
 import com.amiami.gadgethub.util.DateUtils
@@ -110,17 +113,136 @@ internal fun DeviceDetailNothingOsLayout(
         }
     }
 
+    val isEarphones = device.isEarphones
+    val isSmartwatch = device.isSmartwatch
+    val isPc = device.isPc
+    val audioSpecs = remember(device.categorySpecsJson) { device.audioSpecs }
+    val watchSpecs = remember(device.categorySpecsJson) { device.watchSpecs }
+    val pcSpecs = remember(device.categorySpecsJson) { device.pcSpecs }
+    val audioPrimaryTiles = remember(device) {
+        if (isEarphones) {
+            audioSpecs.buildPrimaryTiles(
+                fallbackWater = device.waterResistance,
+                fallbackWeight = device.weight,
+            )
+        } else {
+            emptyList()
+        }
+    }
+    val audioDetailedRows = remember(device) {
+        if (isEarphones) {
+            audioSpecs.buildDetailedRows(
+                fallbackWater = device.waterResistance,
+                fallbackWeight = device.weight,
+            )
+        } else {
+            emptyList()
+        }
+    }
+    val watchPrimaryTiles = remember(device) {
+        if (isSmartwatch) {
+            watchSpecs.buildPrimaryTiles(
+                fallbackOs = device.osRom,
+                fallbackDisplay = device.displaySpec,
+                fallbackBattery = device.battery,
+                fallbackWater = device.waterResistance,
+                fallbackWeight = device.weight,
+            )
+        } else {
+            emptyList()
+        }
+    }
+    val watchDetailedRows = remember(device) {
+        if (isSmartwatch) {
+            watchSpecs.buildDetailedRows(
+                fallbackOs = device.osRom,
+                fallbackDisplay = device.displaySpec,
+                fallbackSoc = device.soc,
+                fallbackMemory = device.memoryStorage,
+                fallbackBattery = device.battery,
+                fallbackCharging = device.charging,
+                fallbackWater = device.waterResistance,
+                fallbackWeight = device.weight,
+            )
+        } else {
+            emptyList()
+        }
+    }
+    val pcPrimaryTiles = remember(device) {
+        if (isPc) {
+            pcSpecs.buildPrimaryTiles(
+                fallbackSoc = device.soc,
+                fallbackMemoryStorage = device.memoryStorage,
+                fallbackDisplay = device.displaySpec,
+                fallbackOs = device.osRom,
+                fallbackWeight = device.weight,
+                fallbackBattery = device.battery,
+            )
+        } else {
+            emptyList()
+        }
+    }
+    val pcDetailedRows = remember(device) {
+        if (isPc) {
+            pcSpecs.buildDetailedRows(
+                fallbackSoc = device.soc,
+                fallbackMemoryStorage = device.memoryStorage,
+                fallbackDisplay = device.displaySpec,
+                fallbackOs = device.osRom,
+                fallbackBattery = device.battery,
+                fallbackCharging = device.charging,
+                fallbackWeight = device.weight,
+                fallbackModelNumber = device.modelNumber,
+            )
+        } else {
+            emptyList()
+        }
+    }
+
     val parsedMem = remember(device.memoryStorage) {
         DeviceDetailSpecSplitter.parseMemoryAndStorage(device.memoryStorage)
     }
-    val (osHeadline, _) = remember(device) {
-        DeviceDetailSpecSplitter.resolveHeroOsHeadline(device)
+    val (osHeadline, _) = remember(device, audioSpecs, watchSpecs, pcSpecs) {
+        when {
+            isEarphones -> {
+                val topTitle = audioSpecs.formatShortBluetoothLabel()
+                    .ifEmpty { audioSpecs.subtypeShortLabel }
+                    .ifEmpty { "AUDIO" }
+                topTitle to ""
+            }
+
+            isSmartwatch -> {
+                val topTitle = watchSpecs.watchOsLabel
+                    .ifEmpty { DeviceDetailSpecSplitter.cleanValue(device.osRom) }
+                    .ifEmpty { "WATCH" }
+                topTitle to ""
+            }
+
+            isPc -> {
+                val topTitle = pcSpecs.osLabel
+                    .ifEmpty { DeviceDetailSpecSplitter.cleanValue(device.osRom) }
+                    .ifEmpty { pcSpecs.subtypeShortLabel }
+                    .ifEmpty { "PC" }
+                topTitle to ""
+            }
+
+            else -> DeviceDetailSpecSplitter.resolveHeroOsHeadline(device)
+        }
     }
-    val secondaryRomLabel = remember(device.osRom) {
-        DeviceDetailSpecSplitter.extractSecondaryRom(device.osRom)
+    val secondaryRomLabel = remember(device.osRom, audioSpecs, watchSpecs, pcSpecs) {
+        when {
+            isEarphones -> audioSpecs.formatHeroHeadline()
+            isSmartwatch -> watchSpecs.formatCaseSummary().ifEmpty { watchSpecs.subtypeShortLabel }
+            isPc -> pcSpecs.subtypeLabel.ifEmpty { pcSpecs.formatCompactCpuLabel(device.soc) }
+            else -> DeviceDetailSpecSplitter.extractSecondaryRom(device.osRom)
+        }
     }
-    val osLines = remember(osHeadline) {
-        DeviceDetailSpecSplitter.splitOsBrandAndVersion(osHeadline)
+    val osLines = remember(osHeadline, isEarphones, isSmartwatch, isPc) {
+        if (isEarphones) {
+            listOf(osHeadline)
+        } else {
+            DeviceDetailSpecSplitter.splitOsBrandAndVersion(osHeadline)
+        }
     }
     val cleanSoc = remember(device.soc) { DeviceDetailSpecSplitter.cleanValue(device.soc) }
     val cleanDisplay = remember(device.displaySpec) { DeviceDetailSpecSplitter.cleanValue(device.displaySpec) }
@@ -410,13 +532,29 @@ internal fun DeviceDetailNothingOsLayout(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    NothingMonochromeDeviceGraphic(
-                                        isTablet = device.categoryEnum == DeviceCategory.TABLET,
-                                        strokeColor = palette.textPrimary.copy(alpha = 0.28f),
-                                        accentColor = palette.textPrimary.copy(alpha = 0.72f),
-                                        redDotColor = palette.accentDot,
-                                        modifier = Modifier.size(width = 96.dp, height = 170.dp),
-                                    )
+                                    if (isEarphones) {
+                                        Icon(
+                                            imageVector = AppIcons.Headphones,
+                                            contentDescription = "オーディオ画像を追加",
+                                            tint = palette.textPrimary.copy(alpha = 0.65f),
+                                            modifier = Modifier.size(64.dp),
+                                        )
+                                    } else if (isSmartwatch) {
+                                        Icon(
+                                            imageVector = AppIcons.Watch,
+                                            contentDescription = "スマートウォッチ画像を追加",
+                                            tint = palette.textPrimary.copy(alpha = 0.65f),
+                                            modifier = Modifier.size(64.dp),
+                                        )
+                                    } else {
+                                        NothingMonochromeDeviceGraphic(
+                                            isTablet = device.categoryEnum == DeviceCategory.TABLET,
+                                            strokeColor = palette.textPrimary.copy(alpha = 0.28f),
+                                            accentColor = palette.textPrimary.copy(alpha = 0.72f),
+                                            redDotColor = palette.accentDot,
+                                            modifier = Modifier.size(width = 96.dp, height = 170.dp),
+                                        )
+                                    }
                                     Text(
                                         text = "画像を追加",
                                         style = MaterialTheme.typography.labelSmall,
@@ -442,63 +580,137 @@ internal fun DeviceDetailNothingOsLayout(
                 }
             }
 
-            // 2×3 Hardware Spec Grid in native Nothing OS order:
-            // プロセッサ | カメラ
-            // RAM       | ストレージ
-            // バッテリー | 画面
+            // 2×3 Hardware Spec Grid
             item(key = "nothing_spec_grid") {
-                val ramValue = parsedMem.formattedRam.ifBlank {
-                    if (parsedMem.storageLabel.isBlank()) {
-                        DeviceDetailSpecSplitter.cleanValue(device.memoryStorage)
-                    } else {
-                        ""
+                if (isEarphones) {
+                    val gridTiles = audioPrimaryTiles.take(6)
+                    if (gridTiles.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(palette.background),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            gridTiles.chunked(2).forEach { pair ->
+                                val left = pair[0]
+                                val right = pair.getOrNull(1)
+                                NothingSpecGridRow(
+                                    leftIcon = AudioIcons.forSpecKey(left.iconKey),
+                                    leftLabel = left.label,
+                                    leftValue = left.value,
+                                    rightIcon = right?.let { AudioIcons.forSpecKey(it.iconKey) } ?: AppIcons.Headphones,
+                                    rightLabel = right?.label ?: "装着形式",
+                                    rightValue = right?.value ?: audioSpecs.fitTypeLabel.ifEmpty { audioSpecs.subtypeShortLabel.ifEmpty { "—" } },
+                                    palette = palette,
+                                )
+                            }
+                        }
                     }
-                }
-                val storageValue = parsedMem.storageLabel
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(palette.background),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    NothingSpecGridRow(
-                        leftIcon = OsStyleIcons.CpuChip,
-                        leftLabel = "プロセッサ",
-                        leftValue = cleanSoc.ifEmpty { "—" },
-                        rightIcon = OsStyleIcons.DualLensCamera,
-                        rightLabel = "カメラ",
-                        rightValue = cameraDisplayText.ifEmpty { "—" },
-                        rightOnClick = {
-                            haptics.selectionTick()
-                            actions.onEdit()
-                        },
-                        rightTestTag = "nothing_spec_camera_cell",
-                        palette = palette,
-                    )
-                    NothingSpecGridRow(
-                        leftIcon = OsStyleIcons.RamModule,
-                        leftLabel = "RAM",
-                        leftValue = ramValue.ifEmpty { "—" },
-                        rightIcon = OsStyleIcons.StorageGrid,
-                        rightLabel = "ストレージ",
-                        rightValue = storageValue.ifEmpty { "—" },
-                        palette = palette,
-                    )
-                    NothingSpecGridRow(
-                        leftIcon = OsStyleIcons.BatteryCapsule,
-                        leftLabel = "バッテリー",
-                        leftValue = cleanBattery.ifEmpty { "—" },
-                        rightIcon = if (device.categoryEnum == DeviceCategory.TABLET) {
-                            OsStyleIcons.TabletOutline
+                } else if (isSmartwatch) {
+                    val gridTiles = watchPrimaryTiles.take(6)
+                    if (gridTiles.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(palette.background),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            gridTiles.chunked(2).forEach { pair ->
+                                val left = pair[0]
+                                val right = pair.getOrNull(1)
+                                NothingSpecGridRow(
+                                    leftIcon = WatchIcons.forSpecKey(left.iconKey),
+                                    leftLabel = left.label,
+                                    leftValue = left.value,
+                                    rightIcon = right?.let { WatchIcons.forSpecKey(it.iconKey) } ?: AppIcons.Watch,
+                                    rightLabel = right?.label ?: "ケース",
+                                    rightValue = right?.value ?: watchSpecs.formatCaseSummary().ifEmpty { watchSpecs.subtypeShortLabel.ifEmpty { "—" } },
+                                    palette = palette,
+                                )
+                            }
+                        }
+                    }
+                } else if (isPc) {
+                    val gridTiles = pcPrimaryTiles.take(6)
+                    if (gridTiles.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(palette.background),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            gridTiles.chunked(2).forEach { pair ->
+                                val left = pair[0]
+                                val right = pair.getOrNull(1)
+                                NothingSpecGridRow(
+                                    leftIcon = PcIcons.forSpecKey(left.iconKey),
+                                    leftLabel = left.label,
+                                    leftValue = left.value,
+                                    rightIcon = right?.let { PcIcons.forSpecKey(it.iconKey) } ?: AppIcons.Laptop,
+                                    rightLabel = right?.label ?: "タイプ",
+                                    rightValue = right?.value ?: pcSpecs.subtypeShortLabel.ifEmpty { "—" },
+                                    palette = palette,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    val ramValue = parsedMem.formattedRam.ifBlank {
+                        if (parsedMem.storageLabel.isBlank()) {
+                            DeviceDetailSpecSplitter.cleanValue(device.memoryStorage)
                         } else {
-                            OsStyleIcons.PunchHoleDisplay
-                        },
-                        rightLabel = "画面",
-                        rightValue = cleanDisplay.ifEmpty { "—" },
-                        palette = palette,
-                    )
+                            ""
+                        }
+                    }
+                    val storageValue = parsedMem.storageLabel
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(palette.background),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        NothingSpecGridRow(
+                            leftIcon = OsStyleIcons.CpuChip,
+                            leftLabel = "プロセッサ",
+                            leftValue = cleanSoc.ifEmpty { "—" },
+                            rightIcon = OsStyleIcons.DualLensCamera,
+                            rightLabel = "カメラ",
+                            rightValue = cameraDisplayText.ifEmpty { "—" },
+                            rightOnClick = {
+                                haptics.selectionTick()
+                                actions.onEdit()
+                            },
+                            rightTestTag = "nothing_spec_camera_cell",
+                            palette = palette,
+                        )
+                        NothingSpecGridRow(
+                            leftIcon = OsStyleIcons.RamModule,
+                            leftLabel = "RAM",
+                            leftValue = ramValue.ifEmpty { "—" },
+                            rightIcon = OsStyleIcons.StorageGrid,
+                            rightLabel = "ストレージ",
+                            rightValue = storageValue.ifEmpty { "—" },
+                            palette = palette,
+                        )
+                        NothingSpecGridRow(
+                            leftIcon = OsStyleIcons.BatteryCapsule,
+                            leftLabel = "バッテリー",
+                            leftValue = cleanBattery.ifEmpty { "—" },
+                            rightIcon = if (device.categoryEnum == DeviceCategory.TABLET) {
+                                OsStyleIcons.TabletOutline
+                            } else {
+                                OsStyleIcons.PunchHoleDisplay
+                            },
+                            rightLabel = "画面",
+                            rightValue = cleanDisplay.ifEmpty { "—" },
+                            palette = palette,
+                        )
+                    }
                 }
             }
 
@@ -609,63 +821,209 @@ internal fun DeviceDetailNothingOsLayout(
 
             // Lower Grouped Detail List ("デバイスの詳細", matching native Nothing OS structure)
             item(key = "nothing_device_details_group") {
-                val extraRows = buildList<Pair<String, String>> {
-                    if (cleanSpeaker.isNotEmpty()) add("スピーカー" to cleanSpeaker)
-                    if (cleanCharging.isNotEmpty()) add("充電" to cleanCharging)
-                    if (cleanPrice.isNotEmpty()) add("参考価格" to cleanPrice)
-                    if (cleanRole.isNotEmpty()) add("用途・役割" to cleanRole)
-                    if (cleanColor.isNotEmpty()) add("カラー" to cleanColor)
-                    if (returnLabel.isNotEmpty()) add("返却予定" to returnLabel)
-                }
-                val totalSegments = 2 + extraRows.size
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NothingSectionHeader("デバイスの詳細", palette)
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        // Split row 1: SIM / eSIM | FeliCa
-                        NothingSplitListRow(
-                            leftTitle = "SIM / eSIM",
-                            leftValue = cleanSim.ifEmpty { "—" },
-                            rightTitle = "FeliCa",
-                            rightValue = cleanFelica.ifEmpty { "—" },
-                            shape = segmentedItemShape(0, totalSegments, outerRadius = 24.dp, innerRadius = 4.dp),
-                            palette = palette,
-                        )
-                        // Split row 2: 重さ | 防水・防塵
-                        NothingSplitListRow(
-                            leftTitle = "重さ",
-                            leftValue = cleanWeight.ifEmpty { "—" },
-                            rightTitle = "防水・防塵",
-                            rightValue = cleanWater.ifEmpty { "—" },
-                            shape = segmentedItemShape(1, totalSegments, outerRadius = 24.dp, innerRadius = 4.dp),
-                            palette = palette,
-                        )
-                        extraRows.forEachIndexed { idx, (label, value) ->
-                            Surface(
-                                shape = segmentedItemShape(
-                                    index = idx + 2,
-                                    count = totalSegments,
-                                    outerRadius = 24.dp,
-                                    innerRadius = 4.dp,
-                                ),
-                                color = palette.card,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                if (isEarphones) {
+                    val primaryKeys = audioPrimaryTiles.take(6).map { it.key }.toSet()
+                    val audioRows = buildList<Pair<String, String>> {
+                        audioDetailedRows
+                            .filterNot { it.key in primaryKeys }
+                            .forEach { add(it.label to it.value) }
+                        if (cleanPrice.isNotEmpty()) add("参考価格" to cleanPrice)
+                        if (cleanRole.isNotEmpty()) add("用途・役割" to cleanRole)
+                        if (cleanColor.isNotEmpty()) add("カラー" to cleanColor)
+                        if (returnLabel.isNotEmpty()) add("返却予定" to returnLabel)
+                    }
+                    if (audioRows.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            NothingSectionHeader("オーディオの詳細", palette)
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                audioRows.forEachIndexed { idx, (label, value) ->
+                                    Surface(
+                                        shape = segmentedItemShape(
+                                            index = idx,
+                                            count = audioRows.size,
+                                            outerRadius = 24.dp,
+                                            innerRadius = 4.dp,
+                                        ),
+                                        color = palette.card,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                                                color = palette.textPrimary,
+                                            )
+                                            Text(
+                                                text = value,
+                                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                                color = palette.textSecondary,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (isSmartwatch) {
+                    val primaryKeys = watchPrimaryTiles.take(6).map { it.key }.toSet()
+                    val watchRows = buildList<Pair<String, String>> {
+                        watchDetailedRows
+                            .filterNot { it.key in primaryKeys }
+                            .forEach { add(it.label to it.value) }
+                        if (cleanPrice.isNotEmpty()) add("参考価格" to cleanPrice)
+                        if (cleanRole.isNotEmpty()) add("用途・役割" to cleanRole)
+                        if (cleanColor.isNotEmpty()) add("カラー" to cleanColor)
+                        if (returnLabel.isNotEmpty()) add("返却予定" to returnLabel)
+                    }
+                    if (watchRows.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            NothingSectionHeader("ウォッチの詳細", palette)
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                watchRows.forEachIndexed { idx, (label, value) ->
+                                    Surface(
+                                        shape = segmentedItemShape(
+                                            index = idx,
+                                            count = watchRows.size,
+                                            outerRadius = 24.dp,
+                                            innerRadius = 4.dp,
+                                        ),
+                                        color = palette.card,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                                                color = palette.textPrimary,
+                                            )
+                                            Text(
+                                                text = value,
+                                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                                color = palette.textSecondary,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (isPc) {
+                    val primaryKeys = pcPrimaryTiles.take(6).map { it.key }.toSet()
+                    val pcRows = buildList<Pair<String, String>> {
+                        pcDetailedRows
+                            .filterNot { it.key in primaryKeys }
+                            .forEach { add(it.label to it.value) }
+                        if (cleanPrice.isNotEmpty()) add("参考価格" to cleanPrice)
+                        if (cleanRole.isNotEmpty()) add("用途・役割" to cleanRole)
+                        if (cleanColor.isNotEmpty()) add("カラー" to cleanColor)
+                        if (returnLabel.isNotEmpty()) add("返却予定" to returnLabel)
+                    }
+                    if (pcRows.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            NothingSectionHeader("PCの詳細", palette)
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                pcRows.forEachIndexed { idx, (label, value) ->
+                                    Surface(
+                                        shape = segmentedItemShape(
+                                            index = idx,
+                                            count = pcRows.size,
+                                            outerRadius = 24.dp,
+                                            innerRadius = 4.dp,
+                                        ),
+                                        color = palette.card,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                                                color = palette.textPrimary,
+                                            )
+                                            Text(
+                                                text = value,
+                                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                                color = palette.textSecondary,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    val extraRows = buildList<Pair<String, String>> {
+                        if (cleanSpeaker.isNotEmpty()) add("スピーカー" to cleanSpeaker)
+                        if (cleanCharging.isNotEmpty()) add("充電" to cleanCharging)
+                        if (cleanPrice.isNotEmpty()) add("参考価格" to cleanPrice)
+                        if (cleanRole.isNotEmpty()) add("用途・役割" to cleanRole)
+                        if (cleanColor.isNotEmpty()) add("カラー" to cleanColor)
+                        if (returnLabel.isNotEmpty()) add("返却予定" to returnLabel)
+                    }
+                    val totalSegments = 2 + extraRows.size
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NothingSectionHeader("デバイスの詳細", palette)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            // Split row 1: SIM / eSIM | FeliCa
+                            NothingSplitListRow(
+                                leftTitle = "SIM / eSIM",
+                                leftValue = cleanSim.ifEmpty { "—" },
+                                rightTitle = "FeliCa",
+                                rightValue = cleanFelica.ifEmpty { "—" },
+                                shape = segmentedItemShape(0, totalSegments, outerRadius = 24.dp, innerRadius = 4.dp),
+                                palette = palette,
+                            )
+                            // Split row 2: 重さ | 防水・防塵
+                            NothingSplitListRow(
+                                leftTitle = "重さ",
+                                leftValue = cleanWeight.ifEmpty { "—" },
+                                rightTitle = "防水・防塵",
+                                rightValue = cleanWater.ifEmpty { "—" },
+                                shape = segmentedItemShape(1, totalSegments, outerRadius = 24.dp, innerRadius = 4.dp),
+                                palette = palette,
+                            )
+                            extraRows.forEachIndexed { idx, (label, value) ->
+                                Surface(
+                                    shape = segmentedItemShape(
+                                        index = idx + 2,
+                                        count = totalSegments,
+                                        outerRadius = 24.dp,
+                                        innerRadius = 4.dp,
+                                    ),
+                                    color = palette.card,
+                                    modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
-                                        color = palette.textPrimary,
-                                    )
-                                    Text(
-                                        text = value,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                        color = palette.textSecondary,
-                                    )
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                                            color = palette.textPrimary,
+                                        )
+                                        Text(
+                                            text = value,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                            color = palette.textSecondary,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -679,11 +1037,15 @@ internal fun DeviceDetailNothingOsLayout(
                     if (device.statusEnum == DeviceOwnershipStatus.PAST && device.disposalSummary.isNotBlank()) {
                         add(Triple("手放した記録", device.disposalSummary, false))
                     }
-                    if (device.chargingLimitMemo.isNotBlank()) {
+                    if (!isEarphones && !isSmartwatch && !isPc) {
+                        if (device.chargingLimitMemo.isNotBlank()) {
+                            add(Triple("充電上限", device.chargingLimitMemo, false))
+                        }
+                        if (device.customRomMemo.isNotBlank()) {
+                            add(Triple("カスタムROM / root / リカバリ", device.customRomMemo, true))
+                        }
+                    } else if ((isSmartwatch || isPc) && device.chargingLimitMemo.isNotBlank()) {
                         add(Triple("充電上限", device.chargingLimitMemo, false))
-                    }
-                    if (device.customRomMemo.isNotBlank()) {
-                        add(Triple("カスタムROM / root / リカバリ", device.customRomMemo, true))
                     }
                     if (device.freeMemo.isNotBlank()) {
                         add(Triple("自由メモ", device.freeMemo, false))

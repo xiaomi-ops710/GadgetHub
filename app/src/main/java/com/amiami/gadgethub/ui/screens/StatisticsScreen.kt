@@ -37,6 +37,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -255,11 +258,15 @@ fun StatisticsScreen(
                 }
             }
 
-            // 3. SoC Family Ratio (Rounded Expressive Bars)
-            if (data.socShares.isNotEmpty()) {
+            // 3. Processor Share (Mobile SoC / PC CPU Segmented Toggle)
+            if (data.socShares.isNotEmpty() || data.pcCpuShares.isNotEmpty()) {
                 item(key = "stats_soc_bars") {
-                    SocBreakdownCard(
-                        slices = data.socShares,
+                    ProcessorBreakdownCard(
+                        mobileSocShares = data.socShares,
+                        mobileSocCount = data.mobileSocDeviceCount,
+                        pcCpuShares = data.pcCpuShares,
+                        pcCpuCount = data.pcCpuDeviceCount,
+                        nonProcessorExcludedCount = data.nonProcessorDeviceCount,
                         colors = chartColors,
                         revealProgress = chartProgress,
                     )
@@ -626,14 +633,29 @@ private fun ManufacturerDonutCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SocBreakdownCard(
-    slices: List<StatShareSlice>,
+private fun ProcessorBreakdownCard(
+    mobileSocShares: List<StatShareSlice>,
+    mobileSocCount: Int,
+    pcCpuShares: List<StatShareSlice>,
+    pcCpuCount: Int,
+    nonProcessorExcludedCount: Int,
     colors: List<Color>,
     revealProgress: Float,
 ) {
+    val haptics = rememberAppHaptics()
+    var selectedTab by remember(mobileSocShares.isEmpty(), pcCpuShares.isEmpty()) {
+        mutableIntStateOf(if (mobileSocShares.isEmpty() && pcCpuShares.isNotEmpty()) 1 else 0)
+    }
+    val activeSlices = if (selectedTab == 0) mobileSocShares else pcCpuShares
+    val tabs = listOf(
+        "モバイル SoC (${mobileSocCount})" to "stats_processor_tab_mobile",
+        "PC CPU (${pcCpuCount})" to "stats_processor_tab_pc",
+    )
+
     Column {
-        ExpressiveSectionLabel("SoC別比率")
+        ExpressiveSectionLabel("プロセッサ別比率")
         Surface(
             shape = RoundedCornerShape(26.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -647,41 +669,87 @@ private fun SocBreakdownCard(
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                slices.forEachIndexed { idx, slice ->
-                    val barColor = colors[idx % colors.size]
-                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    tabs.forEachIndexed { idx, (label, tag) ->
+                        SegmentedButton(
+                            selected = selectedTab == idx,
+                            onClick = {
+                                if (selectedTab != idx) {
+                                    haptics.selectionTick()
+                                    selectedTab = idx
+                                }
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = tabs.size),
+                            modifier = Modifier.testTag(tag),
                         ) {
                             Text(
-                                text = slice.label,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = "${slice.count}台 · ${(slice.ratio * 100f).roundToInt()}%",
-                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(10.dp)
-                                .clip(CircleShape)
-                                .background(trackColor),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth((slice.ratio * revealProgress).coerceIn(0.03f, 1f))
-                                    .height(10.dp)
-                                    .clip(CircleShape)
-                                    .background(barColor),
+                                text = label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
+                }
+
+                if (activeSlices.isEmpty()) {
+                    Text(
+                        text = if (selectedTab == 0) {
+                            "スマホ・タブレットがまだ登録されていません"
+                        } else {
+                            "パソコンがまだ登録されていません"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                } else {
+                    val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                    activeSlices.forEachIndexed { idx, slice ->
+                        val barColor = colors[idx % colors.size]
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = slice.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = "${slice.count}台 · ${(slice.ratio * 100f).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(10.dp)
+                                    .clip(CircleShape)
+                                    .background(trackColor),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth((slice.ratio * revealProgress).coerceIn(0.03f, 1f))
+                                        .height(10.dp)
+                                        .clip(CircleShape)
+                                        .background(barColor),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (nonProcessorExcludedCount > 0) {
+                    Text(
+                        text = "イヤホン・スマートウォッチ（${nonProcessorExcludedCount}台）は集計対象外です",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("stats_soc_excluded_note"),
+                    )
                 }
             }
         }
@@ -904,50 +972,62 @@ private fun CategoryBreakdownCard(
                 .fillMaxWidth()
                 .testTag("stats_category_card"),
         ) {
-            Row(
+            val rows = if (slices.size > 3) slices.chunked(2) else listOf(slices)
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                slices.forEach { slice ->
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.weight(1f),
+                rows.forEach { rowSlices ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = slice.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = "${slice.count}台",
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                        rowSlices.forEach { slice ->
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.weight(1f),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth((slice.ratio * revealProgress).coerceIn(0.05f, 1f))
-                                        .height(6.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary),
-                                )
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = slice.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${slice.count}台",
+                                        style = MaterialTheme.typography.titleLarge.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(6.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth((slice.ratio * revealProgress).coerceIn(0.05f, 1f))
+                                                .height(6.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primary),
+                                        )
+                                    }
+                                }
                             }
+                        }
+                        if (slices.size > 3 && rowSlices.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }

@@ -1,11 +1,13 @@
 package com.amiami.gadgethub.ui.screens
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -69,11 +71,18 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.amiami.gadgethub.data.AiDeviceSpecDraft
+import com.amiami.gadgethub.data.AudioSpecs
+import com.amiami.gadgethub.data.CategorySpecsCodec
 import com.amiami.gadgethub.data.DeviceCategory
 import com.amiami.gadgethub.data.DeviceEntity
 import com.amiami.gadgethub.data.DeviceIllustrationPreset
 import com.amiami.gadgethub.data.DeviceOwnershipStatus
 import com.amiami.gadgethub.data.DisposalMethod
+import com.amiami.gadgethub.data.GeminiSpecService
+import com.amiami.gadgethub.data.IllustrationDeviceType
+import com.amiami.gadgethub.data.IllustrationOrientation
+import com.amiami.gadgethub.data.PcSpecs
+import com.amiami.gadgethub.data.WatchSpecs
 import com.amiami.gadgethub.ui.components.DeviceIllustrationBuilderSheet
 import com.amiami.gadgethub.ui.components.ExpressiveConnectedButtonGroup
 import com.amiami.gadgethub.ui.components.ExpressiveFilterChip
@@ -83,6 +92,7 @@ import com.amiami.gadgethub.ui.components.NeuralAiDraftChip
 import com.amiami.gadgethub.ui.components.NeuralGlowButton
 import com.amiami.gadgethub.ui.components.NeuralPromptBar
 import com.amiami.gadgethub.ui.components.NeuralThinkingIndicator
+import com.amiami.gadgethub.ui.components.deviceCategoryIcon
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
 import com.amiami.gadgethub.ui.theme.DefaultDeviceColorSwatches
@@ -96,7 +106,13 @@ private enum class EditorAiFillMode(val label: String) {
 }
 
 private val QuickRoleSuggestions = listOf("メイン", "サブ", "検証用", "自宅用")
+private val QuickAudioRoleSuggestions = listOf("メイン", "通勤・通学", "自宅用", "通話・会議", "運動用")
+private val QuickWatchRoleSuggestions = listOf("メイン", "ランニング・運動", "睡眠計測", "ビジネス", "アウトドア")
+private val QuickPcRoleSuggestions = listOf("メイン", "仕事・開発", "持ち運び用", "ゲーム・動画編集", "自宅サーバー")
 private val QuickFeatureTags = listOf("#eSIM", "#おサイフ", "#防水", "#急速充電", "#カスタムROM")
+private val QuickAudioFeatureTags = listOf("#LDAC", "#マルチポイント", "#ノイキャン", "#外音取り込み", "#有線対応")
+private val QuickWatchFeatureTags = listOf("#Suica対応", "#デュアルGPS", "#AOD常時表示", "#5ATM防水", "#LTE対応")
+private val QuickPcFeatureTags = listOf("#USB4", "#Thunderbolt", "#WiFi7", "#2.5GbE", "#メモリ換装済", "#静音")
 
 @OptIn(
     ExperimentalMaterial3Api::class,
@@ -113,9 +129,11 @@ fun DeviceEditorSheet(
     hasGeminiApiKey: Boolean = false,
     onFetchAiSpecDraft: (
         deviceName: String,
+        targetCategory: DeviceCategory,
+        existingConstraints: String,
         onStage: (String) -> Unit,
         onComplete: (Result<AiDeviceSpecDraft>) -> Unit,
-    ) -> Unit = { _, _, cb -> cb(Result.failure(IllegalStateException("未設定"))) },
+    ) -> Unit = { _, _, _, _, cb -> cb(Result.failure(IllegalStateException("未設定"))) },
     onCancelAiSpecDraft: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onDuplicate: ((DeviceEntity) -> Unit)? = null,
@@ -124,14 +142,20 @@ fun DeviceEditorSheet(
     onSave: (DeviceEntity) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val isEditing = initialDevice != null
+    val isEditing = initialDevice != null && initialDevice.id > 0L
     val haptics = rememberAppHaptics()
     val motionScheme = MaterialTheme.motionScheme
     val scope = rememberCoroutineScope()
 
     val initialCategory = remember(initialDevice, defaultCategory) {
         val raw = initialDevice?.categoryEnum ?: defaultCategory
-        if (raw == DeviceCategory.TABLET) DeviceCategory.TABLET else DeviceCategory.SMARTPHONE
+        when (raw) {
+            DeviceCategory.TABLET -> DeviceCategory.TABLET
+            DeviceCategory.EARPHONES -> DeviceCategory.EARPHONES
+            DeviceCategory.SMARTWATCH -> DeviceCategory.SMARTWATCH
+            DeviceCategory.PC -> DeviceCategory.PC
+            else -> DeviceCategory.SMARTPHONE
+        }
     }
     val initialStatus = remember(initialDevice, defaultStatus) {
         initialDevice?.statusEnum ?: defaultStatus
@@ -193,6 +217,22 @@ fun DeviceEditorSheet(
     }
     var imagePath by remember(initialDevice) { mutableStateOf(initialDevice?.imagePath ?: "") }
     var isAiDraft by remember(initialDevice) { mutableStateOf(initialDevice?.isAiDraft ?: false) }
+    val initialAudioSpecs = remember(initialDevice) {
+        initialDevice?.audioSpecs ?: AudioSpecs()
+    }
+    val initialWatchSpecs = remember(initialDevice) {
+        initialDevice?.watchSpecs ?: WatchSpecs()
+    }
+    val initialPcSpecs = remember(initialDevice) {
+        initialDevice?.pcSpecs ?: PcSpecs()
+    }
+    var audioSpecs by remember(initialDevice) { mutableStateOf(initialAudioSpecs) }
+    var watchSpecs by remember(initialDevice) { mutableStateOf(initialWatchSpecs) }
+    var pcSpecs by remember(initialDevice) { mutableStateOf(initialPcSpecs) }
+    val isEarphones = category == DeviceCategory.EARPHONES
+    val isSmartwatch = category == DeviceCategory.SMARTWATCH
+    val isPc = category == DeviceCategory.PC
+    val isMobileCategory = category == DeviceCategory.SMARTPHONE || category == DeviceCategory.TABLET
 
     var aiFillMode by remember { mutableStateOf(EditorAiFillMode.BLANKS_ONLY) }
     var isFetchingAi by remember { mutableStateOf(false) }
@@ -233,53 +273,67 @@ fun DeviceEditorSheet(
         }
     }
 
-    val hasUnsavedChanges by remember(initialDevice, initialCategory, initialStatus) {
+    val hasUnsavedChanges by remember(
+        initialDevice,
+        initialCategory,
+        initialStatus,
+        initialAudioSpecs,
+        initialWatchSpecs,
+        initialPcSpecs,
+    ) {
         derivedStateOf {
-            if (initialDevice == null) {
+            if (!isEditing) {
                 name.isNotBlank() ||
                     manufacturer.isNotBlank() ||
                     role.isNotBlank() ||
                     modelNumber.isNotBlank() ||
                     imagePath.isNotBlank() ||
                     filledSpecCount > 0 ||
+                    audioSpecs.filledFieldCount() > 0 ||
+                    watchSpecs.filledFieldCount() > 0 ||
+                    pcSpecs.filledFieldCount() > 0 ||
                     freeMemo.isNotBlank() ||
                     customRomMemo.isNotBlank() ||
                     purchasePriceText.isNotBlank()
             } else {
-                name != initialDevice.name ||
+                val base = initialDevice!!
+                name != base.name ||
                     category != initialCategory ||
                     ownershipStatus != initialStatus ||
-                    manufacturer != initialDevice.manufacturer ||
-                    role != initialDevice.role ||
-                    modelNumber != initialDevice.modelNumber ||
-                    osRom != initialDevice.osRom ||
-                    displaySpec != initialDevice.displaySpec ||
-                    soc != initialDevice.soc ||
-                    memoryStorage != initialDevice.memoryStorage ||
-                    battery != initialDevice.battery ||
-                    charging != initialDevice.charging ||
-                    chargingLimitMemo != initialDevice.chargingLimitMemo ||
-                    weight != initialDevice.weight ||
-                    simInfo != initialDevice.simInfo ||
-                    felicaSupport != initialDevice.felicaSupport ||
-                    speaker != initialDevice.speaker ||
-                    waterResistance != initialDevice.waterResistance ||
-                    cameraRear != initialDevice.cameraRear ||
-                    cameraFront != initialDevice.cameraFront ||
-                    referencePrice != initialDevice.referencePrice ||
-                    colorHex != initialDevice.colorHex ||
-                    customRomMemo != initialDevice.customRomMemo ||
-                    returnDueDate != initialDevice.returnDueDate ||
-                    freeMemo != initialDevice.freeMemo ||
-                    needsVerification != initialDevice.needsVerification ||
-                    imagePath != initialDevice.imagePath ||
-                    disposalDate != initialDevice.disposalDate ||
-                    disposalMethod != initialDevice.disposalMethodEnum ||
-                    salePriceMemo != initialDevice.salePriceMemo ||
-                    purchaseDate != initialDevice.purchaseDate ||
-                    purchasePriceText != (initialDevice.purchasePriceYen?.toString() ?: "") ||
-                    resalePriceText != (initialDevice.resalePriceYen?.toString() ?: "") ||
-                    usageMonthsText != (initialDevice.usageMonthsManual?.toString() ?: "")
+                    manufacturer != base.manufacturer ||
+                    role != base.role ||
+                    modelNumber != base.modelNumber ||
+                    osRom != base.osRom ||
+                    displaySpec != base.displaySpec ||
+                    soc != base.soc ||
+                    memoryStorage != base.memoryStorage ||
+                    battery != base.battery ||
+                    charging != base.charging ||
+                    chargingLimitMemo != base.chargingLimitMemo ||
+                    weight != base.weight ||
+                    simInfo != base.simInfo ||
+                    felicaSupport != base.felicaSupport ||
+                    speaker != base.speaker ||
+                    waterResistance != base.waterResistance ||
+                    cameraRear != base.cameraRear ||
+                    cameraFront != base.cameraFront ||
+                    referencePrice != base.referencePrice ||
+                    colorHex != base.colorHex ||
+                    customRomMemo != base.customRomMemo ||
+                    returnDueDate != base.returnDueDate ||
+                    freeMemo != base.freeMemo ||
+                    needsVerification != base.needsVerification ||
+                    imagePath != base.imagePath ||
+                    audioSpecs != initialAudioSpecs ||
+                    watchSpecs != initialWatchSpecs ||
+                    pcSpecs != initialPcSpecs ||
+                    disposalDate != base.disposalDate ||
+                    disposalMethod != base.disposalMethodEnum ||
+                    salePriceMemo != base.salePriceMemo ||
+                    purchaseDate != base.purchaseDate ||
+                    purchasePriceText != (base.purchasePriceYen?.toString() ?: "") ||
+                    resalePriceText != (base.resalePriceYen?.toString() ?: "") ||
+                    usageMonthsText != (base.usageMonthsManual?.toString() ?: "")
             }
         }
     }
@@ -307,6 +361,64 @@ fun DeviceEditorSheet(
         } else {
             haptics.confirm()
             val isPast = ownershipStatus == DeviceOwnershipStatus.PAST
+            val encodedCategorySpecs = when (category) {
+                DeviceCategory.EARPHONES -> CategorySpecsCodec.encodeAudioSpecs(audioSpecs)
+                DeviceCategory.SMARTWATCH -> CategorySpecsCodec.encodeWatchSpecs(watchSpecs)
+                DeviceCategory.PC -> CategorySpecsCodec.encodePcSpecs(pcSpecs)
+                else -> initialDevice?.categorySpecsJson
+            }
+            val syncedWater = when (category) {
+                DeviceCategory.EARPHONES -> audioSpecs.waterResistance.trim().ifBlank { waterResistance.trim() }
+                DeviceCategory.SMARTWATCH -> watchSpecs.waterDurability.trim().ifBlank { waterResistance.trim() }
+                DeviceCategory.PC -> ""
+                else -> waterResistance.trim()
+            }
+            val syncedWeight = when (category) {
+                DeviceCategory.EARPHONES -> audioSpecs.formatCompactWeightLabel(weight).trim()
+                DeviceCategory.SMARTWATCH -> watchSpecs.formatCompactWeightLabel(weight).trim()
+                DeviceCategory.PC -> pcSpecs.formatWeightSummary(weight).trim()
+                else -> weight.trim()
+            }
+            val syncedOs = when (category) {
+                DeviceCategory.SMARTWATCH -> watchSpecs.watchOsLabel.ifBlank { osRom.trim() }
+                DeviceCategory.PC -> pcSpecs.osLabel.ifBlank { osRom.trim() }
+                else -> osRom.trim()
+            }
+            val syncedDisplay = when (category) {
+                DeviceCategory.SMARTWATCH -> watchSpecs.formatDisplaySummary(displaySpec).trim()
+                DeviceCategory.PC -> pcSpecs.formatDisplaySummary(displaySpec).trim()
+                else -> displaySpec.trim()
+            }
+            val syncedSoc = when (category) {
+                DeviceCategory.EARPHONES, DeviceCategory.SMARTWATCH -> ""
+                DeviceCategory.PC -> pcSpecs.formatCompactCpuLabel(soc).trim()
+                else -> soc.trim()
+            }
+            val syncedMemoryStorage = when (category) {
+                DeviceCategory.EARPHONES, DeviceCategory.SMARTWATCH -> ""
+                DeviceCategory.PC -> pcSpecs.formatCompactMemoryStorage(memoryStorage).trim()
+                else -> memoryStorage.trim()
+            }
+            val syncedBattery = when (category) {
+                DeviceCategory.SMARTWATCH -> watchSpecs.formatCompactBatteryLabel(battery).trim()
+                DeviceCategory.PC -> pcSpecs.formatPowerOrBatterySummary(battery).trim()
+                else -> battery.trim()
+            }
+            val syncedCharging = when (category) {
+                DeviceCategory.SMARTWATCH -> watchSpecs.formatChargingSummary(charging).trim()
+                DeviceCategory.PC -> pcSpecs.chargingLabel.ifBlank { charging.trim() }
+                else -> charging.trim()
+            }
+            val syncedModelNumber = if (category == DeviceCategory.PC) {
+                pcSpecs.skuModelNumber.trim().ifBlank { modelNumber.trim() }
+            } else {
+                modelNumber.trim()
+            }
+            val syncedSpeaker = when (category) {
+                DeviceCategory.EARPHONES, DeviceCategory.SMARTWATCH -> ""
+                DeviceCategory.PC -> pcSpecs.speakerMicMemo.trim().ifBlank { speaker.trim() }
+                else -> speaker.trim()
+            }
             onSave(
                 DeviceEntity(
                     id = initialDevice?.id ?: 0L,
@@ -323,25 +435,25 @@ fun DeviceEditorSheet(
                     usageMonthsManual = EffectiveCostCalculator.parseOptionalMonths(usageMonthsText),
                     role = role.trim(),
                     manufacturer = manufacturer.trim(),
-                    modelNumber = modelNumber.trim(),
-                    osRom = osRom.trim(),
-                    displaySpec = displaySpec.trim(),
-                    soc = soc.trim(),
-                    memoryStorage = memoryStorage.trim(),
-                    battery = battery.trim(),
-                    charging = charging.trim(),
-                    chargingLimitMemo = chargingLimitMemo.trim(),
-                    weight = weight.trim(),
-                    simInfo = simInfo.trim(),
-                    felicaSupport = felicaSupport.trim(),
-                    speaker = speaker.trim(),
-                    waterResistance = waterResistance.trim(),
-                    cameraRear = cameraRear.trim(),
-                    cameraFront = cameraFront.trim(),
+                    modelNumber = syncedModelNumber,
+                    osRom = syncedOs,
+                    displaySpec = syncedDisplay,
+                    soc = syncedSoc,
+                    memoryStorage = syncedMemoryStorage,
+                    battery = syncedBattery,
+                    charging = syncedCharging,
+                    chargingLimitMemo = if (isEarphones) "" else chargingLimitMemo.trim(),
+                    weight = syncedWeight,
+                    simInfo = if (isEarphones || isSmartwatch || isPc) "" else simInfo.trim(),
+                    felicaSupport = if (isEarphones || isSmartwatch || isPc) "" else felicaSupport.trim(),
+                    speaker = syncedSpeaker,
+                    waterResistance = syncedWater,
+                    cameraRear = if (isEarphones || isSmartwatch || isPc) "" else cameraRear.trim(),
+                    cameraFront = if (isEarphones || isSmartwatch || isPc) "" else cameraFront.trim(),
                     referencePrice = referencePrice.trim(),
                     colorName = colorName,
                     colorHex = colorHex,
-                    customRomMemo = customRomMemo.trim(),
+                    customRomMemo = if (isEarphones || isSmartwatch || isPc) "" else customRomMemo.trim(),
                     returnDueDate = returnDueDate.trim(),
                     freeMemo = freeMemo.trim(),
                     needsVerification = needsVerification,
@@ -349,6 +461,7 @@ fun DeviceEditorSheet(
                     imagePath = imagePath,
                     isAiDraft = isAiDraft,
                     detailStyleOverride = initialDevice?.detailStyleOverride ?: "",
+                    categorySpecsJson = encodedCategorySpecs,
                 ),
             )
         }
@@ -367,8 +480,15 @@ fun DeviceEditorSheet(
             aiStageText = "スペックを取得しています…"
             aiFeedbackText = null
             aiFeedbackIsError = false
+            val existingConstraints = if (category == DeviceCategory.PC && aiFillMode == EditorAiFillMode.BLANKS_ONLY) {
+                GeminiSpecService.buildExistingPcConstraints(pcSpecs, modelNumber)
+            } else {
+                ""
+            }
             onFetchAiSpecDraft(
                 query,
+                category,
+                existingConstraints,
                 { stage ->
                     if (activeAiToken == token) {
                         aiStageText = stage
@@ -389,24 +509,80 @@ fun DeviceEditorSheet(
                         if (draft.name.isNotBlank() && (overwrite || startInAiMode)) {
                             name = draft.name.trim()
                         }
-                        osRom = pick(osRom, draft.osRom)
-                        displaySpec = pick(displaySpec, draft.displaySpec)
-                        soc = pick(soc, draft.soc)
-                        memoryStorage = pick(memoryStorage, draft.memoryStorage)
-                        battery = pick(battery, draft.battery)
-                        charging = pick(charging, draft.charging)
-                        weight = pick(weight, draft.weight)
-                        val mergedSim = listOfNotNull(
-                            draft.simInfo.trim().takeIf { it.isNotBlank() },
-                            draft.bandNotes.trim().takeIf { it.isNotBlank() && !draft.simInfo.contains(it, ignoreCase = true) },
-                        ).joinToString(" / ")
-                        simInfo = pick(simInfo, mergedSim)
-                        felicaSupport = pick(felicaSupport, draft.felicaSupport)
-                        speaker = pick(speaker, draft.speaker)
-                        waterResistance = pick(waterResistance, draft.waterResistance)
-                        cameraRear = pick(cameraRear, draft.cameraRear)
-                        cameraFront = pick(cameraFront, draft.cameraFront)
+                        manufacturer = pick(manufacturer, draft.manufacturer)
                         referencePrice = pick(referencePrice, draft.referencePrice)
+
+                        if (category == DeviceCategory.EARPHONES || draft.category == DeviceCategory.EARPHONES) {
+                            if (draft.category == DeviceCategory.EARPHONES && startInAiMode) {
+                                category = DeviceCategory.EARPHONES
+                            }
+                            draft.audioSpecs?.let { incomingAudio ->
+                                audioSpecs = audioSpecs.mergeWith(incomingAudio, overwriteAll = overwrite)
+                            }
+                            waterResistance = pick(
+                                waterResistance,
+                                draft.waterResistance.ifBlank { draft.audioSpecs?.waterResistance.orEmpty() },
+                            )
+                            weight = pick(
+                                weight,
+                                draft.weight.ifBlank { draft.audioSpecs?.formatCompactWeightLabel().orEmpty() },
+                            )
+                        } else if (category == DeviceCategory.SMARTWATCH || draft.category == DeviceCategory.SMARTWATCH) {
+                            if (draft.category == DeviceCategory.SMARTWATCH && startInAiMode) {
+                                category = DeviceCategory.SMARTWATCH
+                            }
+                            draft.watchSpecs?.let { incomingWatch ->
+                                watchSpecs = watchSpecs.mergeWith(incomingWatch, overwriteAll = overwrite)
+                            }
+                            osRom = pick(osRom, draft.osRom.ifBlank { draft.watchSpecs?.watchOsLabel.orEmpty() })
+                            displaySpec = pick(displaySpec, draft.displaySpec.ifBlank { draft.watchSpecs?.formatDisplaySummary().orEmpty() })
+                            battery = pick(battery, draft.battery.ifBlank { draft.watchSpecs?.formatCompactBatteryLabel().orEmpty() })
+                            charging = pick(charging, draft.charging.ifBlank { draft.watchSpecs?.formatChargingSummary().orEmpty() })
+                            waterResistance = pick(
+                                waterResistance,
+                                draft.waterResistance.ifBlank { draft.watchSpecs?.waterDurability.orEmpty() },
+                            )
+                            weight = pick(
+                                weight,
+                                draft.weight.ifBlank { draft.watchSpecs?.formatCompactWeightLabel().orEmpty() },
+                            )
+                        } else if (category == DeviceCategory.PC || draft.category == DeviceCategory.PC) {
+                            if (draft.category == DeviceCategory.PC && startInAiMode) {
+                                category = DeviceCategory.PC
+                            }
+                            val mergedPc = draft.pcSpecs?.let { incomingPc ->
+                                pcSpecs.mergeWith(incomingPc, overwriteAll = overwrite)
+                            } ?: pcSpecs
+                            pcSpecs = mergedPc
+                            modelNumber = pick(modelNumber, mergedPc.skuModelNumber)
+                            soc = pick(soc, draft.soc.ifBlank { mergedPc.formatCompactCpuLabel() })
+                            memoryStorage = pick(memoryStorage, draft.memoryStorage.ifBlank { mergedPc.formatCompactMemoryStorage() })
+                            displaySpec = pick(displaySpec, draft.displaySpec.ifBlank { mergedPc.formatDisplaySummary() })
+                            osRom = pick(osRom, draft.osRom.ifBlank { mergedPc.osLabel })
+                            battery = pick(battery, draft.battery.ifBlank { mergedPc.formatPowerOrBatterySummary() })
+                            charging = pick(charging, draft.charging.ifBlank { mergedPc.chargingLabel })
+                            weight = pick(weight, draft.weight.ifBlank { mergedPc.formatWeightSummary() })
+                            speaker = pick(speaker, draft.speaker.ifBlank { mergedPc.speakerMicMemo })
+                        } else {
+                            osRom = pick(osRom, draft.osRom)
+                            displaySpec = pick(displaySpec, draft.displaySpec)
+                            soc = pick(soc, draft.soc)
+                            memoryStorage = pick(memoryStorage, draft.memoryStorage)
+                            battery = pick(battery, draft.battery)
+                            charging = pick(charging, draft.charging)
+                            weight = pick(weight, draft.weight)
+                            val mergedSim = listOfNotNull(
+                                draft.simInfo.trim().takeIf { it.isNotBlank() },
+                                draft.bandNotes.trim().takeIf { it.isNotBlank() && !draft.simInfo.contains(it, ignoreCase = true) },
+                            ).joinToString(" / ")
+                            simInfo = pick(simInfo, mergedSim)
+                            felicaSupport = pick(felicaSupport, draft.felicaSupport)
+                            speaker = pick(speaker, draft.speaker)
+                            waterResistance = pick(waterResistance, draft.waterResistance)
+                            cameraRear = pick(cameraRear, draft.cameraRear)
+                            cameraFront = pick(cameraFront, draft.cameraFront)
+                            showDetailedSpecs = true
+                        }
                         if (draft.colorName.isNotBlank() && (overwrite || colorName.isBlank())) {
                             colorName = draft.colorName.trim()
                             colorHex = draft.colorHex
@@ -415,7 +591,6 @@ fun DeviceEditorSheet(
                             freeMemo = draft.summaryMemo.trim()
                         }
                         isAiDraft = true
-                        showDetailedSpecs = true
                         aiFeedbackIsError = false
                         aiFeedbackText = if (draft.fallbackNotice != null) {
                             "AI下書きを反映しました（${draft.fallbackNotice}）"
@@ -543,11 +718,75 @@ fun DeviceEditorSheet(
                     },
                 )
 
+                // Directly above 基本情報:
+                // - Phone/Tablet 2-way M3E toggle when editing Smartphone or Tablet (preserves common fields)
+                // - Clean tonal category badge when editing Earphones or Smartwatch
+                if (isMobileCategory) {
+                    ExpressiveConnectedButtonGroup(
+                        options = listOf(DeviceCategory.SMARTPHONE, DeviceCategory.TABLET),
+                        selectedOption = category,
+                        labelProvider = { it.label },
+                        onSelect = { nextCat ->
+                            if (category != nextCat) {
+                                haptics.selectionTick()
+                                category = nextCat
+                                val parsed = DeviceIllustrationPreset.parse(imagePath)
+                                if (parsed != null && !parsed.isAudioPreset && !parsed.isWatchPreset) {
+                                    imagePath = parsed.copy(
+                                        deviceType = if (nextCat == DeviceCategory.TABLET) {
+                                            IllustrationDeviceType.TABLET
+                                        } else {
+                                            IllustrationDeviceType.SMARTPHONE
+                                        },
+                                        orientation = if (nextCat == DeviceCategory.TABLET) {
+                                            IllustrationOrientation.LANDSCAPE
+                                        } else {
+                                            IllustrationOrientation.PORTRAIT
+                                        },
+                                    ).toUriString()
+                                }
+                            }
+                        },
+                        optionTestTag = { "editor_mobile_type_${it.name.lowercase()}" },
+                        compact = false,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("editor_mobile_type_toggle"),
+                    )
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("editor_category_header_badge"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = deviceCategoryIcon(category),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = "${category.label}として登録・編集",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                    }
+                }
+
                 // Section 1: 基本情報
                 EditorSectionCard(
                     title = "基本情報",
                     subtitle = "機種名・ステータス・カラー",
-                    icon = AppIcons.Smartphone,
+                    icon = deviceCategoryIcon(category),
                     iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                 ) {
@@ -565,7 +804,12 @@ fun DeviceEditorSheet(
                                     nameTouched = true
                                     name = it
                                 },
-                                placeholder = "例: Pixel 9 Pro / Galaxy S25",
+                                placeholder = when {
+                                    isEarphones -> "例: AirPods Pro 2 / WF-1000XM5"
+                                    isSmartwatch -> "例: Apple Watch Series 10 / Garmin Fenix 8"
+                                    isPc -> "例: ThinkPad X1 Carbon Gen 12 / MacBook Air 13 M4"
+                                    else -> "例: Pixel 9 Pro / Galaxy S25"
+                                },
                                 onSubmit = runAiAutoFill,
                                 isLoading = isFetchingAi,
                                 isConfigured = hasGeminiApiKey,
@@ -742,32 +986,22 @@ fun DeviceEditorSheet(
                         }
                     }
 
-                    // Category selector
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "カテゴリ",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(DeviceCategory.SMARTPHONE, DeviceCategory.TABLET).forEach { item ->
-                                ExpressiveFilterChip(
-                                    selected = category == item,
-                                    onClick = { category = item },
-                                    label = item.label,
-                                    modifier = Modifier.testTag("editor_category_${item.name.lowercase()}"),
-                                )
-                            }
-                        }
-                    }
-
                     // Manufacturer & Model number
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
                             value = manufacturer,
                             onValueChange = { manufacturer = it },
                             label = { Text("メーカー") },
-                            placeholder = { Text("例: Google / Xiaomi") },
+                            placeholder = {
+                                Text(
+                                    when {
+                                        isEarphones -> "例: Sony / Apple / Sennheiser"
+                                        isSmartwatch -> "例: Apple / Garmin / Samsung"
+                                        isPc -> "例: Lenovo / Apple / ASUS / GMKtec"
+                                        else -> "例: Google / Xiaomi"
+                                    },
+                                )
+                            },
                             singleLine = true,
                             keyboardOptions = nextTextOptions,
                             modifier = Modifier
@@ -778,7 +1012,16 @@ fun DeviceEditorSheet(
                             value = modelNumber,
                             onValueChange = { modelNumber = it },
                             label = { Text("型番 / コードネーム") },
-                            placeholder = { Text("例: A3102") },
+                            placeholder = {
+                                Text(
+                                    when {
+                                        isEarphones -> "例: YY2963"
+                                        isSmartwatch -> "例: MWWP3J/A"
+                                        isPc -> "例: 21KC003LJP"
+                                        else -> "例: A3102"
+                                    },
+                                )
+                            },
                             singleLine = true,
                             keyboardOptions = nextTextOptions,
                             modifier = Modifier.weight(1f),
@@ -791,7 +1034,16 @@ fun DeviceEditorSheet(
                             value = role,
                             onValueChange = { role = it },
                             label = { Text("役割・用途") },
-                            placeholder = { Text("例: メイン / サブ・検証") },
+                            placeholder = {
+                                Text(
+                                    when {
+                                        isEarphones -> "例: 通勤用 / 自宅リスニング"
+                                        isSmartwatch -> "例: 普段使い / ランニング・睡眠計測"
+                                        isPc -> "例: 仕事・開発 / ゲーム・動画編集 / 自宅サーバー"
+                                        else -> "例: メイン / サブ・検証"
+                                    },
+                                )
+                            },
                             singleLine = true,
                             keyboardOptions = nextTextOptions,
                             modifier = Modifier.fillMaxWidth(),
@@ -800,7 +1052,13 @@ fun DeviceEditorSheet(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            QuickRoleSuggestions.forEach { presetRole ->
+                            val rolePresets = when {
+                                isEarphones -> QuickAudioRoleSuggestions
+                                isSmartwatch -> QuickWatchRoleSuggestions
+                                isPc -> QuickPcRoleSuggestions
+                                else -> QuickRoleSuggestions
+                            }
+                            rolePresets.forEach { presetRole ->
                                 FilterChip(
                                     selected = role.trim() == presetRole,
                                     onClick = {
@@ -992,229 +1250,287 @@ fun DeviceEditorSheet(
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                         )
-                        OutlinedTextField(
-                            value = chargingLimitMemo,
-                            onValueChange = { chargingLimitMemo = it },
-                            label = { Text("充電上限メモ") },
-                            placeholder = { Text("例: 80%上限") },
-                            keyboardOptions = nextTextOptions,
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
+                        if (!isEarphones) {
+                            OutlinedTextField(
+                                value = chargingLimitMemo,
+                                onValueChange = { chargingLimitMemo = it },
+                                label = { Text("充電上限メモ") },
+                                placeholder = { Text("例: 80%上限") },
+                                keyboardOptions = nextTextOptions,
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
 
-                // Section 3: スペック（主要4項目＋詳細折りたたみ）
-                EditorSectionCard(
-                    title = "スペック",
-                    subtitle = "不明な項目は空欄のまま保存できます",
-                    badgeText = "$filledSpecCount / 14",
-                    icon = AppIcons.Memory,
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = osRom,
-                            onValueChange = { osRom = it },
-                            label = { Text("OS / ROM") },
-                            singleLine = true,
-                            keyboardOptions = nextTextOptions,
-                            modifier = Modifier.weight(1f),
-                        )
-                        OutlinedTextField(
-                            value = memoryStorage,
-                            onValueChange = { memoryStorage = it },
-                            label = { Text("メモリ / 容量") },
-                            singleLine = true,
-                            keyboardOptions = nextTextOptions,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-
-                    OutlinedTextField(
-                        value = soc,
-                        onValueChange = { soc = it },
-                        label = { Text("SoC / チップ") },
-                        placeholder = { Text("例: Snapdragon / Tensor / Apple A18") },
-                        singleLine = true,
-                        keyboardOptions = nextTextOptions,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    OutlinedTextField(
-                        value = displaySpec,
-                        onValueChange = { displaySpec = it },
-                        label = { Text("画面") },
-                        placeholder = { Text("例: 6.7型 120Hz OLED") },
-                        singleLine = true,
-                        keyboardOptions = nextTextOptions,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    // Collapsible toggle for remaining 10 detailed spec fields
-                    Surface(
-                        onClick = {
-                            haptics.selectionTick()
-                            showDetailedSpecs = !showDetailedSpecs
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("editor_toggle_detailed_specs"),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                // Section 3: カテゴリ別スペック（スマホ/タブレット ↔ イヤホン ↔ スマートウォッチ ↔ パソコン）
+                AnimatedContent(
+                    targetState = when (category) {
+                        DeviceCategory.EARPHONES -> DeviceCategory.EARPHONES
+                        DeviceCategory.SMARTWATCH -> DeviceCategory.SMARTWATCH
+                        DeviceCategory.PC -> DeviceCategory.PC
+                        else -> DeviceCategory.SMARTPHONE
+                    },
+                    transitionSpec = {
+                        fadeIn(motionScheme.defaultEffectsSpec()) togetherWith
+                            fadeOut(motionScheme.fastEffectsSpec())
+                    },
+                    label = "editor_category_specs_switch",
+                ) { specMode ->
+                    when (specMode) {
+                        DeviceCategory.EARPHONES -> {
+                            DeviceEditorAudioSections(
+                                audioSpecs = audioSpecs,
+                                referencePrice = referencePrice,
+                                onAudioSpecsChange = { audioSpecs = it },
+                                onReferencePriceChange = { referencePrice = it },
+                                nextTextOptions = nextTextOptions,
+                            )
+                        }
+                        DeviceCategory.SMARTWATCH -> {
+                            DeviceEditorWatchSections(
+                                watchSpecs = watchSpecs,
+                                referencePrice = referencePrice,
+                                onWatchSpecsChange = { watchSpecs = it },
+                                onReferencePriceChange = { referencePrice = it },
+                                nextTextOptions = nextTextOptions,
+                            )
+                        }
+                        DeviceCategory.PC -> {
+                            DeviceEditorPcSections(
+                                pcSpecs = pcSpecs,
+                                referencePrice = referencePrice,
+                                onPcSpecsChange = { pcSpecs = it },
+                                onReferencePriceChange = { referencePrice = it },
+                                nextTextOptions = nextTextOptions,
+                            )
+                        }
+                        else -> {
+                            EditorSectionCard(
+                            title = "スペック",
+                            subtitle = "不明な項目は空欄のまま保存できます",
+                            badgeText = "$filledSpecCount / 14",
+                            icon = AppIcons.Memory,
                         ) {
-                            Text(
-                                text = if (showDetailedSpecs) "詳細スペックを折りたたむ" else "詳細スペックを入力（カメラ・電池・SIM 等）",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedTextField(
+                                    value = osRom,
+                                    onValueChange = { osRom = it },
+                                    label = { Text("OS / ROM") },
+                                    singleLine = true,
+                                    keyboardOptions = nextTextOptions,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                OutlinedTextField(
+                                    value = memoryStorage,
+                                    onValueChange = { memoryStorage = it },
+                                    label = { Text("メモリ / 容量") },
+                                    singleLine = true,
+                                    keyboardOptions = nextTextOptions,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+
+                            OutlinedTextField(
+                                value = soc,
+                                onValueChange = { soc = it },
+                                label = { Text("SoC / チップ") },
+                                placeholder = { Text("例: Snapdragon / Tensor / Apple A18") },
+                                singleLine = true,
+                                keyboardOptions = nextTextOptions,
+                                modifier = Modifier.fillMaxWidth(),
                             )
-                            Icon(
-                                imageVector = AppIcons.ExpandMore,
-                                contentDescription = if (showDetailedSpecs) "折りたたむ" else "展開する",
-                                tint = MaterialTheme.colorScheme.primary,
+
+                            OutlinedTextField(
+                                value = displaySpec,
+                                onValueChange = { displaySpec = it },
+                                label = { Text("画面") },
+                                placeholder = { Text("例: 6.7型 120Hz OLED") },
+                                singleLine = true,
+                                keyboardOptions = nextTextOptions,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+
+                            // Collapsible toggle for remaining 10 detailed spec fields
+                            Surface(
+                                onClick = {
+                                    haptics.selectionTick()
+                                    showDetailedSpecs = !showDetailedSpecs
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
                                 modifier = Modifier
-                                    .size(20.dp)
-                                    .then(
-                                        if (showDetailedSpecs) {
-                                            Modifier.graphicsLayer { rotationZ = 180f }
-                                        } else {
-                                            Modifier
-                                        },
-                                    ),
-                            )
+                                    .fillMaxWidth()
+                                    .testTag("editor_toggle_detailed_specs"),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = if (showDetailedSpecs) "詳細スペックを折りたたむ" else "詳細スペックを入力（カメラ・電池・SIM 等）",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Icon(
+                                        imageVector = AppIcons.ExpandMore,
+                                        contentDescription = if (showDetailedSpecs) "折りたたむ" else "展開する",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .then(
+                                                if (showDetailedSpecs) {
+                                                    Modifier.graphicsLayer { rotationZ = 180f }
+                                                } else {
+                                                    Modifier
+                                                },
+                                            ),
+                                    )
+                                }
+                            }
+
+                            AnimatedVisibility(
+                                visible = showDetailedSpecs,
+                                enter = fadeIn() + expandVertically(),
+                                exit = fadeOut() + shrinkVertically(),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        OutlinedTextField(
+                                            value = battery,
+                                            onValueChange = { battery = it },
+                                            label = { Text("バッテリー") },
+                                            singleLine = true,
+                                            keyboardOptions = nextTextOptions,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        OutlinedTextField(
+                                            value = charging,
+                                            onValueChange = { charging = it },
+                                            label = { Text("充電") },
+                                            singleLine = true,
+                                            keyboardOptions = nextTextOptions,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        OutlinedTextField(
+                                            value = cameraRear,
+                                            onValueChange = { cameraRear = it },
+                                            label = { Text("背面カメラ") },
+                                            placeholder = { Text("例: 50MP + 8MP") },
+                                            singleLine = true,
+                                            keyboardOptions = nextTextOptions,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("editor_camera_rear_input"),
+                                        )
+                                        OutlinedTextField(
+                                            value = cameraFront,
+                                            onValueChange = { cameraFront = it },
+                                            label = { Text("前面カメラ") },
+                                            placeholder = { Text("例: 32MP") },
+                                            singleLine = true,
+                                            keyboardOptions = nextTextOptions,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("editor_camera_front_input"),
+                                        )
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        OutlinedTextField(
+                                            value = weight,
+                                            onValueChange = { weight = it },
+                                            label = { Text("重さ") },
+                                            singleLine = true,
+                                            keyboardOptions = nextTextOptions,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        OutlinedTextField(
+                                            value = felicaSupport,
+                                            onValueChange = { felicaSupport = it },
+                                            label = { Text("FeliCa") },
+                                            placeholder = { Text("対応 / 非対応") },
+                                            singleLine = true,
+                                            keyboardOptions = nextTextOptions,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        OutlinedTextField(
+                                            value = speaker,
+                                            onValueChange = { speaker = it },
+                                            label = { Text("スピーカー") },
+                                            singleLine = true,
+                                            keyboardOptions = nextTextOptions,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        OutlinedTextField(
+                                            value = waterResistance,
+                                            onValueChange = { waterResistance = it },
+                                            label = { Text("防水・防塵") },
+                                            singleLine = true,
+                                            keyboardOptions = nextTextOptions,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        OutlinedTextField(
+                                            value = simInfo,
+                                            onValueChange = { simInfo = it },
+                                            label = { Text("SIM / eSIM") },
+                                            placeholder = { Text("nanoSIM + eSIM") },
+                                            singleLine = true,
+                                            keyboardOptions = nextTextOptions,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        OutlinedTextField(
+                                            value = referencePrice,
+                                            onValueChange = { referencePrice = it },
+                                            label = { Text("参考価格") },
+                                            placeholder = { Text("例: 99,800円") },
+                                            singleLine = true,
+                                            keyboardOptions = nextTextOptions,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
-
-                    AnimatedVisibility(
-                        visible = showDetailedSpecs,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically(),
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlinedTextField(
-                                    value = battery,
-                                    onValueChange = { battery = it },
-                                    label = { Text("バッテリー") },
-                                    singleLine = true,
-                                    keyboardOptions = nextTextOptions,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                OutlinedTextField(
-                                    value = charging,
-                                    onValueChange = { charging = it },
-                                    label = { Text("充電") },
-                                    singleLine = true,
-                                    keyboardOptions = nextTextOptions,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlinedTextField(
-                                    value = cameraRear,
-                                    onValueChange = { cameraRear = it },
-                                    label = { Text("背面カメラ") },
-                                    placeholder = { Text("例: 50MP + 8MP") },
-                                    singleLine = true,
-                                    keyboardOptions = nextTextOptions,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("editor_camera_rear_input"),
-                                )
-                                OutlinedTextField(
-                                    value = cameraFront,
-                                    onValueChange = { cameraFront = it },
-                                    label = { Text("前面カメラ") },
-                                    placeholder = { Text("例: 32MP") },
-                                    singleLine = true,
-                                    keyboardOptions = nextTextOptions,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("editor_camera_front_input"),
-                                )
-                            }
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlinedTextField(
-                                    value = weight,
-                                    onValueChange = { weight = it },
-                                    label = { Text("重さ") },
-                                    singleLine = true,
-                                    keyboardOptions = nextTextOptions,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                OutlinedTextField(
-                                    value = felicaSupport,
-                                    onValueChange = { felicaSupport = it },
-                                    label = { Text("FeliCa") },
-                                    placeholder = { Text("対応 / 非対応") },
-                                    singleLine = true,
-                                    keyboardOptions = nextTextOptions,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlinedTextField(
-                                    value = speaker,
-                                    onValueChange = { speaker = it },
-                                    label = { Text("スピーカー") },
-                                    singleLine = true,
-                                    keyboardOptions = nextTextOptions,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                OutlinedTextField(
-                                    value = waterResistance,
-                                    onValueChange = { waterResistance = it },
-                                    label = { Text("防水・防塵") },
-                                    singleLine = true,
-                                    keyboardOptions = nextTextOptions,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlinedTextField(
-                                    value = simInfo,
-                                    onValueChange = { simInfo = it },
-                                    label = { Text("SIM / eSIM") },
-                                    placeholder = { Text("nanoSIM + eSIM") },
-                                    singleLine = true,
-                                    keyboardOptions = nextTextOptions,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                OutlinedTextField(
-                                    value = referencePrice,
-                                    onValueChange = { referencePrice = it },
-                                    label = { Text("参考価格") },
-                                    placeholder = { Text("例: 99,800円") },
-                                    singleLine = true,
-                                    keyboardOptions = nextTextOptions,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                    }
+                }
                 }
 
                 // Section 4: メモ・タグ
                 EditorSectionCard(
                     title = "メモ・タグ",
-                    subtitle = "カスタムROM・自由メモ・要確認マーク",
+                    subtitle = when {
+                        isEarphones -> "音質印象・自由メモ・要確認マーク"
+                        isSmartwatch -> "装着感・文字盤・自由メモ・要確認マーク"
+                        isPc -> "運用メモ・換装記録・自由メモ・要確認マーク"
+                        else -> "カスタムROM・自由メモ・要確認マーク"
+                    },
                     icon = AppIcons.Edit,
                 ) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        QuickFeatureTags.forEach { tag ->
+                        val tagPresets = when {
+                            isEarphones -> QuickAudioFeatureTags
+                            isSmartwatch -> QuickWatchFeatureTags
+                            isPc -> QuickPcFeatureTags
+                            else -> QuickFeatureTags
+                        }
+                        tagPresets.forEach { tag ->
                             val active = freeMemo.contains(tag)
                             FilterChip(
                                 selected = active,
@@ -1231,14 +1547,16 @@ fun DeviceEditorSheet(
                         }
                     }
 
-                    OutlinedTextField(
-                        value = customRomMemo,
-                        onValueChange = { customRomMemo = it },
-                        label = { Text("カスタムROM / root / リカバリメモ") },
-                        minLines = 2,
-                        maxLines = 4,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    if (isMobileCategory) {
+                        OutlinedTextField(
+                            value = customRomMemo,
+                            onValueChange = { customRomMemo = it },
+                            label = { Text("カスタムROM / root / リカバリメモ") },
+                            minLines = 2,
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
 
                     OutlinedTextField(
                         value = freeMemo,

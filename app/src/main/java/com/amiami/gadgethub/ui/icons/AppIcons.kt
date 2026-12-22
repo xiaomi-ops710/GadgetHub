@@ -35,6 +35,47 @@ object AppIcons {
     @Composable
     fun vector(@DrawableRes resId: Int): ImageVector = ImageVector.vectorResource(resId)
 
+    // ===== Audio / Earphones Material Symbols Rounded (delegated to AudioIcons) =====
+    val Headphones: ImageVector get() = AudioIcons.Headphones
+    val Bluetooth: ImageVector get() = AudioIcons.Bluetooth
+    val GraphicEq: ImageVector get() = AudioIcons.GraphicEq
+    val NoiseControlOff: ImageVector get() = AudioIcons.NoiseControlOff
+    val Hearing: ImageVector get() = AudioIcons.Hearing
+    val BatteryFull: ImageVector get() = AudioIcons.BatteryFull
+    val WaterDrop: ImageVector get() = AudioIcons.WaterDrop
+    val Cable: ImageVector get() = AudioIcons.Cable
+    val Scale: ImageVector get() = AudioIcons.Scale
+    val Apps: ImageVector get() = AudioIcons.Apps
+    val Bolt: ImageVector get() = AudioIcons.Bolt
+    val SpatialAudio: ImageVector get() = AudioIcons.SpatialAudio
+
+    // ===== Smartwatch & Utility Material Symbols Rounded (delegated to WatchIcons) =====
+    val Watch: ImageVector get() = WatchIcons.Watch
+    val MonitorHeart: ImageVector get() = WatchIcons.MonitorHeart
+    val LocationOn: ImageVector get() = WatchIcons.LocationOn
+    val Contactless: ImageVector get() = WatchIcons.Contactless
+    val Call: ImageVector get() = WatchIcons.Call
+    val BrightnessHigh: ImageVector get() = WatchIcons.BrightnessHigh
+    val Shield: ImageVector get() = WatchIcons.Shield
+    val Wifi: ImageVector get() = WatchIcons.Wifi
+    val SignalCellular: ImageVector get() = WatchIcons.SignalCellular
+    val Display: ImageVector get() = WatchIcons.Display
+    val ContentPaste: ImageVector get() = WatchIcons.ContentPaste
+
+    // ===== PC Material Symbols Rounded (delegated to PcIcons) =====
+    val Laptop: ImageVector get() = PcIcons.Laptop
+    val Computer: ImageVector get() = PcIcons.Computer
+    val DeveloperBoard: ImageVector get() = PcIcons.DeveloperBoard
+    val Speed: ImageVector get() = PcIcons.Speed
+    val Storage: ImageVector get() = PcIcons.Storage
+    val Monitor: ImageVector get() = PcIcons.Monitor
+    val Lan: ImageVector get() = PcIcons.Lan
+    val Usb: ImageVector get() = PcIcons.Usb
+    val Keyboard: ImageVector get() = PcIcons.Keyboard
+    val Fingerprint: ImageVector get() = PcIcons.Fingerprint
+    val AcUnit: ImageVector get() = PcIcons.AcUnit
+    val Build: ImageVector get() = PcIcons.Build
+
     // ===== bar_chart (Material Symbols Rounded) =====
     @Suppress("CheckReturnValue")
     public val BarChart: ImageVector

@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.amiami.gadgethub.data.DeviceCategory
 import com.amiami.gadgethub.data.DeviceEntity
 import com.amiami.gadgethub.data.DeviceOwnershipStatus
 import com.amiami.gadgethub.ui.DeviceListFilter
@@ -94,10 +95,12 @@ fun DevicesScreen(
     comparedDeviceIds: Set<Long> = emptySet(),
     archivedCount: Int,
     selectedFilter: DeviceListFilter,
+    selectedCategoryFilter: DeviceCategory? = null,
     selectedTags: Set<DeviceFeatureTag>,
     searchQuery: String,
     bottomContentPadding: Dp = FloatingNavScrollBottomClearance,
     onFilterSelected: (DeviceListFilter) -> Unit,
+    onCategoryFilterSelected: (DeviceCategory?) -> Unit = {},
     onToggleTag: (DeviceFeatureTag) -> Unit,
     onClearTags: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
@@ -203,7 +206,7 @@ fun DevicesScreen(
                     onValueChange = onSearchQueryChange,
                     placeholder = {
                         Text(
-                            text = "機種名・OS・SIMで検索",
+                            text = "機種名・メーカー・OS・コーデックで検索",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -250,6 +253,67 @@ fun DevicesScreen(
                     compact = true,
                     modifier = Modifier.testTag("devices_filter_button_group"),
                 )
+
+                val categoryFilterOptions: List<DeviceCategory?> = remember {
+                    listOf(
+                        null,
+                        DeviceCategory.SMARTPHONE,
+                        DeviceCategory.TABLET,
+                        DeviceCategory.EARPHONES,
+                        DeviceCategory.SMARTWATCH,
+                        DeviceCategory.PC,
+                    )
+                }
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.testTag("devices_category_filter_row"),
+                ) {
+                    items(
+                        items = categoryFilterOptions,
+                        key = { it?.name ?: "ALL" },
+                    ) { categoryOption ->
+                        val isSelected = selectedCategoryFilter == categoryOption
+                        val label = categoryOption?.label ?: "すべて"
+                        val tagKey = categoryOption?.name?.lowercase() ?: "all"
+                        ExpressiveFilterChip(
+                            selected = isSelected,
+                            onClick = { onCategoryFilterSelected(categoryOption) },
+                            label = label,
+                            leadingIcon = when (categoryOption) {
+                                DeviceCategory.EARPHONES -> {
+                                    {
+                                        Icon(
+                                            imageVector = AppIcons.Headphones,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                                DeviceCategory.SMARTWATCH -> {
+                                    {
+                                        Icon(
+                                            imageVector = AppIcons.Watch,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                                DeviceCategory.PC -> {
+                                    {
+                                        Icon(
+                                            imageVector = AppIcons.Laptop,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                                else -> null
+                            },
+                            modifier = Modifier.testTag("devices_category_filter_$tagKey"),
+                        )
+                    }
+                }
 
                 if (selectedTags.isNotEmpty()) {
                     LazyRow(
@@ -528,23 +592,71 @@ private fun MinimalDeviceListCard(
     val interactionSource = remember { MutableInteractionSource() }
     val cardHaptics = rememberAppHaptics()
 
-    val line2 = remember(device.osRom, device.memoryStorage) {
-        val os = DeviceDetailSpecSplitter.cleanValue(device.osRom).takeIf { it.isNotBlank() }
-        val storage = CompareAnalyzer.stripVerificationSuffix(device.memoryStorage)
-            .replace(" / ", "/")
-            .replace(" ／ ", "/")
-            .takeIf { it.isNotBlank() && it != "未確認" }
-        listOfNotNull(os, storage).joinToString(" · ")
+    val line2 = remember(device) {
+        when {
+            device.isEarphones -> {
+                device.audioSpecs.formatCardSubtitle(device.waterResistance)
+                    .ifBlank { device.audioSpecs.formatHeroHeadline() }
+            }
+            device.isSmartwatch -> {
+                device.watchSpecs.formatCardSubtitle(device.osRom, device.waterResistance)
+                    .ifBlank { device.watchSpecs.formatHeroHeadline(device.osRom) }
+            }
+            device.isPc -> {
+                device.pcSpecs.formatCardSubtitle(device.soc, device.memoryStorage)
+                    .ifBlank { device.pcSpecs.formatHeroHeadline(device.osRom) }
+            }
+            else -> {
+                val os = DeviceDetailSpecSplitter.cleanValue(device.osRom).takeIf { it.isNotBlank() }
+                val storage = CompareAnalyzer.stripVerificationSuffix(device.memoryStorage)
+                    .replace(" / ", "/")
+                    .replace(" ／ ", "/")
+                    .takeIf { it.isNotBlank() && it != "未確認" }
+                listOfNotNull(os, storage).joinToString(" · ")
+            }
+        }
     }
 
-    val line3 = remember(device.simInfo, device.referencePrice, device.disposalDate, device.disposalMethod, device.salePriceMemo, device.statusEnum) {
-        val sim = DeviceDetailSpecSplitter.cleanSimValue(device.simInfo).takeIf { it.isNotBlank() }
+    val line3 = remember(device) {
         val price = DeviceDetailSpecSplitter.formatPriceDisplay(device.referencePrice).takeIf { it.isNotBlank() }
         val disposal = device.disposalSummary.takeIf { it.isNotBlank() }
-        when (device.statusEnum) {
-            DeviceOwnershipStatus.PAST -> disposal ?: sim ?: ""
-            DeviceOwnershipStatus.WISHLIST -> price ?: sim ?: ""
-            DeviceOwnershipStatus.OWNED -> sim ?: ""
+        when {
+            device.isEarphones -> {
+                val audioExtra = device.audioSpecs.formatCompactBatterySummary().takeIf { it.isNotBlank() }
+                    ?: device.manufacturer.trim().takeIf { it.isNotBlank() }
+                when (device.statusEnum) {
+                    DeviceOwnershipStatus.PAST -> disposal ?: audioExtra ?: ""
+                    DeviceOwnershipStatus.WISHLIST -> price ?: audioExtra ?: ""
+                    DeviceOwnershipStatus.OWNED -> audioExtra ?: ""
+                }
+            }
+            device.isSmartwatch -> {
+                val watchExtra = device.watchSpecs.formatFeatureBadges().take(2).joinToString(" · ").takeIf { it.isNotBlank() }
+                    ?: device.manufacturer.trim().takeIf { it.isNotBlank() }
+                when (device.statusEnum) {
+                    DeviceOwnershipStatus.PAST -> disposal ?: watchExtra ?: ""
+                    DeviceOwnershipStatus.WISHLIST -> price ?: watchExtra ?: ""
+                    DeviceOwnershipStatus.OWNED -> watchExtra ?: ""
+                }
+            }
+            device.isPc -> {
+                val pcExtra = device.pcSpecs.formatFeatureBadges().take(2).joinToString(" · ").takeIf { it.isNotBlank() }
+                    ?: device.pcSpecs.osLabel.takeIf { it.isNotBlank() }
+                    ?: device.manufacturer.trim().takeIf { it.isNotBlank() }
+                when (device.statusEnum) {
+                    DeviceOwnershipStatus.PAST -> disposal ?: pcExtra ?: ""
+                    DeviceOwnershipStatus.WISHLIST -> price ?: pcExtra ?: ""
+                    DeviceOwnershipStatus.OWNED -> pcExtra ?: ""
+                }
+            }
+            else -> {
+                val sim = DeviceDetailSpecSplitter.cleanSimValue(device.simInfo).takeIf { it.isNotBlank() }
+                when (device.statusEnum) {
+                    DeviceOwnershipStatus.PAST -> disposal ?: sim ?: ""
+                    DeviceOwnershipStatus.WISHLIST -> price ?: sim ?: ""
+                    DeviceOwnershipStatus.OWNED -> sim ?: ""
+                }
+            }
         }
     }
 

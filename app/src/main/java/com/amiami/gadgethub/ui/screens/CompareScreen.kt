@@ -100,24 +100,36 @@ import com.amiami.gadgethub.ui.components.expressivePressScale
 import com.amiami.gadgethub.ui.components.segmentedItemShape
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
+import com.amiami.gadgethub.data.AudioSpecs
+import com.amiami.gadgethub.data.PcPortPresets
+import com.amiami.gadgethub.data.PcSpecs
+import com.amiami.gadgethub.data.WatchSpecs
+import com.amiami.gadgethub.util.AudioScoreAxis
+import com.amiami.gadgethub.util.AudioScoreSummary
 import com.amiami.gadgethub.util.CompareAnalyzer
+import com.amiami.gadgethub.util.CompareCategoryMode
 import com.amiami.gadgethub.util.CompareExportDeviceItem
 import com.amiami.gadgethub.util.CompareWeights
 import com.amiami.gadgethub.util.DeviceDetailSpecSplitter
+import com.amiami.gadgethub.util.PcScoreAxis
+import com.amiami.gadgethub.util.PcScoreSummary
 import com.amiami.gadgethub.util.ScoreAxis
 import com.amiami.gadgethub.util.ScoreWeightPreset
+import com.amiami.gadgethub.util.WatchScoreAxis
+import com.amiami.gadgethub.util.WatchScoreSummary
 import kotlin.math.roundToInt
 
 private data class CompareSpecRowDef(
     val key: String,
     val label: String,
+    val hideIfAllBlank: Boolean = false,
     val selector: (CompareSpecDraft) -> String,
 )
 
 private val CompareRows = listOf(
     CompareSpecRowDef("display", "画面") { it.displaySpec },
     CompareSpecRowDef("soc", "SoC") { it.soc },
-    CompareSpecRowDef("camera", "カメラ") { it.cameraSummary },
+    CompareSpecRowDef("camera", "カメラ", hideIfAllBlank = true) { it.cameraSummary },
     CompareSpecRowDef("memory", "メモリ/容量") { it.memoryStorage },
     CompareSpecRowDef("battery", "電池") { it.battery },
     CompareSpecRowDef("charging", "充電") { it.charging },
@@ -128,6 +140,194 @@ private val CompareRows = listOf(
     CompareSpecRowDef("price", "参考価格") { it.referencePrice },
     CompareSpecRowDef("sim", "SIM / eSIM") { it.simInfo },
     CompareSpecRowDef("water", "防水・防塵") { it.waterResistance },
+)
+
+private val AudioCompareRows = listOf(
+    CompareSpecRowDef("audio_subtype", "タイプ") { it.audioSpecs.subtypeLabel },
+    CompareSpecRowDef("audio_fit", "装着形式") { it.audioSpecs.fitTypeLabel },
+    CompareSpecRowDef("audio_driver", "ドライバー") { it.audioSpecs.driverConfig },
+    CompareSpecRowDef("audio_bt", "Bluetooth") { it.audioSpecs.formatBluetoothLabel() },
+    CompareSpecRowDef("audio_codecs", "コーデック") { it.audioSpecs.formatCodecsSummary(maxItems = 8) },
+    CompareSpecRowDef("audio_multipoint", "マルチポイント") { it.audioSpecs.multipointLabel },
+    CompareSpecRowDef("audio_anc", "ANC") { it.audioSpecs.formatAncSummary() },
+    CompareSpecRowDef("audio_ambient", "外音取り込み") { it.audioSpecs.formatAmbientSummary() },
+    CompareSpecRowDef("audio_spatial", "空間オーディオ") {
+        when (it.audioSpecs.spatialAudio) {
+            true -> "対応"
+            false -> "非対応"
+            null -> ""
+        }
+    },
+    CompareSpecRowDef("audio_batt_unit", "本体再生") { it.audioSpecs.formatUnitBatterySummary() },
+    CompareSpecRowDef("audio_batt_total", "ケース計再生") { it.audioSpecs.formatTotalBatterySummary() },
+    CompareSpecRowDef("audio_charge", "充電・Qi") { it.audioSpecs.formatChargingSummary() },
+    CompareSpecRowDef("water", "防水・防塵") { it.audioSpecs.waterResistance.ifBlank { it.waterResistance } },
+    CompareSpecRowDef("weight", "重量") { it.audioSpecs.formatWeightSummary(it.weight) },
+    CompareSpecRowDef("price", "参考価格") { it.referencePrice },
+    CompareSpecRowDef("memo", "メモ", hideIfAllBlank = true) { it.notes },
+)
+
+private val WatchCompareRows = listOf(
+    CompareSpecRowDef("watch_type", "タイプ・形状") {
+        listOfNotNull(
+            it.watchSpecs.subtypeLabel.takeIf { s -> s.isNotEmpty() },
+            it.watchSpecs.caseShapeLabel.takeIf { s -> s.isNotEmpty() },
+        ).joinToString(" · ")
+    },
+    CompareSpecRowDef("watch_case", "ケースサイズ・素材") {
+        listOfNotNull(
+            it.watchSpecs.formatCaseSizeLabel().takeIf { s -> s.isNotEmpty() },
+            it.watchSpecs.caseMaterialLabel.takeIf { s -> s.isNotEmpty() },
+            it.watchSpecs.formatThicknessLabel().takeIf { s -> s.isNotEmpty() }?.let { t -> "厚さ$t" },
+        ).joinToString(" · ")
+    },
+    CompareSpecRowDef("watch_display", "画面・輝度・AOD") {
+        listOfNotNull(
+            it.watchSpecs.formatDisplaySummary(it.displaySpec).takeIf { s -> s.isNotEmpty() },
+            when (it.watchSpecs.alwaysOnDisplay) {
+                true -> "AOD対応"
+                false -> "AOD非対応"
+                null -> null
+            },
+        ).joinToString(" · ")
+    },
+    CompareSpecRowDef("watch_os", "OS・チップ") {
+        listOfNotNull(
+            it.watchSpecs.watchOsLabel.ifEmpty { DeviceDetailSpecSplitter.cleanValue(it.osRom) }.takeIf { s -> s.isNotEmpty() },
+            DeviceDetailSpecSplitter.cleanValue(it.watchSpecs.soc).ifEmpty { DeviceDetailSpecSplitter.cleanValue(it.soc) }.takeIf { s -> s.isNotEmpty() },
+        ).joinToString(" · ")
+    },
+    CompareSpecRowDef("watch_nfc", "NFC / FeliCa") { it.watchSpecs.nfcPaymentLabel },
+    CompareSpecRowDef("watch_gps", "GPS・測位") { it.watchSpecs.gpsTypeLabel },
+    CompareSpecRowDef("watch_sensors", "健康センサー") { it.watchSpecs.formatSensorsSummary(maxItems = 6) },
+    CompareSpecRowDef("watch_conn", "LTE・Wi-Fi・通話") {
+        listOfNotNull(
+            when (it.watchSpecs.lteEsim) {
+                true -> "LTE/eSIM対応"
+                false -> "LTE非対応"
+                null -> null
+            },
+            if (it.watchSpecs.wifiSupport == true) "Wi-Fi" else null,
+            if (it.watchSpecs.bluetoothCalling == true) "BT通話" else null,
+            it.watchSpecs.formatBluetoothLabel().takeIf { s -> s.isNotEmpty() },
+        ).joinToString(" · ")
+    },
+    CompareSpecRowDef("watch_battery", "バッテリー・充電") {
+        listOfNotNull(
+            it.watchSpecs.formatBatterySummary(it.battery).takeIf { s -> s.isNotEmpty() },
+            it.watchSpecs.formatChargingSummary(it.charging).takeIf { s -> s.isNotEmpty() },
+        ).joinToString(" / ")
+    },
+    CompareSpecRowDef("water", "防水・耐衝撃") {
+        it.watchSpecs.waterDurability.ifBlank { it.waterResistance }
+    },
+    CompareSpecRowDef("weight", "重量") { it.watchSpecs.formatWeightSummary(it.weight) },
+    CompareSpecRowDef("price", "参考価格") { it.referencePrice },
+    CompareSpecRowDef("memo", "メモ", hideIfAllBlank = true) { it.notes },
+)
+
+private val PcCompareRows = listOf(
+    CompareSpecRowDef("pc_type", "タイプ・型番") {
+        listOfNotNull(
+            it.pcSpecs.subtypeShortLabel.takeIf { s -> s.isNotEmpty() },
+            DeviceDetailSpecSplitter.cleanValue(it.pcSpecs.skuModelNumber).takeIf { s -> s.isNotEmpty() },
+        ).joinToString(" · ")
+    },
+    CompareSpecRowDef("pc_cpu", "CPU・NPU") {
+        listOfNotNull(
+            it.pcSpecs.formatCpuSummary(it.soc).takeIf { s -> s.isNotEmpty() },
+            DeviceDetailSpecSplitter.cleanValue(it.pcSpecs.npuTops).takeIf { s -> s.isNotEmpty() }?.let { n ->
+                if (n.contains("TOPS", ignoreCase = true)) "NPU $n" else "NPU ${n} TOPS"
+            },
+        ).joinToString(" · ")
+    },
+    CompareSpecRowDef("pc_gpu", "GPU・VRAM") {
+        listOfNotNull(
+            it.pcSpecs.formatGpuSummary().takeIf { s -> s.isNotEmpty() },
+            DeviceDetailSpecSplitter.cleanValue(it.pcSpecs.gpuTgpWatts).takeIf { s -> s.isNotEmpty() }?.let { w ->
+                if (w.endsWith("W", ignoreCase = true)) "TGP $w" else "TGP ${w}W"
+            },
+        ).joinToString(" · ")
+    },
+    CompareSpecRowDef("pc_memory", "メモリ") {
+        listOfNotNull(
+            it.pcSpecs.formatMemorySummary(it.memoryStorage).takeIf { s -> s.isNotEmpty() },
+            it.pcSpecs.memoryUpgradeabilityEnum.takeIf { e -> e.shortLabel.isNotEmpty() }?.shortLabel,
+        ).joinToString(" · ")
+    },
+    CompareSpecRowDef("pc_storage", "ストレージ") {
+        listOfNotNull(
+            DeviceDetailSpecSplitter.cleanValue(it.pcSpecs.storageSummary).takeIf { s -> s.isNotEmpty() },
+            DeviceDetailSpecSplitter.cleanValue(it.pcSpecs.storageInterfaceSlots).takeIf { s -> s.isNotEmpty() },
+        ).joinToString(" · ")
+    },
+    CompareSpecRowDef("pc_display", "ディスプレイ", hideIfAllBlank = true) {
+        listOfNotNull(
+            it.pcSpecs.formatDisplaySummary(it.displaySpec).takeIf { s -> s.isNotEmpty() },
+            DeviceDetailSpecSplitter.cleanValue(it.pcSpecs.displayColorGamut).takeIf { s -> s.isNotEmpty() },
+            if (it.pcSpecs.displayTouch == true) "タッチ対応" else null,
+        ).joinToString(" · ")
+    },
+    CompareSpecRowDef("pc_network", "通信・LAN") {
+        it.pcSpecs.formatWirelessSummary()
+    },
+    CompareSpecRowDef("pc_ports", "ポート・拡張") {
+        listOfNotNull(
+            it.pcSpecs.formatPortsSummary(maxItems = 6).takeIf { s -> s.isNotEmpty() },
+            DeviceDetailSpecSplitter.cleanValue(it.pcSpecs.pcieExpansionNote).takeIf { s -> s.isNotEmpty() },
+        ).joinToString(" / ")
+    },
+    CompareSpecRowDef("pc_os", "OS") {
+        listOfNotNull(
+            it.pcSpecs.osLabel.ifEmpty { DeviceDetailSpecSplitter.cleanValue(it.osRom) }.takeIf { s -> s.isNotEmpty() },
+            DeviceDetailSpecSplitter.cleanValue(it.pcSpecs.dualBootMemo).takeIf { s -> s.isNotEmpty() },
+        ).joinToString(" / ")
+    },
+    CompareSpecRowDef("pc_power", "電源・電池") {
+        it.pcSpecs.formatPowerOrBatterySummary(it.battery, it.charging)
+    },
+    CompareSpecRowDef("pc_input", "入力・生体認証", hideIfAllBlank = true) {
+        listOfNotNull(
+            it.pcSpecs.keyboardLayoutLabel.takeIf { s -> s.isNotEmpty() },
+            if (it.pcSpecs.keyboardBacklight == true) "バックライト" else null,
+            it.pcSpecs.biometricsLabel.takeIf { s -> s.isNotEmpty() },
+        ).joinToString(" · ")
+    },
+    CompareSpecRowDef("pc_cooling", "冷却方式", hideIfAllBlank = true) {
+        it.pcSpecs.coolingLabel
+    },
+    CompareSpecRowDef("weight", "サイズ・重量") {
+        listOfNotNull(
+            it.pcSpecs.formatWeightSummary(it.weight).takeIf { s -> s.isNotEmpty() },
+            DeviceDetailSpecSplitter.cleanValue(it.pcSpecs.dimensionsMm).takeIf { s -> s.isNotEmpty() },
+        ).joinToString(" · ")
+    },
+    CompareSpecRowDef("price", "参考価格") { it.referencePrice },
+    CompareSpecRowDef("memo", "メモ", hideIfAllBlank = true) { it.notes },
+)
+
+private val MixedCompareRows = listOf(
+    CompareSpecRowDef("category", "カテゴリ") { it.category.label },
+    CompareSpecRowDef("manufacturer", "メーカー") { it.manufacturer },
+    CompareSpecRowDef("price", "参考価格") { it.referencePrice },
+    CompareSpecRowDef("year", "発売年・購入年") { it.releaseOrPurchaseYear },
+    CompareSpecRowDef("water", "防水・防塵") {
+        when {
+            it.isEarphones -> it.audioSpecs.waterResistance.ifBlank { it.waterResistance }
+            it.isSmartwatch -> it.watchSpecs.waterDurability.ifBlank { it.waterResistance }
+            it.isPc -> ""
+            else -> it.waterResistance
+        }
+    },
+    CompareSpecRowDef("weight", "重量") {
+        when {
+            it.isEarphones -> it.audioSpecs.formatWeightSummary(it.weight)
+            it.isSmartwatch -> it.watchSpecs.formatWeightSummary(it.weight)
+            it.isPc -> it.pcSpecs.formatWeightSummary(it.weight)
+            else -> it.weight
+        }
+    },
+    CompareSpecRowDef("memo", "メモ", hideIfAllBlank = true) { it.notes },
 )
 
 private enum class CompareAddSheetStep {
@@ -178,6 +378,9 @@ fun CompareScreen(
     var editingSlotIndex by remember { mutableStateOf<Int?>(null) }
     var addSheetStep by remember { mutableStateOf<CompareAddSheetStep?>(null) }
     var showWeightsSheet by remember { mutableStateOf(false) }
+    var showAudioScoreSheet by remember { mutableStateOf(false) }
+    var showWatchScoreSheet by remember { mutableStateOf(false) }
+    var showPcScoreSheet by remember { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(false) }
     val haptics = rememberAppHaptics()
     val context = LocalContext.current
@@ -186,9 +389,57 @@ fun CompareScreen(
         allDevices.filter { !it.isArchived }
     }
 
+    val compareMode = remember(slots) {
+        CompareAnalyzer.resolveCategoryMode(slots.map { it.spec })
+    }
+
+    val activeRowDefs = remember(compareMode) {
+        when (compareMode) {
+            CompareCategoryMode.AUDIO -> AudioCompareRows
+            CompareCategoryMode.WATCH -> WatchCompareRows
+            CompareCategoryMode.PC -> PcCompareRows
+            CompareCategoryMode.MIXED -> MixedCompareRows
+            CompareCategoryMode.MOBILE -> CompareRows
+        }
+    }
+
     val scoredSlots = remember(slots, weights) {
         slots.map { slot ->
             slot to CompareAnalyzer.computeScore(slot.spec, weights)
+        }
+    }
+
+    val audioScoredSlots = remember(slots, compareMode) {
+        if (compareMode == CompareCategoryMode.AUDIO) {
+            slots.map { slot -> slot to CompareAnalyzer.computeAudioScore(slot.spec) }
+        } else {
+            emptyList()
+        }
+    }
+
+    val watchScoredSlots = remember(slots, compareMode) {
+        if (compareMode == CompareCategoryMode.WATCH) {
+            slots.map { slot -> slot to CompareAnalyzer.computeWatchScore(slot.spec) }
+        } else {
+            emptyList()
+        }
+    }
+
+    val pcIncludeDisplayAxis = remember(slots, compareMode) {
+        if (compareMode == CompareCategoryMode.PC) {
+            CompareAnalyzer.shouldIncludePcDisplayAxis(slots.map { it.spec })
+        } else {
+            true
+        }
+    }
+
+    val pcScoredSlots = remember(slots, compareMode, pcIncludeDisplayAxis) {
+        if (compareMode == CompareCategoryMode.PC) {
+            slots.map { slot ->
+                slot to CompareAnalyzer.computePcScore(slot.spec, includeDisplayAxis = pcIncludeDisplayAxis)
+            }
+        } else {
+            emptyList()
         }
     }
 
@@ -196,10 +447,22 @@ fun CompareScreen(
         scoredSlots.maxOfOrNull { it.second.totalScore } ?: 0
     }
 
-    val evaluatedRows = remember(slots) {
-        CompareRows.mapNotNull { rowDef ->
+    val maxAudioScore = remember(audioScoredSlots) {
+        audioScoredSlots.maxOfOrNull { it.second.totalScore } ?: 0
+    }
+
+    val maxWatchScore = remember(watchScoredSlots) {
+        watchScoredSlots.maxOfOrNull { it.second.totalScore } ?: 0
+    }
+
+    val maxPcScore = remember(pcScoredSlots) {
+        pcScoredSlots.maxOfOrNull { it.second.totalScore } ?: 0
+    }
+
+    val evaluatedRows = remember(slots, activeRowDefs) {
+        activeRowDefs.mapNotNull { rowDef ->
             val rawValues = slots.map { rowDef.selector(it.spec).trim() }
-            if (rowDef.key == "camera" && rawValues.all { it.isEmpty() }) {
+            if (rowDef.hideIfAllBlank && rawValues.all { it.isEmpty() }) {
                 null
             } else {
                 val hasDiff = CompareAnalyzer.hasMeaningfulDifference(rowDef.key, rawValues)
@@ -243,12 +506,14 @@ fun CompareScreen(
                             modifier = Modifier.testTag("compare_export_image_action"),
                         )
                     }
-                    ExpressiveTopBarIconButton(
-                        icon = AppIcons.Tune,
-                        contentDescription = "重視度を調整",
-                        onClick = { showWeightsSheet = true },
-                        modifier = Modifier.testTag("compare_weights_action"),
-                    )
+                    if (compareMode == CompareCategoryMode.MOBILE) {
+                        ExpressiveTopBarIconButton(
+                            icon = AppIcons.Tune,
+                            contentDescription = "重視度を調整",
+                            onClick = { showWeightsSheet = true },
+                            modifier = Modifier.testTag("compare_weights_action"),
+                        )
+                    }
                     SettingsGearActionButton(
                         onClick = onOpenSettings,
                         modifier = Modifier.testTag("compare_settings_action"),
@@ -447,109 +712,483 @@ fun CompareScreen(
                             }
                         }
 
-                        // Weighted Score Comparison
-                        item(key = "score_comparison_block") {
-                            var scoreRevealed by remember { mutableStateOf(false) }
-                            LaunchedEffect(Unit) { scoreRevealed = true }
-                            val scoreCardInteraction = remember { MutableInteractionSource() }
-
-                            Surface(
-                                onClick = { showWeightsSheet = true },
-                                interactionSource = scoreCardInteraction,
-                                shape = MaterialTheme.shapes.extraLarge,
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .expressivePressScale(scoreCardInteraction, pressedScale = 0.98f)
-                                    .testTag("compare_weighted_score_panel"),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                        // Category-aware score or mixed-category banner
+                        when (compareMode) {
+                            CompareCategoryMode.MIXED -> {
+                                item(key = "compare_mixed_category_banner") {
+                                    Surface(
+                                        shape = MaterialTheme.shapes.large,
+                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("compare_mixed_category_banner"),
                                     ) {
-                                        Text(
-                                            text = "総合スコア",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
                                         Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         ) {
                                             Icon(
-                                                imageVector = AppIcons.Tune,
+                                                imageVector = AppIcons.CompareArrows,
                                                 contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(16.dp),
+                                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.size(18.dp),
                                             )
                                             Text(
-                                                text = "重視度を調整",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.primary,
+                                                text = "カテゴリが異なります（共通項目のみ比較）",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
                                             )
                                         }
                                     }
+                                }
+                            }
 
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            CompareCategoryMode.AUDIO -> {
+                                item(key = "audio_score_comparison_block") {
+                                    var scoreRevealed by remember { mutableStateOf(false) }
+                                    LaunchedEffect(Unit) { scoreRevealed = true }
+                                    val scoreCardInteraction = remember { MutableInteractionSource() }
+
+                                    Surface(
+                                        onClick = { showAudioScoreSheet = true },
+                                        interactionSource = scoreCardInteraction,
+                                        shape = MaterialTheme.shapes.extraLarge,
+                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .expressivePressScale(scoreCardInteraction, pressedScale = 0.98f)
+                                            .testTag("compare_audio_score_panel"),
                                     ) {
-                                        scoredSlots.forEachIndexed { idx, (_, summary) ->
-                                            val isWinner = summary.totalScore > 0 && summary.totalScore == maxScore
-                                            val targetFraction = (summary.totalScore / 100f).coerceIn(0f, 1f)
-                                            val animatedScore by animateIntAsState(
-                                                targetValue = if (scoreRevealed) summary.totalScore else 0,
-                                                animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
-                                                label = "score_int_spring_$idx",
-                                            )
-                                            val animatedFraction by animateFloatAsState(
-                                                targetValue = if (scoreRevealed) targetFraction else 0f,
-                                                animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
-                                                label = "flat_score_bar_$idx",
-                                            )
-                                            val barColor = if (isWinner) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                                            }
-                                            val scoreColor = if (isWinner) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            }
-
-                                            Column(
-                                                modifier = Modifier.weight(1f),
-                                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
                                             ) {
                                                 Text(
-                                                    text = "${animatedScore.coerceAtLeast(0)}",
-                                                    style = MaterialTheme.typography.headlineMedium.copy(
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontFeatureSettings = "tnum",
-                                                    ),
-                                                    color = scoreColor,
-                                                    modifier = Modifier.testTag("compare_score_value_$idx"),
+                                                    text = "オーディオ総合スコア",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height(9.dp)
-                                                        .clip(CircleShape)
-                                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                                 ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth(animatedFraction.coerceIn(0f, 1f))
-                                                            .fillMaxHeight()
-                                                            .clip(CircleShape)
-                                                            .background(barColor),
+                                                    Icon(
+                                                        imageVector = AppIcons.GraphicEq,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(16.dp),
                                                     )
+                                                    Text(
+                                                        text = "7軸の内訳",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                    )
+                                                }
+                                            }
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                audioScoredSlots.forEachIndexed { idx, (_, summary) ->
+                                                    val isWinner = summary.totalScore > 0 && summary.totalScore == maxAudioScore
+                                                    val targetFraction = (summary.totalScore / 100f).coerceIn(0f, 1f)
+                                                    val animatedScore by animateIntAsState(
+                                                        targetValue = if (scoreRevealed) summary.totalScore else 0,
+                                                        animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
+                                                        label = "audio_score_int_$idx",
+                                                    )
+                                                    val animatedFraction by animateFloatAsState(
+                                                        targetValue = if (scoreRevealed) targetFraction else 0f,
+                                                        animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
+                                                        label = "audio_score_bar_$idx",
+                                                    )
+                                                    val barColor = if (isWinner) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                                    }
+                                                    val scoreColor = if (isWinner) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    }
+
+                                                    Column(
+                                                        modifier = Modifier.weight(1f),
+                                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = "${animatedScore.coerceAtLeast(0)}",
+                                                            style = MaterialTheme.typography.headlineMedium.copy(
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontFeatureSettings = "tnum",
+                                                            ),
+                                                            color = scoreColor,
+                                                            modifier = Modifier.testTag("compare_audio_score_value_$idx"),
+                                                        )
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .height(9.dp)
+                                                                .clip(CircleShape)
+                                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                                        ) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth(animatedFraction.coerceIn(0f, 1f))
+                                                                    .fillMaxHeight()
+                                                                    .clip(CircleShape)
+                                                                    .background(barColor),
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            CompareCategoryMode.WATCH -> {
+                                item(key = "watch_score_comparison_block") {
+                                    var scoreRevealed by remember { mutableStateOf(false) }
+                                    LaunchedEffect(Unit) { scoreRevealed = true }
+                                    val scoreCardInteraction = remember { MutableInteractionSource() }
+
+                                    Surface(
+                                        onClick = { showWatchScoreSheet = true },
+                                        interactionSource = scoreCardInteraction,
+                                        shape = MaterialTheme.shapes.extraLarge,
+                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .expressivePressScale(scoreCardInteraction, pressedScale = 0.98f)
+                                            .testTag("compare_watch_score_panel"),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Text(
+                                                    text = "ウォッチ総合スコア",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = AppIcons.Watch,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                    Text(
+                                                        text = "7軸の内訳",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                    )
+                                                }
+                                            }
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                watchScoredSlots.forEachIndexed { idx, (_, summary) ->
+                                                    val isWinner = summary.totalScore > 0 && summary.totalScore == maxWatchScore
+                                                    val targetFraction = (summary.totalScore / 100f).coerceIn(0f, 1f)
+                                                    val animatedScore by animateIntAsState(
+                                                        targetValue = if (scoreRevealed) summary.totalScore else 0,
+                                                        animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
+                                                        label = "watch_score_int_$idx",
+                                                    )
+                                                    val animatedFraction by animateFloatAsState(
+                                                        targetValue = if (scoreRevealed) targetFraction else 0f,
+                                                        animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
+                                                        label = "watch_score_bar_$idx",
+                                                    )
+                                                    val barColor = if (isWinner) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                                    }
+                                                    val scoreColor = if (isWinner) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    }
+
+                                                    Column(
+                                                        modifier = Modifier.weight(1f),
+                                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = "${animatedScore.coerceAtLeast(0)}",
+                                                            style = MaterialTheme.typography.headlineMedium.copy(
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontFeatureSettings = "tnum",
+                                                            ),
+                                                            color = scoreColor,
+                                                            modifier = Modifier.testTag("compare_watch_score_value_$idx"),
+                                                        )
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .height(9.dp)
+                                                                .clip(CircleShape)
+                                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                                        ) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth(animatedFraction.coerceIn(0f, 1f))
+                                                                    .fillMaxHeight()
+                                                                    .clip(CircleShape)
+                                                                    .background(barColor),
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            CompareCategoryMode.PC -> {
+                                item(key = "pc_score_comparison_block") {
+                                    var scoreRevealed by remember { mutableStateOf(false) }
+                                    LaunchedEffect(Unit) { scoreRevealed = true }
+                                    val scoreCardInteraction = remember { MutableInteractionSource() }
+                                    val axisCount = if (pcIncludeDisplayAxis) 7 else 6
+
+                                    Surface(
+                                        onClick = { showPcScoreSheet = true },
+                                        interactionSource = scoreCardInteraction,
+                                        shape = MaterialTheme.shapes.extraLarge,
+                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .expressivePressScale(scoreCardInteraction, pressedScale = 0.98f)
+                                            .testTag("compare_pc_score_panel"),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Text(
+                                                    text = "PC総合スコア",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = AppIcons.Laptop,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                    Text(
+                                                        text = "${axisCount}軸の内訳",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                    )
+                                                }
+                                            }
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                pcScoredSlots.forEachIndexed { idx, (_, summary) ->
+                                                    val isWinner = summary.totalScore > 0 && summary.totalScore == maxPcScore
+                                                    val targetFraction = (summary.totalScore / 100f).coerceIn(0f, 1f)
+                                                    val animatedScore by animateIntAsState(
+                                                        targetValue = if (scoreRevealed) summary.totalScore else 0,
+                                                        animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
+                                                        label = "pc_score_int_$idx",
+                                                    )
+                                                    val animatedFraction by animateFloatAsState(
+                                                        targetValue = if (scoreRevealed) targetFraction else 0f,
+                                                        animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
+                                                        label = "pc_score_bar_$idx",
+                                                    )
+                                                    val barColor = if (isWinner) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                                    }
+                                                    val scoreColor = if (isWinner) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    }
+
+                                                    Column(
+                                                        modifier = Modifier.weight(1f),
+                                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = "${animatedScore.coerceAtLeast(0)}",
+                                                            style = MaterialTheme.typography.headlineMedium.copy(
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontFeatureSettings = "tnum",
+                                                            ),
+                                                            color = scoreColor,
+                                                            modifier = Modifier.testTag("compare_pc_score_value_$idx"),
+                                                        )
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .height(9.dp)
+                                                                .clip(CircleShape)
+                                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                                        ) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth(animatedFraction.coerceIn(0f, 1f))
+                                                                    .fillMaxHeight()
+                                                                    .clip(CircleShape)
+                                                                    .background(barColor),
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            CompareCategoryMode.MOBILE -> {
+                                // Weighted Score Comparison
+                                item(key = "score_comparison_block") {
+                                    var scoreRevealed by remember { mutableStateOf(false) }
+                                    LaunchedEffect(Unit) { scoreRevealed = true }
+                                    val scoreCardInteraction = remember { MutableInteractionSource() }
+
+                                    Surface(
+                                        onClick = { showWeightsSheet = true },
+                                        interactionSource = scoreCardInteraction,
+                                        shape = MaterialTheme.shapes.extraLarge,
+                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .expressivePressScale(scoreCardInteraction, pressedScale = 0.98f)
+                                            .testTag("compare_weighted_score_panel"),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Text(
+                                                    text = "総合スコア",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = AppIcons.Tune,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                    Text(
+                                                        text = "重視度を調整",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                    )
+                                                }
+                                            }
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                scoredSlots.forEachIndexed { idx, (_, summary) ->
+                                                    val isWinner = summary.totalScore > 0 && summary.totalScore == maxScore
+                                                    val targetFraction = (summary.totalScore / 100f).coerceIn(0f, 1f)
+                                                    val animatedScore by animateIntAsState(
+                                                        targetValue = if (scoreRevealed) summary.totalScore else 0,
+                                                        animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
+                                                        label = "score_int_spring_$idx",
+                                                    )
+                                                    val animatedFraction by animateFloatAsState(
+                                                        targetValue = if (scoreRevealed) targetFraction else 0f,
+                                                        animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
+                                                        label = "flat_score_bar_$idx",
+                                                    )
+                                                    val barColor = if (isWinner) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                                    }
+                                                    val scoreColor = if (isWinner) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    }
+
+                                                    Column(
+                                                        modifier = Modifier.weight(1f),
+                                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = "${animatedScore.coerceAtLeast(0)}",
+                                                            style = MaterialTheme.typography.headlineMedium.copy(
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontFeatureSettings = "tnum",
+                                                            ),
+                                                            color = scoreColor,
+                                                            modifier = Modifier.testTag("compare_score_value_$idx"),
+                                                        )
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .height(9.dp)
+                                                                .clip(CircleShape)
+                                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                                        ) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth(animatedFraction.coerceIn(0f, 1f))
+                                                                    .fillMaxHeight()
+                                                                    .clip(CircleShape)
+                                                                    .background(barColor),
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -660,11 +1299,37 @@ fun CompareScreen(
                                                         CompareAnalyzer.formatCellDisplay(rowDef.key, it)
                                                     }
                                                 }
-                                            val summaryText = CompareAnalyzer.formatComparisonClipboardText(
-                                                scoredSpecs = scoredSlots.map { it.first.spec to it.second },
-                                                highlights = differenceHighlights,
-                                                diffRows = diffRows,
-                                            )
+                                            val summaryText = when (compareMode) {
+                                                CompareCategoryMode.MOBILE -> CompareAnalyzer.formatComparisonClipboardText(
+                                                    scoredSpecs = scoredSlots.map { it.first.spec to it.second },
+                                                    highlights = differenceHighlights,
+                                                    diffRows = diffRows,
+                                                )
+                                                CompareCategoryMode.AUDIO -> CompareAnalyzer.formatFlexibleComparisonClipboardText(
+                                                    specsWithScores = audioScoredSlots.map { it.first.spec to it.second.totalScore },
+                                                    highlights = differenceHighlights,
+                                                    diffRows = diffRows,
+                                                    headerTitle = "【イヤホン比較サマリー】",
+                                                )
+                                                CompareCategoryMode.WATCH -> CompareAnalyzer.formatFlexibleComparisonClipboardText(
+                                                    specsWithScores = watchScoredSlots.map { it.first.spec to it.second.totalScore },
+                                                    highlights = differenceHighlights,
+                                                    diffRows = diffRows,
+                                                    headerTitle = "【スマートウォッチ比較サマリー】",
+                                                )
+                                                CompareCategoryMode.PC -> CompareAnalyzer.formatFlexibleComparisonClipboardText(
+                                                    specsWithScores = pcScoredSlots.map { it.first.spec to it.second.totalScore },
+                                                    highlights = differenceHighlights,
+                                                    diffRows = diffRows,
+                                                    headerTitle = "【パソコン比較サマリー】",
+                                                )
+                                                CompareCategoryMode.MIXED -> CompareAnalyzer.formatFlexibleComparisonClipboardText(
+                                                    specsWithScores = slots.map { it.spec to null },
+                                                    highlights = differenceHighlights,
+                                                    diffRows = diffRows,
+                                                    headerTitle = "【ガジェット比較サマリー（共通項目）】",
+                                                )
+                                            }
                                             if (summaryText.isNotEmpty()) {
                                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                                 clipboard?.setPrimaryClip(
@@ -699,7 +1364,7 @@ fun CompareScreen(
                                         }
                                     }
                                     Text(
-                                        text = "${visibleRows.size}/${CompareRows.size}",
+                                        text = "${visibleRows.size}/${evaluatedRows.size}",
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontFeatureSettings = "tnum",
                                         ),
@@ -765,7 +1430,7 @@ fun CompareScreen(
                                                     ) {
                                                         DeviceArtwork(
                                                             imagePath = linkedDevice?.imagePath.orEmpty(),
-                                                            category = linkedDevice?.categoryEnum ?: DeviceCategory.SMARTPHONE,
+                                                            category = linkedDevice?.categoryEnum ?: slot.spec.category,
                                                             colorHex = linkedDevice?.colorHex ?: 0xFF5D6670L,
                                                             contentDescription = null,
                                                             containerWidth = 22.dp,
@@ -1057,8 +1722,8 @@ fun CompareScreen(
         }
     }
 
-    // Bottom sheet for 8-axis priority adjustment
-    if (showWeightsSheet) {
+    // Bottom sheet for 8-axis priority adjustment (Mobile mode)
+    if (showWeightsSheet && compareMode == CompareCategoryMode.MOBILE) {
         WeightedScoreSheet(
             scoredSlots = scoredSlots,
             weights = weights,
@@ -1066,6 +1731,31 @@ fun CompareScreen(
             onApplyWeights = onApplyWeights,
             onReset = onResetCompare,
             onDismiss = { showWeightsSheet = false },
+        )
+    }
+
+    // Bottom sheet for 7-axis Audio score breakdown (Audio mode)
+    if (showAudioScoreSheet && compareMode == CompareCategoryMode.AUDIO) {
+        AudioScoreBreakdownSheet(
+            audioScoredSlots = audioScoredSlots,
+            onDismiss = { showAudioScoreSheet = false },
+        )
+    }
+
+    // Bottom sheet for 7-axis Smartwatch score breakdown (Watch mode)
+    if (showWatchScoreSheet && compareMode == CompareCategoryMode.WATCH) {
+        WatchScoreBreakdownSheet(
+            watchScoredSlots = watchScoredSlots,
+            onDismiss = { showWatchScoreSheet = false },
+        )
+    }
+
+    // Bottom sheet for 6/7-axis PC score breakdown (PC mode)
+    if (showPcScoreSheet && compareMode == CompareCategoryMode.PC) {
+        PcScoreBreakdownSheet(
+            pcScoredSlots = pcScoredSlots,
+            includeDisplayAxis = pcIncludeDisplayAxis,
+            onDismiss = { showPcScoreSheet = false },
         )
     }
 
@@ -1137,7 +1827,7 @@ private fun CompareHeaderCard(
                 val matchedDevice = allDevices.firstOrNull {
                     it.id == slot.selectedDeviceId || it.name == slot.spec.name
                 }
-                val silhouetteCategory = matchedDevice?.categoryEnum ?: DeviceCategory.SMARTPHONE
+                val silhouetteCategory = matchedDevice?.categoryEnum ?: slot.spec.category
                 val silhouetteColor = matchedDevice?.colorHex ?: 0xFF687280L
 
                 val slotInteraction = remember { MutableInteractionSource() }
@@ -1566,12 +2256,29 @@ private fun DevicePickerList(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        val sub = listOfNotNull(
-                            device.statusEnum.label,
-                            device.osRom.takeIf { it.isNotBlank() },
-                            CompareAnalyzer.stripVerificationSuffix(device.memoryStorage)
-                                .takeIf { it.isNotBlank() && it != "未確認" },
-                        ).joinToString(" · ")
+                        val sub = when {
+                            device.isEarphones -> listOfNotNull(
+                                device.statusEnum.label,
+                                device.audioSpecs.formatCardSubtitle(device.waterResistance).takeIf { it.isNotBlank() },
+                            ).joinToString(" · ")
+
+                            device.isSmartwatch -> listOfNotNull(
+                                device.statusEnum.label,
+                                device.watchSpecs.formatCardSubtitle(device.osRom, device.waterResistance).takeIf { it.isNotBlank() },
+                            ).joinToString(" · ")
+
+                            device.isPc -> listOfNotNull(
+                                device.statusEnum.label,
+                                device.pcSpecs.formatCardSubtitle(device.soc, device.memoryStorage).takeIf { it.isNotBlank() },
+                            ).joinToString(" · ")
+
+                            else -> listOfNotNull(
+                                device.statusEnum.label,
+                                device.osRom.takeIf { it.isNotBlank() },
+                                CompareAnalyzer.stripVerificationSuffix(device.memoryStorage)
+                                    .takeIf { it.isNotBlank() && it != "未確認" },
+                            ).joinToString(" · ")
+                        }
                         Text(
                             text = sub,
                             style = MaterialTheme.typography.bodySmall,
@@ -2074,6 +2781,117 @@ private fun formatCompareCellText(rowKey: String, rawValue: String): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+private fun AudioScoreBreakdownSheet(
+    audioScoredSlots: List<Pair<CompareSlotState, AudioScoreSummary>>,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val maxScore = audioScoredSlots.maxOfOrNull { it.second.totalScore } ?: 0
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "オーディオ 7軸スコア内訳",
+                style = MaterialTheme.typography.titleLarge,
+            )
+
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    audioScoredSlots.forEach { (slot, summary) ->
+                        val isWinner = summary.totalScore > 0 && summary.totalScore == maxScore
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = slot.spec.name.ifBlank { "未選択" },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${summary.totalScore}点",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = if (isWinner) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                AudioScoreAxis.entries.forEachIndexed { idx, axis ->
+                    val maxAxis = audioScoredSlots.maxOfOrNull { it.second.axisScores[axis] ?: 0 } ?: 0
+                    Surface(
+                        shape = segmentedItemShape(idx, AudioScoreAxis.entries.size),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = axis.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(0.38f),
+                            )
+                            audioScoredSlots.forEach { (_, summary) ->
+                                val score = summary.axisScores[axis] ?: 0
+                                val isAxisWinner = score > 0 && score == maxAxis &&
+                                    audioScoredSlots.map { it.second.axisScores[axis] ?: 0 }.distinct().size > 1
+                                Text(
+                                    text = "${score}",
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = if (isAxisWinner) FontWeight.Bold else FontWeight.Medium,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = if (isAxisWinner) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.weight(0.62f / audioScoredSlots.size.coerceAtLeast(1)),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun ManualSpecEditorSheet(
     slotNumber: Int,
     initialSpec: CompareSpecDraft,
@@ -2096,6 +2914,37 @@ private fun ManualSpecEditorSheet(
     var waterResistance by remember(initialSpec) { mutableStateOf(initialSpec.waterResistance) }
     var cameraRear by remember(initialSpec) { mutableStateOf(initialSpec.cameraRear) }
     var cameraFront by remember(initialSpec) { mutableStateOf(initialSpec.cameraFront) }
+
+    // Audio fields for Earphone compare slots
+    var audioSubtype by remember(initialSpec) { mutableStateOf(initialSpec.audioSpecs.subtypeLabel) }
+    var audioDriver by remember(initialSpec) { mutableStateOf(initialSpec.audioSpecs.driverConfig) }
+    var audioBluetooth by remember(initialSpec) { mutableStateOf(initialSpec.audioSpecs.bluetoothVersion) }
+    var audioCodecs by remember(initialSpec) { mutableStateOf(initialSpec.audioSpecs.codecs.joinToString(", ")) }
+    var audioAnc by remember(initialSpec) { mutableStateOf(initialSpec.audioSpecs.ancMaxDb.ifBlank { initialSpec.audioSpecs.ancTypeEnum.takeIf { it.name != "UNSET" }?.label.orEmpty() }) }
+    var audioUnitBatt by remember(initialSpec) { mutableStateOf(initialSpec.audioSpecs.batteryUnitAncOn.ifBlank { initialSpec.audioSpecs.batteryUnitAncOff }) }
+    var audioTotalBatt by remember(initialSpec) { mutableStateOf(initialSpec.audioSpecs.batteryTotalAncOn.ifBlank { initialSpec.audioSpecs.batteryTotalAncOff }) }
+    var audioUnitWeight by remember(initialSpec) { mutableStateOf(initialSpec.audioSpecs.weightUnitGrams.ifBlank { initialSpec.weight }) }
+
+    // Watch fields for Smartwatch compare slots
+    var watchOs by remember(initialSpec) { mutableStateOf(initialSpec.watchSpecs.watchOsLabel.ifBlank { initialSpec.osRom }) }
+    var watchCaseSize by remember(initialSpec) { mutableStateOf(initialSpec.watchSpecs.caseSizeMm) }
+    var watchCaseMaterial by remember(initialSpec) { mutableStateOf(initialSpec.watchSpecs.caseMaterialLabel) }
+    var watchDisplay by remember(initialSpec) { mutableStateOf(initialSpec.watchSpecs.formatDisplaySummary(initialSpec.displaySpec)) }
+    var watchNfc by remember(initialSpec) { mutableStateOf(initialSpec.watchSpecs.nfcPaymentLabel) }
+    var watchGps by remember(initialSpec) { mutableStateOf(initialSpec.watchSpecs.gpsTypeLabel) }
+    var watchBattery by remember(initialSpec) { mutableStateOf(initialSpec.watchSpecs.batteryTypical.ifBlank { initialSpec.battery }) }
+    var watchWeight by remember(initialSpec) { mutableStateOf(initialSpec.watchSpecs.weightBodyGrams.ifBlank { initialSpec.weight }) }
+
+    // PC fields for PC compare slots
+    var pcSubtype by remember(initialSpec) { mutableStateOf(initialSpec.pcSpecs.subtypeLabel) }
+    var pcCpu by remember(initialSpec) { mutableStateOf(initialSpec.pcSpecs.cpuModel.ifBlank { initialSpec.soc }) }
+    var pcGpu by remember(initialSpec) { mutableStateOf(initialSpec.pcSpecs.gpuModel) }
+    var pcRam by remember(initialSpec) { mutableStateOf(initialSpec.pcSpecs.memoryCapacityGb) }
+    var pcStorage by remember(initialSpec) { mutableStateOf(initialSpec.pcSpecs.storageSummary) }
+    var pcDisplay by remember(initialSpec) { mutableStateOf(initialSpec.pcSpecs.formatDisplaySummary(initialSpec.displaySpec)) }
+    var pcOs by remember(initialSpec) { mutableStateOf(initialSpec.pcSpecs.osLabel.ifBlank { initialSpec.osRom }) }
+    var pcPorts by remember(initialSpec) { mutableStateOf(initialSpec.pcSpecs.ports.joinToString(", ")) }
+    var pcWeight by remember(initialSpec) { mutableStateOf(initialSpec.pcSpecs.weightLabel.ifBlank { initialSpec.weight }) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -2122,117 +2971,353 @@ private fun ManualSpecEditorSheet(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
-                value = displaySpec,
-                onValueChange = { displaySpec = it },
-                label = { Text("画面") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = soc,
-                onValueChange = { soc = it },
-                label = { Text("SoC") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+
+            if (initialSpec.isEarphones) {
                 OutlinedTextField(
-                    value = memoryStorage,
-                    onValueChange = { memoryStorage = it },
-                    label = { Text("メモリ / 容量") },
+                    value = audioSubtype,
+                    onValueChange = { audioSubtype = it },
+                    label = { Text("タイプ（完全ワイヤレス / 有線 / ヘッドホン等）") },
                     singleLine = true,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
-                    value = battery,
-                    onValueChange = { battery = it },
-                    label = { Text("電池") },
+                    value = audioDriver,
+                    onValueChange = { audioDriver = it },
+                    label = { Text("ドライバー構成") },
                     singleLine = true,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = audioBluetooth,
+                        onValueChange = { audioBluetooth = it },
+                        label = { Text("Bluetooth") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = audioAnc,
+                        onValueChange = { audioAnc = it },
+                        label = { Text("ANC / 最大dB") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 OutlinedTextField(
-                    value = charging,
-                    onValueChange = { charging = it },
-                    label = { Text("充電") },
+                    value = audioCodecs,
+                    onValueChange = { audioCodecs = it },
+                    label = { Text("対応コーデック（カンマ区切り）") },
+                    placeholder = { Text("例: SBC, AAC, LDAC") },
                     singleLine = true,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = weight,
-                    onValueChange = { weight = it },
-                    label = { Text("重さ") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = felicaSupport,
-                    onValueChange = { felicaSupport = it },
-                    label = { Text("FeliCa") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedTextField(
-                    value = speaker,
-                    onValueChange = { speaker = it },
-                    label = { Text("スピーカー") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = osRom,
-                    onValueChange = { osRom = it },
-                    label = { Text("OS / ROM") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = audioUnitBatt,
+                        onValueChange = { audioUnitBatt = it },
+                        label = { Text("本体再生時間") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = audioTotalBatt,
+                        onValueChange = { audioTotalBatt = it },
+                        label = { Text("ケース計再生時間") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = waterResistance,
+                        onValueChange = { waterResistance = it },
+                        label = { Text("防水・防塵") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = audioUnitWeight,
+                        onValueChange = { audioUnitWeight = it },
+                        label = { Text("本体重量") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 OutlinedTextField(
                     value = referencePrice,
                     onValueChange = { referencePrice = it },
                     label = { Text("参考価格") },
                     singleLine = true,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            } else if (initialSpec.isSmartwatch) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = watchOs,
+                        onValueChange = { watchOs = it },
+                        label = { Text("OS") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = watchCaseSize,
+                        onValueChange = { watchCaseSize = it },
+                        label = { Text("ケースサイズ (mm)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 OutlinedTextField(
-                    value = simInfo,
-                    onValueChange = { simInfo = it },
-                    label = { Text("SIM / eSIM") },
+                    value = watchCaseMaterial,
+                    onValueChange = { watchCaseMaterial = it },
+                    label = { Text("ケース素材") },
                     singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedTextField(
-                    value = waterResistance,
-                    onValueChange = { waterResistance = it },
-                    label = { Text("防水・防塵") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = cameraRear,
-                    onValueChange = { cameraRear = it },
-                    label = { Text("背面カメラ") },
-                    placeholder = { Text("例: 50MP + 8MP") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
-                    value = cameraFront,
-                    onValueChange = { cameraFront = it },
-                    label = { Text("前面カメラ") },
-                    placeholder = { Text("例: 32MP") },
+                    value = watchDisplay,
+                    onValueChange = { watchDisplay = it },
+                    label = { Text("ディスプレイ") },
                     singleLine = true,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = watchNfc,
+                        onValueChange = { watchNfc = it },
+                        label = { Text("NFC / FeliCa") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = watchGps,
+                        onValueChange = { watchGps = it },
+                        label = { Text("GPS") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = watchBattery,
+                        onValueChange = { watchBattery = it },
+                        label = { Text("バッテリー駆動") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = waterResistance,
+                        onValueChange = { waterResistance = it },
+                        label = { Text("防水・耐久") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = watchWeight,
+                        onValueChange = { watchWeight = it },
+                        label = { Text("重量") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = referencePrice,
+                        onValueChange = { referencePrice = it },
+                        label = { Text("参考価格") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            } else if (initialSpec.isPc) {
+                OutlinedTextField(
+                    value = pcSubtype,
+                    onValueChange = { pcSubtype = it },
+                    label = { Text("PCタイプ（ノートPC / デスクトップ / ミニPC等）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = pcCpu,
+                    onValueChange = { pcCpu = it },
+                    label = { Text("CPU") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = pcGpu,
+                    onValueChange = { pcGpu = it },
+                    label = { Text("GPU") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = pcRam,
+                        onValueChange = { pcRam = it },
+                        label = { Text("メモリ (GB)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = pcStorage,
+                        onValueChange = { pcStorage = it },
+                        label = { Text("ストレージ") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                OutlinedTextField(
+                    value = pcDisplay,
+                    onValueChange = { pcDisplay = it },
+                    label = { Text("ディスプレイ（任意）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = pcPorts,
+                    onValueChange = { pcPorts = it },
+                    label = { Text("主要ポート（カンマ区切り）") },
+                    placeholder = { Text("例: USB4, Thunderbolt 4, HDMI") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = pcOs,
+                        onValueChange = { pcOs = it },
+                        label = { Text("OS") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = pcWeight,
+                        onValueChange = { pcWeight = it },
+                        label = { Text("重量") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                OutlinedTextField(
+                    value = referencePrice,
+                    onValueChange = { referencePrice = it },
+                    label = { Text("参考価格") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                OutlinedTextField(
+                    value = displaySpec,
+                    onValueChange = { displaySpec = it },
+                    label = { Text("画面") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = soc,
+                    onValueChange = { soc = it },
+                    label = { Text("SoC") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = memoryStorage,
+                        onValueChange = { memoryStorage = it },
+                        label = { Text("メモリ / 容量") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = battery,
+                        onValueChange = { battery = it },
+                        label = { Text("電池") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = charging,
+                        onValueChange = { charging = it },
+                        label = { Text("充電") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = weight,
+                        onValueChange = { weight = it },
+                        label = { Text("重さ") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = felicaSupport,
+                        onValueChange = { felicaSupport = it },
+                        label = { Text("FeliCa") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = speaker,
+                        onValueChange = { speaker = it },
+                        label = { Text("スピーカー") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = osRom,
+                        onValueChange = { osRom = it },
+                        label = { Text("OS / ROM") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = referencePrice,
+                        onValueChange = { referencePrice = it },
+                        label = { Text("参考価格") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = simInfo,
+                        onValueChange = { simInfo = it },
+                        label = { Text("SIM / eSIM") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = waterResistance,
+                        onValueChange = { waterResistance = it },
+                        label = { Text("防水・防塵") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = cameraRear,
+                        onValueChange = { cameraRear = it },
+                        label = { Text("背面カメラ") },
+                        placeholder = { Text("例: 50MP + 8MP") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = cameraFront,
+                        onValueChange = { cameraFront = it },
+                        label = { Text("前面カメラ") },
+                        placeholder = { Text("例: 32MP") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
 
             Spacer(Modifier.height(6.dp))
@@ -2249,25 +3334,106 @@ private fun ManualSpecEditorSheet(
                 }
                 Button(
                     onClick = {
-                        onSave(
-                            initialSpec.copy(
-                                name = name.trim(),
-                                displaySpec = displaySpec.trim(),
-                                soc = soc.trim(),
-                                memoryStorage = memoryStorage.trim(),
-                                battery = battery.trim(),
-                                charging = charging.trim(),
-                                weight = weight.trim(),
-                                felicaSupport = felicaSupport.trim(),
-                                speaker = speaker.trim(),
-                                osRom = osRom.trim(),
-                                referencePrice = referencePrice.trim(),
-                                simInfo = simInfo.trim(),
+                        if (initialSpec.isEarphones) {
+                            val parsedCodecs = audioCodecs
+                                .split(",", "/", "、")
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() }
+                            val updatedAudio = initialSpec.audioSpecs.copy(
+                                subtype = audioSubtype.trim(),
+                                driverConfig = audioDriver.trim(),
+                                bluetoothVersion = audioBluetooth.trim(),
+                                codecs = parsedCodecs,
+                                ancType = if (audioAnc.trim().isNotEmpty() && initialSpec.audioSpecs.ancType.isBlank()) {
+                                    "SUPPORTED"
+                                } else {
+                                    initialSpec.audioSpecs.ancType
+                                },
+                                ancMaxDb = audioAnc.trim(),
+                                batteryUnitAncOn = audioUnitBatt.trim(),
+                                batteryTotalAncOn = audioTotalBatt.trim(),
                                 waterResistance = waterResistance.trim(),
-                                cameraRear = cameraRear.trim(),
-                                cameraFront = cameraFront.trim(),
-                            ),
-                        )
+                                weightUnitGrams = audioUnitWeight.trim(),
+                            )
+                            onSave(
+                                initialSpec.copy(
+                                    name = name.trim(),
+                                    referencePrice = referencePrice.trim(),
+                                    waterResistance = waterResistance.trim(),
+                                    weight = updatedAudio.formatWeightSummary(audioUnitWeight.trim()),
+                                    audioSpecs = updatedAudio,
+                                ),
+                            )
+                        } else if (initialSpec.isSmartwatch) {
+                            val updatedWatch = initialSpec.watchSpecs.copy(
+                                watchOs = watchOs.trim(),
+                                caseSizeMm = watchCaseSize.trim(),
+                                caseMaterial = watchCaseMaterial.trim(),
+                                nfcPayment = watchNfc.trim(),
+                                gpsType = watchGps.trim(),
+                                batteryTypical = watchBattery.trim(),
+                                waterDurability = waterResistance.trim(),
+                                weightBodyGrams = watchWeight.trim(),
+                            )
+                            onSave(
+                                initialSpec.copy(
+                                    name = name.trim(),
+                                    osRom = watchOs.trim(),
+                                    displaySpec = watchDisplay.trim(),
+                                    battery = watchBattery.trim(),
+                                    waterResistance = waterResistance.trim(),
+                                    weight = updatedWatch.formatWeightSummary(watchWeight.trim()),
+                                    referencePrice = referencePrice.trim(),
+                                    watchSpecs = updatedWatch,
+                                ),
+                            )
+                        } else if (initialSpec.isPc) {
+                            val parsedPorts = PcPortPresets.normalizeList(
+                                pcPorts.split(",", "/", "、").map { it.trim() }.filter { it.isNotEmpty() },
+                            )
+                            val updatedPc = initialSpec.pcSpecs.copy(
+                                subtype = pcSubtype.trim(),
+                                cpuModel = pcCpu.trim(),
+                                gpuModel = pcGpu.trim(),
+                                memoryCapacityGb = pcRam.trim(),
+                                storageSummary = pcStorage.trim(),
+                                osType = pcOs.trim(),
+                                ports = parsedPorts,
+                                weightLabel = pcWeight.trim(),
+                            )
+                            onSave(
+                                initialSpec.copy(
+                                    name = name.trim(),
+                                    soc = updatedPc.formatCompactCpuLabel(pcCpu.trim()),
+                                    memoryStorage = updatedPc.formatCompactMemoryStorage(initialSpec.memoryStorage),
+                                    displaySpec = pcDisplay.trim(),
+                                    osRom = updatedPc.osLabel.ifEmpty { pcOs.trim() },
+                                    weight = updatedPc.formatWeightSummary(pcWeight.trim()),
+                                    referencePrice = referencePrice.trim(),
+                                    pcSpecs = updatedPc,
+                                ),
+                            )
+                        } else {
+                            onSave(
+                                initialSpec.copy(
+                                    name = name.trim(),
+                                    displaySpec = displaySpec.trim(),
+                                    soc = soc.trim(),
+                                    memoryStorage = memoryStorage.trim(),
+                                    battery = battery.trim(),
+                                    charging = charging.trim(),
+                                    weight = weight.trim(),
+                                    felicaSupport = felicaSupport.trim(),
+                                    speaker = speaker.trim(),
+                                    osRom = osRom.trim(),
+                                    referencePrice = referencePrice.trim(),
+                                    simInfo = simInfo.trim(),
+                                    waterResistance = waterResistance.trim(),
+                                    cameraRear = cameraRear.trim(),
+                                    cameraFront = cameraFront.trim(),
+                                ),
+                            )
+                        }
                     },
                     enabled = name.isNotBlank(),
                     modifier = Modifier
@@ -2275,6 +3441,244 @@ private fun ManualSpecEditorSheet(
                         .testTag("manual_spec_save_button"),
                 ) {
                     Text("反映")
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WatchScoreBreakdownSheet(
+    watchScoredSlots: List<Pair<CompareSlotState, WatchScoreSummary>>,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val maxScore = watchScoredSlots.maxOfOrNull { it.second.totalScore } ?: 0
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "スマートウォッチ 7軸スコア内訳",
+                style = MaterialTheme.typography.titleLarge,
+            )
+
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    watchScoredSlots.forEach { (slot, summary) ->
+                        val isWinner = summary.totalScore > 0 && summary.totalScore == maxScore
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = slot.spec.name.ifBlank { "未選択" },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${summary.totalScore}点",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = if (isWinner) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                WatchScoreAxis.entries.forEachIndexed { idx, axis ->
+                    val maxAxis = watchScoredSlots.maxOfOrNull { it.second.axisScores[axis] ?: 0 } ?: 0
+                    Surface(
+                        shape = segmentedItemShape(idx, WatchScoreAxis.entries.size),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = axis.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(0.38f),
+                            )
+                            watchScoredSlots.forEach { (_, summary) ->
+                                val score = summary.axisScores[axis] ?: 0
+                                val isAxisWinner = score > 0 && score == maxAxis &&
+                                    watchScoredSlots.map { it.second.axisScores[axis] ?: 0 }.distinct().size > 1
+                                Text(
+                                    text = "$score",
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = if (isAxisWinner) FontWeight.Bold else FontWeight.Medium,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = if (isAxisWinner) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.weight(0.62f / watchScoredSlots.size.coerceAtLeast(1)),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PcScoreBreakdownSheet(
+    pcScoredSlots: List<Pair<CompareSlotState, PcScoreSummary>>,
+    includeDisplayAxis: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val maxScore = pcScoredSlots.maxOfOrNull { it.second.totalScore } ?: 0
+    val activeAxes = remember(includeDisplayAxis) {
+        if (includeDisplayAxis) {
+            PcScoreAxis.entries
+        } else {
+            PcScoreAxis.entries.filter { it != PcScoreAxis.DISPLAY }
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "パソコン ${activeAxes.size}軸スコア内訳",
+                style = MaterialTheme.typography.titleLarge,
+            )
+
+            if (!includeDisplayAxis) {
+                Text(
+                    text = "内蔵ディスプレイ非搭載のPC同士を比較しているため、ディスプレイ軸を自動除外して採点しています。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    pcScoredSlots.forEach { (slot, summary) ->
+                        val isWinner = summary.totalScore > 0 && summary.totalScore == maxScore
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = slot.spec.name.ifBlank { "未選択" },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${summary.totalScore}点",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = if (isWinner) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                activeAxes.forEachIndexed { idx, axis ->
+                    val maxAxis = pcScoredSlots.maxOfOrNull { it.second.axisScores[axis] ?: 0 } ?: 0
+                    Surface(
+                        shape = segmentedItemShape(idx, activeAxes.size),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = axis.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(0.42f),
+                            )
+                            pcScoredSlots.forEach { (_, summary) ->
+                                val score = summary.axisScores[axis] ?: 0
+                                val isAxisWinner = score > 0 && score == maxAxis &&
+                                    pcScoredSlots.map { it.second.axisScores[axis] ?: 0 }.distinct().size > 1
+                                Text(
+                                    text = "$score",
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = if (isAxisWinner) FontWeight.Bold else FontWeight.Medium,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = if (isAxisWinner) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.weight(0.58f / pcScoredSlots.size.coerceAtLeast(1)),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

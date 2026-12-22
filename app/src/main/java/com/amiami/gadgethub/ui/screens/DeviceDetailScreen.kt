@@ -68,7 +68,14 @@ import com.amiami.gadgethub.ui.components.NeuralGlowButton
 import com.amiami.gadgethub.ui.components.NeuralThinkingIndicator
 import com.amiami.gadgethub.ui.components.segmentedItemShape
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
+import com.amiami.gadgethub.data.PcSpecDisplayItem
+import com.amiami.gadgethub.data.PcSpecIconKey
+import com.amiami.gadgethub.data.WatchSpecDisplayItem
+import com.amiami.gadgethub.data.WatchSpecIconKey
 import com.amiami.gadgethub.ui.icons.AppIcons
+import com.amiami.gadgethub.ui.icons.AudioIcons
+import com.amiami.gadgethub.ui.icons.PcIcons
+import com.amiami.gadgethub.ui.icons.WatchIcons
 import com.amiami.gadgethub.ui.theme.JetBrainsMonoFontFamily
 import com.amiami.gadgethub.util.DateUtils
 import com.amiami.gadgethub.util.DeviceDetailSpecSplitter
@@ -162,23 +169,53 @@ fun DeviceDetailScreen(
     }
 
     val hasMissingSpecs = remember(device) {
-        listOf(
-            device.osRom,
-            device.displaySpec,
-            device.soc,
-            device.memoryStorage,
-            device.battery,
-            device.charging,
-            device.weight,
-            device.simInfo,
-            device.felicaSupport,
-            device.speaker,
-            device.waterResistance,
-            device.cameraRear,
-            device.referencePrice,
-        ).any { raw ->
-            val t = raw.trim()
-            t.isEmpty() || t == "未確認" || t == "要確認" || t.startsWith("要確認")
+        if (device.isEarphones) {
+            val audio = device.audioSpecs
+            audio.subtype.isBlank() ||
+                audio.driverConfig.isBlank() ||
+                (audio.bluetoothVersion.isBlank() && audio.wiredTerminal.isBlank()) ||
+                audio.codecs.isEmpty() ||
+                audio.ancType.isBlank() ||
+                (audio.batteryUnitAncOn.isBlank() && audio.batteryUnitAncOff.isBlank() && audio.wiredTerminal.isBlank()) ||
+                (audio.waterResistance.isBlank() && device.waterResistance.isBlank()) ||
+                (audio.weightUnitGrams.isBlank() && device.weight.isBlank())
+        } else if (device.isSmartwatch) {
+            val watch = device.watchSpecs
+            (watch.watchOs.isBlank() && device.osRom.isBlank()) ||
+                (watch.displaySizeInch.isBlank() && watch.panelType.isBlank() && device.displaySpec.isBlank()) ||
+                (watch.batteryTypical.isBlank() && device.battery.isBlank()) ||
+                watch.gpsType.isBlank() ||
+                watch.nfcPayment.isBlank() ||
+                (watch.waterDurability.isBlank() && device.waterResistance.isBlank()) ||
+                (watch.weightBodyGrams.isBlank() && watch.weightWithBandGrams.isBlank() && device.weight.isBlank())
+        } else if (device.isPc) {
+            val pc = device.pcSpecs
+            (pc.cpuModel.isBlank() && device.soc.isBlank()) ||
+                (pc.memoryCapacityGb.isBlank() && device.memoryStorage.isBlank()) ||
+                pc.storageSummary.isBlank() ||
+                (pc.osType.isBlank() && device.osRom.isBlank()) ||
+                pc.gpuModel.isBlank() ||
+                pc.wifiStandard.isBlank() ||
+                (pc.weightLabel.isBlank() && device.weight.isBlank())
+        } else {
+            listOf(
+                device.osRom,
+                device.displaySpec,
+                device.soc,
+                device.memoryStorage,
+                device.battery,
+                device.charging,
+                device.weight,
+                device.simInfo,
+                device.felicaSupport,
+                device.speaker,
+                device.waterResistance,
+                device.cameraRear,
+                device.referencePrice,
+            ).any { raw ->
+                val t = raw.trim()
+                t.isEmpty() || t == "未確認" || t == "要確認" || t.startsWith("要確認")
+            }
         }
     }
 
@@ -202,6 +239,12 @@ fun DeviceDetailScreen(
     val subtitleLine = remember(device) {
         listOfNotNull(
             device.statusEnum.label,
+            when {
+                device.isEarphones -> device.audioSpecs.formatHeroHeadline().takeIf { it.isNotBlank() }
+                device.isSmartwatch -> device.watchSpecs.formatHeroHeadline(device.osRom).takeIf { it.isNotBlank() }
+                device.isPc -> device.pcSpecs.formatHeroHeadline(device.osRom).takeIf { it.isNotBlank() }
+                else -> null
+            },
             device.role.takeIf { it.isNotBlank() },
             device.colorName.takeIf { it.isNotBlank() },
             device.modelNumber.takeIf { it.isNotBlank() && it != "要確認" && it != "プリセット候補" },
@@ -699,33 +742,123 @@ fun DeviceDetailScreen(
 
             // Full Specifications (Android 16 Expressive Segmented List)
             item(key = "specs") {
-                val rows = buildList {
-                    add("OS / ROM" to device.osRom)
-                    add("画面" to device.displaySpec)
-                    add("SoC" to device.soc)
-                    if (device.cameraSummary.isNotBlank()) {
-                        add("カメラ" to device.cameraSummary)
+                val audioItems = remember(device) {
+                    if (device.isEarphones) {
+                        val base = device.audioSpecs.buildDetailedRows(
+                            fallbackWater = device.waterResistance,
+                            fallbackWeight = device.weight,
+                        )
+                        val priceText = DeviceDetailSpecSplitter.formatPriceDisplay(device.referencePrice)
+                            .ifBlank { DeviceDetailSpecSplitter.cleanValue(device.referencePrice) }
+                        if (priceText.isNotEmpty()) {
+                            base + com.amiami.gadgethub.data.AudioSpecDisplayItem(
+                                key = "price",
+                                label = "参考価格",
+                                value = priceText,
+                                iconKey = com.amiami.gadgethub.data.AudioSpecIconKey.EVENT,
+                            )
+                        } else {
+                            base
+                        }
+                    } else {
+                        emptyList()
                     }
-                    add("メモリ / 容量" to device.memoryStorage)
-                    add("バッテリー" to device.battery)
-                    add("充電" to device.charging)
-                    add("重さ" to device.weight)
-                    add(
-                        "SIM / eSIM" to com.amiami.gadgethub.util.DeviceDetailSpecSplitter
-                            .cleanSimValue(device.simInfo)
-                            .ifBlank { "—" },
-                    )
-                    add("FeliCa" to device.felicaSupport)
-                    add("スピーカー" to device.speaker)
-                    add("防水・防塵" to device.waterResistance)
-                    add(
-                        "参考価格" to com.amiami.gadgethub.util.DeviceDetailSpecSplitter
-                            .formatPriceDisplay(device.referencePrice)
-                            .ifBlank { device.referencePrice.ifBlank { "—" } },
-                    )
+                }
+                val watchItems = remember(device) {
+                    if (device.isSmartwatch) {
+                        val base = device.watchSpecs.buildDetailedRows(
+                            fallbackOs = device.osRom,
+                            fallbackDisplay = device.displaySpec,
+                            fallbackSoc = device.soc,
+                            fallbackMemory = device.memoryStorage,
+                            fallbackBattery = device.battery,
+                            fallbackCharging = device.charging,
+                            fallbackWater = device.waterResistance,
+                            fallbackWeight = device.weight,
+                        )
+                        val priceText = DeviceDetailSpecSplitter.formatPriceDisplay(device.referencePrice)
+                            .ifBlank { DeviceDetailSpecSplitter.cleanValue(device.referencePrice) }
+                        if (priceText.isNotEmpty()) {
+                            base + WatchSpecDisplayItem(
+                                key = "price",
+                                label = "参考価格",
+                                value = priceText,
+                                iconKey = WatchSpecIconKey.EVENT,
+                            )
+                        } else {
+                            base
+                        }
+                    } else {
+                        emptyList()
+                    }
+                }
+                val pcItems = remember(device) {
+                    if (device.isPc) {
+                        val base = device.pcSpecs.buildDetailedRows(
+                            fallbackSoc = device.soc,
+                            fallbackMemoryStorage = device.memoryStorage,
+                            fallbackDisplay = device.displaySpec,
+                            fallbackOs = device.osRom,
+                            fallbackBattery = device.battery,
+                            fallbackCharging = device.charging,
+                            fallbackWeight = device.weight,
+                            fallbackModelNumber = device.modelNumber,
+                        )
+                        val priceText = DeviceDetailSpecSplitter.formatPriceDisplay(device.referencePrice)
+                            .ifBlank { DeviceDetailSpecSplitter.cleanValue(device.referencePrice) }
+                        if (priceText.isNotEmpty()) {
+                            base + PcSpecDisplayItem(
+                                key = "price",
+                                label = "参考価格",
+                                value = priceText,
+                                iconKey = PcSpecIconKey.EVENT,
+                            )
+                        } else {
+                            base
+                        }
+                    } else {
+                        emptyList()
+                    }
+                }
+                val mobileRows = remember(device) {
+                    if (device.isEarphones || device.isSmartwatch || device.isPc) {
+                        emptyList()
+                    } else {
+                        buildList {
+                            add("OS / ROM" to device.osRom)
+                            add("画面" to device.displaySpec)
+                            add("SoC" to device.soc)
+                            if (device.cameraSummary.isNotBlank()) {
+                                add("カメラ" to device.cameraSummary)
+                            }
+                            add("メモリ / 容量" to device.memoryStorage)
+                            add("バッテリー" to device.battery)
+                            add("充電" to device.charging)
+                            add("重さ" to device.weight)
+                            add(
+                                "SIM / eSIM" to DeviceDetailSpecSplitter
+                                    .cleanSimValue(device.simInfo)
+                                    .ifBlank { "—" },
+                            )
+                            add("FeliCa" to device.felicaSupport)
+                            add("スピーカー" to device.speaker)
+                            add("防水・防塵" to device.waterResistance)
+                            add(
+                                "参考価格" to DeviceDetailSpecSplitter
+                                    .formatPriceDisplay(device.referencePrice)
+                                    .ifBlank { device.referencePrice.ifBlank { "—" } },
+                            )
+                        }
+                    }
+                }
+                val specSectionTitle = when {
+                    device.isEarphones -> "オーディオスペック"
+                    device.isSmartwatch -> "ウォッチスペック"
+                    device.isPc -> "PCスペック"
+                    else -> "スペック"
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ExpressiveSectionLabel("スペック")
+                    ExpressiveSectionLabel(specSectionTitle)
                     if (aiEnabled && (hasMissingSpecs || isAiCompleting)) {
                         if (isAiCompleting) {
                             NeuralThinkingIndicator(
@@ -755,19 +888,167 @@ fun DeviceDetailScreen(
                             )
                         }
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        rows.forEachIndexed { index, (label, value) ->
-                            Surface(
-                                shape = segmentedItemShape(index, rows.size),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                SpecKeyValueRow(
-                                    label = label,
-                                    value = value.ifBlank { "未確認" },
-                                    isMuted = value.isBlank() || value.contains("要確認"),
-                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                                )
+                    when {
+                        device.isEarphones -> {
+                            if (audioItems.isEmpty()) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.extraLarge,
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = "スペック未入力（右上の編集またはAI補完から追加できます）",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                                    )
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    audioItems.forEachIndexed { index, item ->
+                                        Surface(
+                                            shape = segmentedItemShape(index, audioItems.size),
+                                            color = MaterialTheme.colorScheme.surfaceContainer,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = AudioIcons.forSpecKey(item.iconKey),
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                                SpecKeyValueRow(
+                                                    label = item.label,
+                                                    value = item.value,
+                                                    isMuted = false,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        device.isSmartwatch -> {
+                            if (watchItems.isEmpty()) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.extraLarge,
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = "スペック未入力（右上の編集またはAI補完から追加できます）",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                                    )
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    watchItems.forEachIndexed { index, item ->
+                                        Surface(
+                                            shape = segmentedItemShape(index, watchItems.size),
+                                            color = MaterialTheme.colorScheme.surfaceContainer,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = WatchIcons.forSpecKey(item.iconKey),
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                                SpecKeyValueRow(
+                                                    label = item.label,
+                                                    value = item.value,
+                                                    isMuted = false,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        device.isPc -> {
+                            if (pcItems.isEmpty()) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.extraLarge,
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = "スペック未入力（右上の編集またはAI補完から追加できます）",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                                    )
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    pcItems.forEachIndexed { index, item ->
+                                        Surface(
+                                            shape = segmentedItemShape(index, pcItems.size),
+                                            color = MaterialTheme.colorScheme.surfaceContainer,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = PcIcons.forSpecKey(item.iconKey),
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                                SpecKeyValueRow(
+                                                    label = item.label,
+                                                    value = item.value,
+                                                    isMuted = false,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        else -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                mobileRows.forEachIndexed { index, (label, value) ->
+                                    Surface(
+                                        shape = segmentedItemShape(index, mobileRows.size),
+                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        SpecKeyValueRow(
+                                            label = label,
+                                            value = value.ifBlank { "未確認" },
+                                            isMuted = value.isBlank() || value.contains("要確認"),
+                                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -780,14 +1061,18 @@ fun DeviceDetailScreen(
                     if (device.statusEnum == DeviceOwnershipStatus.PAST && device.disposalSummary.isNotBlank()) {
                         add(Triple("手放した記録", device.disposalSummary, false))
                     }
-                    add(Triple("充電上限", device.chargingLimitMemo.ifBlank { "未設定" }, false))
-                    add(
-                        Triple(
-                            "カスタムROM / root / リカバリ",
-                            device.customRomMemo.ifBlank { "記録なし" },
-                            device.customRomMemo.isNotBlank(),
-                        ),
-                    )
+                    if (!device.isEarphones && !device.isSmartwatch && !device.isPc) {
+                        add(Triple("充電上限", device.chargingLimitMemo.ifBlank { "未設定" }, false))
+                        add(
+                            Triple(
+                                "カスタムROM / root / リカバリ",
+                                device.customRomMemo.ifBlank { "記録なし" },
+                                device.customRomMemo.isNotBlank(),
+                            ),
+                        )
+                    } else if ((device.isSmartwatch || device.isPc) && device.chargingLimitMemo.isNotBlank()) {
+                        add(Triple("充電上限", device.chargingLimitMemo, false))
+                    }
                     add(Triple("自由メモ", device.freeMemo.ifBlank { "なし" }, false))
                 }
                 Column {

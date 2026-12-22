@@ -254,6 +254,9 @@ object GadgetBackupManager {
         put("isArchived", device.isArchived)
         put("isAiDraft", device.isAiDraft)
         put("detailStyleOverride", device.detailStyleOverride)
+        if (!device.categorySpecsJson.isNullOrBlank()) {
+            put("categorySpecsJson", device.categorySpecsJson)
+        }
         put("updatedAt", device.updatedAt)
         // Export pure-vector illustration preset URIs safely; never export local file paths or binary images.
         DeviceIllustrationPreset.parse(device.imagePath)?.let { preset ->
@@ -319,6 +322,10 @@ object GadgetBackupManager {
                 .orEmpty(), // Only restore validated pure-vector preset URIs; never restore local file paths
             isAiDraft = obj.optBoolean("isAiDraft", false),
             detailStyleOverride = DeviceDetailStyle.fromOverrideRaw(cleanString(obj, "detailStyleOverride"))?.name ?: "",
+            categorySpecsJson = CategorySpecsCodec.sanitizeCategorySpecsJson(
+                rawJson = cleanString(obj, "categorySpecsJson"),
+                category = DeviceCategory.fromName(category),
+            ),
             updatedAt = obj.optLong("updatedAt", System.currentTimeMillis()).takeIf { it > 0L }
                 ?: System.currentTimeMillis(),
         )

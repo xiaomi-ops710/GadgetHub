@@ -441,10 +441,12 @@ private fun WidgetArtworkFrame(
                 modifier = GlanceModifier.fillMaxSize(),
             )
         } else {
-            val fallbackRes = if (category == DeviceCategory.TABLET) {
-                R.drawable.ic_widget_tablet
-            } else {
-                R.drawable.ic_widget_smartphone
+            val fallbackRes = when (category) {
+                DeviceCategory.TABLET -> R.drawable.ic_widget_tablet
+                DeviceCategory.EARPHONES -> R.drawable.ic_widget_headphones
+                DeviceCategory.SMARTWATCH -> R.drawable.ic_widget_watch
+                DeviceCategory.PC -> R.drawable.ic_widget_laptop
+                else -> R.drawable.ic_widget_smartphone
             }
             Image(
                 provider = ImageProvider(fallbackRes),
@@ -618,6 +620,20 @@ private fun specIconRes(type: DeviceMiniSpecIconType): Int = when (type) {
     DeviceMiniSpecIconType.CAMERA -> R.drawable.ic_widget_star
     DeviceMiniSpecIconType.SCALE -> R.drawable.ic_widget_smartphone
     DeviceMiniSpecIconType.COST -> R.drawable.ic_widget_event
+    DeviceMiniSpecIconType.HEADPHONES -> R.drawable.ic_widget_headphones
+    DeviceMiniSpecIconType.BLUETOOTH -> R.drawable.ic_widget_bluetooth
+    DeviceMiniSpecIconType.GRAPHIC_EQ -> R.drawable.ic_widget_graphic_eq
+    DeviceMiniSpecIconType.NOISE_CONTROL -> R.drawable.ic_widget_noise_control
+    DeviceMiniSpecIconType.WATER_DROP -> R.drawable.ic_widget_water_drop
+    DeviceMiniSpecIconType.WATCH -> R.drawable.ic_widget_watch
+    DeviceMiniSpecIconType.LOCATION -> R.drawable.ic_widget_location
+    DeviceMiniSpecIconType.CONTACTLESS -> R.drawable.ic_widget_contactless
+    DeviceMiniSpecIconType.HEART -> R.drawable.ic_widget_heart
+    DeviceMiniSpecIconType.DISPLAY -> R.drawable.ic_widget_display
+    DeviceMiniSpecIconType.LAPTOP -> R.drawable.ic_widget_laptop
+    DeviceMiniSpecIconType.COMPUTER -> R.drawable.ic_widget_computer
+    DeviceMiniSpecIconType.USB -> R.drawable.ic_widget_usb
+    DeviceMiniSpecIconType.LAN -> R.drawable.ic_widget_lan
 }
 
 class DeviceMiniSpecWidgetReceiver : GlanceAppWidgetReceiver() {

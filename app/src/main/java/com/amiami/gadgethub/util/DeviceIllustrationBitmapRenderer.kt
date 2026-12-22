@@ -104,6 +104,19 @@ object DeviceIllustrationBitmapRenderer {
         val height = bounds.height()
         if (width <= 2f || height <= 2f) return
 
+        if (preset.deviceType == IllustrationDeviceType.EARPHONES) {
+            EarphoneBitmapRenderer.drawOnCanvas(canvas, preset, bounds)
+            return
+        }
+        if (preset.deviceType == IllustrationDeviceType.SMARTWATCH) {
+            WatchBitmapRenderer.drawOnCanvas(canvas, preset, bounds)
+            return
+        }
+        if (preset.deviceType.isPcType) {
+            PcBitmapRenderer.drawOnCanvas(canvas, preset, bounds)
+            return
+        }
+
         val isTablet = preset.deviceType == IllustrationDeviceType.TABLET
         val isLandscape = preset.orientation == IllustrationOrientation.LANDSCAPE
         val isClassic = preset.frameStyle == IllustrationFrameStyle.CLASSIC

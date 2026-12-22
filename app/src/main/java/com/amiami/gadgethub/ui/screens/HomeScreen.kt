@@ -600,10 +600,26 @@ private fun MinimalQuickDeviceCard(
     modifier: Modifier = Modifier,
 ) {
     val summaryLine = remember(device) {
-        val os = device.osRom.takeIf { it.isNotBlank() }
-        val storage = CompareAnalyzer.stripVerificationSuffix(device.memoryStorage)
-            .takeIf { it.isNotBlank() && it != "未確認" }
-        listOfNotNull(os, storage).joinToString(" · ").ifBlank { device.categoryEnum.label }
+        when {
+            device.isEarphones -> {
+                device.audioSpecs.formatCardSubtitle(device.waterResistance)
+                    .ifBlank { device.audioSpecs.formatHeroHeadline() }
+            }
+            device.isSmartwatch -> {
+                device.watchSpecs.formatCardSubtitle(device.osRom, device.waterResistance)
+                    .ifBlank { device.watchSpecs.formatHeroHeadline(device.osRom) }
+            }
+            device.isPc -> {
+                device.pcSpecs.formatCardSubtitle(device.soc, device.memoryStorage)
+                    .ifBlank { device.pcSpecs.formatHeroHeadline(device.osRom) }
+            }
+            else -> {
+                val os = device.osRom.takeIf { it.isNotBlank() }
+                val storage = CompareAnalyzer.stripVerificationSuffix(device.memoryStorage)
+                    .takeIf { it.isNotBlank() && it != "未確認" }
+                listOfNotNull(os, storage).joinToString(" · ").ifBlank { device.categoryEnum.label }
+            }
+        }
     }
     val interactionSource = remember { MutableInteractionSource() }
 

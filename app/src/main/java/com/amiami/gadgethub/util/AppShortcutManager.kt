@@ -34,7 +34,7 @@ object AppShortcutManager {
             AppShortcutSpec(
                 id = SHORTCUT_ID_NEWS,
                 shortLabel = "ニュース",
-                longLabel = "ガジェットニュースを開く",
+                longLabel = "ニュースを見る",
                 iconRes = R.drawable.ic_shortcut_news,
                 destination = AppDeepLinkDestination.News,
             ),
@@ -43,7 +43,7 @@ object AppShortcutManager {
             AppShortcutSpec(
                 id = SHORTCUT_ID_COMPARE,
                 shortLabel = "比較",
-                longLabel = "スペック比較を開く",
+                longLabel = "スペック比較",
                 iconRes = R.drawable.ic_shortcut_compare,
                 destination = AppDeepLinkDestination.Compare,
             ),
@@ -52,7 +52,7 @@ object AppShortcutManager {
             AppShortcutSpec(
                 id = SHORTCUT_ID_ADD,
                 shortLabel = "追加",
-                longLabel = "新しい端末を追加",
+                longLabel = "端末を追加",
                 iconRes = R.drawable.ic_shortcut_add,
                 destination = AppDeepLinkDestination.AddDevice(),
             ),
@@ -62,7 +62,7 @@ object AppShortcutManager {
                 AppShortcutSpec(
                     id = SHORTCUT_ID_AI,
                     shortLabel = "AI",
-                    longLabel = "AIに質問する",
+                    longLabel = "AIチャット",
                     iconRes = R.drawable.ic_shortcut_ai,
                     destination = AppDeepLinkDestination.AiChat,
                 ),

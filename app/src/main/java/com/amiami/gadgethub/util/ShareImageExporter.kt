@@ -24,8 +24,10 @@ import android.text.TextPaint
 import android.text.TextUtils
 import androidx.core.content.FileProvider
 import com.amiami.gadgethub.data.CompareSpecDraft
+import com.amiami.gadgethub.data.DeviceCategory
 import com.amiami.gadgethub.data.DeviceDetailStyle
 import com.amiami.gadgethub.data.DeviceEntity
+import com.amiami.gadgethub.data.DeviceIllustrationPreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -88,7 +90,11 @@ object ShareImageExporter {
         val memoText = if (options.includeMemo) {
             listOfNotNull(
                 DeviceDetailSpecSplitter.cleanValue(device.freeMemo).takeIf { it.isNotEmpty() },
-                DeviceDetailSpecSplitter.cleanValue(device.customRomMemo).takeIf { it.isNotEmpty() },
+                if (!device.isEarphones && !device.isSmartwatch && !device.isPc) {
+                    DeviceDetailSpecSplitter.cleanValue(device.customRomMemo).takeIf { it.isNotEmpty() }
+                } else {
+                    null
+                },
             ).joinToString("\n")
         } else {
             ""
@@ -164,6 +170,24 @@ object ShareImageExporter {
         if (artworkBitmap != null) {
             drawBitmapCenterInside(canvas, artworkBitmap, insetRect(artRect, 18f))
             artworkBitmap.recycle()
+        } else if (device.isEarphones) {
+            EarphoneBitmapRenderer.drawOnCanvas(
+                canvas = canvas,
+                preset = DeviceIllustrationPreset.defaultFor(DeviceCategory.EARPHONES, device.colorHex),
+                bounds = insetRect(artRect, 22f),
+            )
+        } else if (device.isSmartwatch) {
+            WatchBitmapRenderer.drawOnCanvas(
+                canvas = canvas,
+                preset = DeviceIllustrationPreset.defaultFor(DeviceCategory.SMARTWATCH, device.colorHex),
+                bounds = insetRect(artRect, 22f),
+            )
+        } else if (device.isPc) {
+            PcBitmapRenderer.drawOnCanvas(
+                canvas = canvas,
+                preset = DeviceIllustrationPreset.defaultFor(DeviceCategory.PC, device.colorHex),
+                bounds = insetRect(artRect, 22f),
+            )
         } else {
             drawFallbackPhoneSilhouette(canvas, insetRect(artRect, 48f), palette.accent)
         }
@@ -188,13 +212,39 @@ object ShareImageExporter {
             textSizeSp = 24f,
         ) + 18f
 
-        // OS headline for Nothing / ColorOS / HyperOS or Manufacturer for Standard
-        val (heroOsTitle, _) = DeviceDetailSpecSplitter.resolveHeroOsHeadline(device)
-        val subtitleTop = when (options.style) {
-            DeviceDetailStyle.NOTHING_OS -> heroOsTitle.uppercase(Locale.US)
-            DeviceDetailStyle.COLOR_OS_17, DeviceDetailStyle.HYPER_OS -> heroOsTitle
-            DeviceDetailStyle.STANDARD -> DeviceDetailSpecSplitter.cleanValue(device.manufacturer)
-                .ifBlank { device.categoryEnum.label }
+        // OS headline for Nothing / ColorOS / HyperOS, audio headline for Earphones, or Manufacturer for Standard
+        val subtitleTop = if (device.isEarphones) {
+            val audioHeadline = device.audioSpecs.formatHeroHeadline()
+            when (options.style) {
+                DeviceDetailStyle.NOTHING_OS -> audioHeadline.uppercase(Locale.US)
+                DeviceDetailStyle.COLOR_OS_17, DeviceDetailStyle.HYPER_OS -> audioHeadline
+                DeviceDetailStyle.STANDARD -> DeviceDetailSpecSplitter.cleanValue(device.manufacturer)
+                    .ifBlank { audioHeadline }
+            }
+        } else if (device.isSmartwatch) {
+            val watchHeadline = device.watchSpecs.formatHeroHeadline(device.osRom)
+            when (options.style) {
+                DeviceDetailStyle.NOTHING_OS -> watchHeadline.uppercase(Locale.US)
+                DeviceDetailStyle.COLOR_OS_17, DeviceDetailStyle.HYPER_OS -> watchHeadline
+                DeviceDetailStyle.STANDARD -> DeviceDetailSpecSplitter.cleanValue(device.manufacturer)
+                    .ifBlank { watchHeadline }
+            }
+        } else if (device.isPc) {
+            val pcHeadline = device.pcSpecs.formatHeroHeadline(device.osRom)
+            when (options.style) {
+                DeviceDetailStyle.NOTHING_OS -> pcHeadline.uppercase(Locale.US)
+                DeviceDetailStyle.COLOR_OS_17, DeviceDetailStyle.HYPER_OS -> pcHeadline
+                DeviceDetailStyle.STANDARD -> DeviceDetailSpecSplitter.cleanValue(device.manufacturer)
+                    .ifBlank { pcHeadline }
+            }
+        } else {
+            val (heroOsTitle, _) = DeviceDetailSpecSplitter.resolveHeroOsHeadline(device)
+            when (options.style) {
+                DeviceDetailStyle.NOTHING_OS -> heroOsTitle.uppercase(Locale.US)
+                DeviceDetailStyle.COLOR_OS_17, DeviceDetailStyle.HYPER_OS -> heroOsTitle
+                DeviceDetailStyle.STANDARD -> DeviceDetailSpecSplitter.cleanValue(device.manufacturer)
+                    .ifBlank { device.categoryEnum.label }
+            }
         }
         val topTagPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = palette.accent
@@ -223,15 +273,51 @@ object ShareImageExporter {
             maxLines = 2,
         ) + 12f
 
-        val subLine = listOfNotNull(
-            DeviceDetailSpecSplitter.cleanValue(device.modelNumber).takeIf { it.isNotEmpty() },
-            DeviceDetailSpecSplitter.cleanValue(device.colorName).takeIf { it.isNotEmpty() },
-            if (options.style == DeviceDetailStyle.STANDARD) {
-                DeviceDetailSpecSplitter.cleanValue(device.osRom).takeIf { it.isNotEmpty() }
-            } else {
-                DeviceDetailSpecSplitter.cleanValue(device.manufacturer).takeIf { it.isNotEmpty() }
-            },
-        ).joinToString(" · ")
+        val subLine = if (device.isEarphones) {
+            listOfNotNull(
+                DeviceDetailSpecSplitter.cleanValue(device.modelNumber).takeIf { it.isNotEmpty() },
+                DeviceDetailSpecSplitter.cleanValue(device.colorName).takeIf { it.isNotEmpty() },
+                if (options.style == DeviceDetailStyle.STANDARD) {
+                    device.audioSpecs.formatHeroHeadline().takeIf { it.isNotEmpty() }
+                } else {
+                    DeviceDetailSpecSplitter.cleanValue(device.manufacturer).takeIf { it.isNotEmpty() }
+                },
+            ).joinToString(" · ")
+        } else if (device.isSmartwatch) {
+            listOfNotNull(
+                DeviceDetailSpecSplitter.cleanValue(device.modelNumber).takeIf { it.isNotEmpty() },
+                DeviceDetailSpecSplitter.cleanValue(device.colorName).takeIf { it.isNotEmpty() },
+                if (options.style == DeviceDetailStyle.STANDARD) {
+                    device.watchSpecs.formatCaseSummary()
+                        .ifEmpty { device.watchSpecs.formatHeroHeadline(device.osRom) }
+                        .takeIf { it.isNotEmpty() }
+                } else {
+                    DeviceDetailSpecSplitter.cleanValue(device.manufacturer).takeIf { it.isNotEmpty() }
+                },
+            ).joinToString(" · ")
+        } else if (device.isPc) {
+            listOfNotNull(
+                DeviceDetailSpecSplitter.cleanValue(device.pcSpecs.skuModelNumber)
+                    .ifEmpty { DeviceDetailSpecSplitter.cleanValue(device.modelNumber) }
+                    .takeIf { it.isNotEmpty() },
+                DeviceDetailSpecSplitter.cleanValue(device.colorName).takeIf { it.isNotEmpty() },
+                if (options.style == DeviceDetailStyle.STANDARD) {
+                    device.pcSpecs.formatHeroHeadline(device.osRom).takeIf { it.isNotEmpty() }
+                } else {
+                    DeviceDetailSpecSplitter.cleanValue(device.manufacturer).takeIf { it.isNotEmpty() }
+                },
+            ).joinToString(" · ")
+        } else {
+            listOfNotNull(
+                DeviceDetailSpecSplitter.cleanValue(device.modelNumber).takeIf { it.isNotEmpty() },
+                DeviceDetailSpecSplitter.cleanValue(device.colorName).takeIf { it.isNotEmpty() },
+                if (options.style == DeviceDetailStyle.STANDARD) {
+                    DeviceDetailSpecSplitter.cleanValue(device.osRom).takeIf { it.isNotEmpty() }
+                } else {
+                    DeviceDetailSpecSplitter.cleanValue(device.manufacturer).takeIf { it.isNotEmpty() }
+                },
+            ).joinToString(" · ")
+        }
         if (subLine.isNotEmpty() && heroTextY < heroRect.bottom - 34f) {
             val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = palette.onSurfaceVariant
@@ -243,34 +329,92 @@ object ShareImageExporter {
 
         cursorY = heroRect.bottom + 24f
 
-        // 3. Core 2x3 Expressive Spec Bento Grid
-        val parsedMem = DeviceDetailSpecSplitter.parseMemoryAndStorage(device.memoryStorage)
-        val memorySummary = listOfNotNull(
-            parsedMem.formattedRam.takeIf { it.isNotBlank() },
-            parsedMem.storageLabel.takeIf { it.isNotBlank() },
-        ).joinToString(" / ").ifBlank { DeviceDetailSpecSplitter.cleanValue(device.memoryStorage) }
-        val cameraText = buildList {
-            val r = DeviceDetailSpecSplitter.formatCompactCameraSpec(device.cameraRear)
-            val f = DeviceDetailSpecSplitter.formatCompactCameraSpec(device.cameraFront)
-            if (r.isNotEmpty()) add("背面 $r")
-            if (f.isNotEmpty()) add("前面 $f")
-        }.joinToString(" / ")
+        // 3. Core Expressive Spec Bento Grid (Audio-dedicated for Earphones; Mobile 2x3 otherwise)
+        val specCards: List<Pair<String, String>> = if (device.isEarphones) {
+            val audioTiles = device.audioSpecs
+                .buildPrimaryTiles(
+                    fallbackWater = device.waterResistance,
+                    fallbackWeight = device.weight,
+                )
+                .take(6)
+                .map { it.label to it.value }
+            if (audioTiles.isNotEmpty()) {
+                audioTiles
+            } else {
+                listOf(
+                    "タイプ" to device.audioSpecs.subtypeLabel.ifBlank { "イヤホン" },
+                    "メーカー" to DeviceDetailSpecSplitter.cleanValue(device.manufacturer).ifBlank { "未入力" },
+                )
+            }
+        } else if (device.isSmartwatch) {
+            val watchTiles = device.watchSpecs
+                .buildPrimaryTiles(
+                    fallbackOs = device.osRom,
+                    fallbackDisplay = device.displaySpec,
+                    fallbackBattery = device.battery,
+                    fallbackWater = device.waterResistance,
+                    fallbackWeight = device.weight,
+                )
+                .take(6)
+                .map { it.label to it.value }
+            if (watchTiles.isNotEmpty()) {
+                watchTiles
+            } else {
+                listOf(
+                    "タイプ" to device.watchSpecs.subtypeLabel.ifBlank { "スマートウォッチ" },
+                    "メーカー" to DeviceDetailSpecSplitter.cleanValue(device.manufacturer).ifBlank { "未入力" },
+                )
+            }
+        } else if (device.isPc) {
+            val pcTiles = device.pcSpecs
+                .buildPrimaryTiles(
+                    fallbackOs = device.osRom,
+                    fallbackSoc = device.soc,
+                    fallbackMemoryStorage = device.memoryStorage,
+                    fallbackDisplay = device.displaySpec,
+                    fallbackBattery = device.battery,
+                    fallbackCharging = device.charging,
+                    fallbackWeight = device.weight,
+                )
+                .take(6)
+                .map { it.label to it.value }
+            if (pcTiles.isNotEmpty()) {
+                pcTiles
+            } else {
+                listOf(
+                    "タイプ" to device.pcSpecs.subtypeLabel.ifBlank { "パソコン" },
+                    "メーカー" to DeviceDetailSpecSplitter.cleanValue(device.manufacturer).ifBlank { "未入力" },
+                )
+            }
+        } else {
+            val parsedMem = DeviceDetailSpecSplitter.parseMemoryAndStorage(device.memoryStorage)
+            val memorySummary = listOfNotNull(
+                parsedMem.formattedRam.takeIf { it.isNotBlank() },
+                parsedMem.storageLabel.takeIf { it.isNotBlank() },
+            ).joinToString(" / ").ifBlank { DeviceDetailSpecSplitter.cleanValue(device.memoryStorage) }
+            val cameraText = buildList {
+                val r = DeviceDetailSpecSplitter.formatCompactCameraSpec(device.cameraRear)
+                val f = DeviceDetailSpecSplitter.formatCompactCameraSpec(device.cameraFront)
+                if (r.isNotEmpty()) add("背面 $r")
+                if (f.isNotEmpty()) add("前面 $f")
+            }.joinToString(" / ")
 
-        val specCards = listOf(
-            "プロセッサ" to DeviceDetailSpecSplitter.cleanValue(device.soc).ifBlank { "未入力" },
-            "画面" to DeviceDetailSpecSplitter.cleanValue(device.displaySpec).ifBlank { "未入力" },
-            "メモリ / 容量" to memorySummary.ifBlank { "未入力" },
-            "バッテリー" to listOfNotNull(
-                DeviceDetailSpecSplitter.cleanValue(device.battery).takeIf { it.isNotEmpty() },
-                DeviceDetailSpecSplitter.cleanValue(device.charging).takeIf { it.isNotEmpty() },
-            ).joinToString(" · ").ifBlank { "未入力" },
-            "カメラ" to cameraText.ifBlank { "未入力" },
-            "重さ / 防水・FeliCa" to listOfNotNull(
-                DeviceDetailSpecSplitter.cleanValue(device.weight).takeIf { it.isNotEmpty() },
-                DeviceDetailSpecSplitter.cleanValue(device.waterResistance).takeIf { it.isNotEmpty() },
-                DeviceDetailSpecSplitter.cleanValue(device.felicaSupport).takeIf { it.isNotEmpty() }?.let { "FeliCa: $it" },
-            ).joinToString(" · ").ifBlank { "未入力" },
-        )
+            listOf(
+                "プロセッサ" to DeviceDetailSpecSplitter.cleanValue(device.soc).ifBlank { "未入力" },
+                "画面" to DeviceDetailSpecSplitter.cleanValue(device.displaySpec).ifBlank { "未入力" },
+                "メモリ / 容量" to memorySummary.ifBlank { "未入力" },
+                "バッテリー" to listOfNotNull(
+                    DeviceDetailSpecSplitter.cleanValue(device.battery).takeIf { it.isNotEmpty() },
+                    DeviceDetailSpecSplitter.cleanValue(device.charging).takeIf { it.isNotEmpty() },
+                ).joinToString(" · ").ifBlank { "未入力" },
+                "カメラ" to cameraText.ifBlank { "未入力" },
+                "重さ / 防水・FeliCa" to listOfNotNull(
+                    DeviceDetailSpecSplitter.cleanValue(device.weight).takeIf { it.isNotEmpty() },
+                    DeviceDetailSpecSplitter.cleanValue(device.waterResistance).takeIf { it.isNotEmpty() },
+                    DeviceDetailSpecSplitter.cleanValue(device.felicaSupport).takeIf { it.isNotEmpty() }?.let { "FeliCa: $it" },
+                ).joinToString(" · ").ifBlank { "未入力" },
+            )
+        }
 
         val footerReserve = 78f
         val extraCardsCount = (if (options.includeCost) 1 else 0) + (if (memoText.isNotBlank()) 1 else 0)
@@ -293,7 +437,8 @@ object ShareImageExporter {
             val rect = RectF(left, top, left + tileW, top + tileH)
             drawSpecBentoTile(canvas, rect, label, value, palette, options.style)
         }
-        cursorY += 3 * tileH + 2 * tileGap + 20f
+        val rowsCount = ((specCards.size + 1) / 2).coerceIn(1, 3)
+        cursorY += rowsCount * tileH + (rowsCount - 1).coerceAtLeast(0) * tileGap + 20f
 
         // 4. Optional Cost Card (STRICTLY OFF by default)
         if (options.includeCost && cursorY + 100f < height - footerReserve) {
@@ -363,8 +508,9 @@ object ShareImageExporter {
         val validItems = items.filter { it.spec.name.isNotBlank() }.take(3)
         val width = EXPORT_WIDTH_PX
         val palette = resolveStylePalette(DeviceDetailStyle.STANDARD, options.isDarkTheme, 0xFF3A6EA5L)
+        val compareMode = CompareAnalyzer.resolveCategoryMode(validItems.map { it.spec })
 
-        val allSpecRows = buildCompareRows(validItems.map { it.spec }, options.includePrice)
+        val allSpecRows = buildCompareRows(validItems.map { it.spec }, options.includePrice, compareMode)
         val displayRows = if (options.diffOnly && validItems.size >= 2) {
             allSpecRows.filter { it.hasDiff }.ifEmpty { allSpecRows }
         } else {
@@ -392,16 +538,39 @@ object ShareImageExporter {
 
         var y = 48f
 
-        // Top Title & Weight Pill
+        // Top Title & Mode Pill
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = palette.onSurface
             textSize = 46f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
-        canvas.drawText("スペック比較", padX, y + 48f, titlePaint)
+        val pcIncludeDisplayAxis = if (compareMode == CompareCategoryMode.PC) {
+            CompareAnalyzer.shouldIncludePcDisplayAxis(validItems.map { it.spec })
+        } else {
+            true
+        }
+        val headerTitle = when (compareMode) {
+            CompareCategoryMode.AUDIO -> "オーディオ比較"
+            CompareCategoryMode.WATCH -> "スマートウォッチ比較"
+            CompareCategoryMode.PC -> "パソコン比較"
+            CompareCategoryMode.MIXED -> "スペック比較（共通項目）"
+            CompareCategoryMode.MOBILE -> "スペック比較"
+        }
+        val headerBadge = when (compareMode) {
+            CompareCategoryMode.AUDIO -> "イヤホン専用スコア（7軸）"
+            CompareCategoryMode.WATCH -> "ウォッチ専用スコア（7軸）"
+            CompareCategoryMode.PC -> if (pcIncludeDisplayAxis) {
+                "PC専用スコア（7軸）"
+            } else {
+                "PC専用スコア（6軸・画面除外）"
+            }
+            CompareCategoryMode.MIXED -> "カテゴリが異なります（共通項目のみ比較）"
+            CompareCategoryMode.MOBILE -> "重視設定: ${options.weightPresetLabel}"
+        }
+        canvas.drawText(headerTitle, padX, y + 48f, titlePaint)
         drawPillBadge(
             canvas = canvas,
-            text = "重視設定: ${options.weightPresetLabel}",
+            text = headerBadge,
             x = padX,
             y = y + 66f,
             bgColor = palette.accentContainer,
@@ -414,12 +583,25 @@ object ShareImageExporter {
         val colCount = validItems.size.coerceAtLeast(1)
         val colGap = 16f
         val cardW = (contentW - colGap * (colCount - 1)) / colCount
-        val bestScore = validItems.maxOfOrNull { it.score.totalScore } ?: 0
+        val resolvedScores: List<Int> = when (compareMode) {
+            CompareCategoryMode.AUDIO -> validItems.map { CompareAnalyzer.computeAudioScore(it.spec).totalScore }
+            CompareCategoryMode.WATCH -> validItems.map { CompareAnalyzer.computeWatchScore(it.spec).totalScore }
+            CompareCategoryMode.PC -> validItems.map {
+                CompareAnalyzer.computePcScore(it.spec, includeDisplayAxis = pcIncludeDisplayAxis).totalScore
+            }
+            CompareCategoryMode.MOBILE -> validItems.map { it.score.totalScore }
+            CompareCategoryMode.MIXED -> List(validItems.size) { 0 }
+        }
+        val bestScore = resolvedScores.maxOrNull() ?: 0
 
         validItems.forEachIndexed { idx, item ->
             val left = padX + idx * (cardW + colGap)
             val rect = RectF(left, y, left + cardW, y + deviceCardsH)
-            val isWinner = validItems.size >= 2 && item.score.totalScore == bestScore && bestScore > 0
+            val itemScore = resolvedScores.getOrElse(idx) { 0 }
+            val isWinner = compareMode != CompareCategoryMode.MIXED &&
+                validItems.size >= 2 &&
+                itemScore == bestScore &&
+                bestScore > 0
             drawRoundedSurface(
                 canvas = canvas,
                 rect = rect,
@@ -439,6 +621,24 @@ object ShareImageExporter {
             if (thumbBmp != null) {
                 drawBitmapCenterInside(canvas, thumbBmp, insetRect(thumbRect, 10f))
                 thumbBmp.recycle()
+            } else if (item.spec.isEarphones) {
+                EarphoneBitmapRenderer.drawOnCanvas(
+                    canvas = canvas,
+                    preset = DeviceIllustrationPreset.defaultFor(DeviceCategory.EARPHONES, item.linkedDevice?.colorHex ?: 0xFF1F2227L),
+                    bounds = insetRect(thumbRect, 12f),
+                )
+            } else if (item.spec.isSmartwatch) {
+                WatchBitmapRenderer.drawOnCanvas(
+                    canvas = canvas,
+                    preset = DeviceIllustrationPreset.defaultFor(DeviceCategory.SMARTWATCH, item.linkedDevice?.colorHex ?: 0xFF1F2227L),
+                    bounds = insetRect(thumbRect, 12f),
+                )
+            } else if (item.spec.isPc) {
+                PcBitmapRenderer.drawOnCanvas(
+                    canvas = canvas,
+                    preset = DeviceIllustrationPreset.defaultFor(DeviceCategory.PC, item.linkedDevice?.colorHex ?: 0xFF3A4452L),
+                    bounds = insetRect(thumbRect, 12f),
+                )
             } else {
                 drawFallbackPhoneSilhouette(canvas, insetRect(thumbRect, 24f), palette.accent)
             }
@@ -460,27 +660,38 @@ object ShareImageExporter {
                 alignment = Layout.Alignment.ALIGN_CENTER,
             )
 
-            // Score numeral + M3E progress bar
-            val scorePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (isWinner) palette.accent else palette.onSurface
-                textSize = 30f
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            }
-            val scoreLabel = "${item.score.totalScore}点"
-            val scoreW = scorePaint.measureText(scoreLabel)
-            canvas.drawText(scoreLabel, rect.centerX() - scoreW / 2f, rect.bottom - 34f, scorePaint)
+            if (compareMode == CompareCategoryMode.MIXED) {
+                val catPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = palette.onSurfaceVariant
+                    textSize = 23f
+                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                }
+                val catLabel = item.spec.category.label
+                val catW = catPaint.measureText(catLabel)
+                canvas.drawText(catLabel, rect.centerX() - catW / 2f, rect.bottom - 22f, catPaint)
+            } else {
+                // Score numeral + M3E progress bar
+                val scorePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = if (isWinner) palette.accent else palette.onSurface
+                    textSize = 30f
+                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                }
+                val scoreLabel = "${itemScore}点"
+                val scoreW = scorePaint.measureText(scoreLabel)
+                canvas.drawText(scoreLabel, rect.centerX() - scoreW / 2f, rect.bottom - 34f, scorePaint)
 
-            val barRect = RectF(rect.left + 22f, rect.bottom - 22f, rect.right - 22f, rect.bottom - 10f)
-            val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.trackBg }
-            canvas.drawRoundRect(barRect, 6f, 6f, barPaint)
-            val fillRatio = (item.score.totalScore / 100f).coerceIn(0.05f, 1f)
-            barPaint.color = if (isWinner) palette.accent else palette.onSurfaceVariant
-            canvas.drawRoundRect(
-                RectF(barRect.left, barRect.top, barRect.left + barRect.width() * fillRatio, barRect.bottom),
-                6f,
-                6f,
-                barPaint,
-            )
+                val barRect = RectF(rect.left + 22f, rect.bottom - 22f, rect.right - 22f, rect.bottom - 10f)
+                val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.trackBg }
+                canvas.drawRoundRect(barRect, 6f, 6f, barPaint)
+                val fillRatio = (itemScore / 100f).coerceIn(0.05f, 1f)
+                barPaint.color = if (isWinner) palette.accent else palette.onSurfaceVariant
+                canvas.drawRoundRect(
+                    RectF(barRect.left, barRect.top, barRect.left + barRect.width() * fillRatio, barRect.bottom),
+                    6f,
+                    6f,
+                    barPaint,
+                )
+            }
         }
         y += deviceCardsH + 20f
 
@@ -688,20 +899,121 @@ object ShareImageExporter {
     private fun buildCompareRows(
         specs: List<CompareSpecDraft>,
         includePrice: Boolean,
+        mode: CompareCategoryMode = CompareAnalyzer.resolveCategoryMode(specs),
     ): List<ExportCompareRow> {
-        val rawRows = buildList {
-            add(Triple("display", "画面", specs.map { it.displaySpec }))
-            add(Triple("soc", "SoC", specs.map { it.soc }))
-            add(Triple("camera", "カメラ", specs.map { it.cameraSummary }))
-            add(Triple("memory", "メモリ/容量", specs.map { it.memoryStorage }))
-            add(Triple("battery", "電池", specs.map { it.battery }))
-            add(Triple("charging", "充電", specs.map { it.charging }))
-            add(Triple("weight", "重さ", specs.map { it.weight }))
-            add(Triple("felica", "FeliCa", specs.map { it.felicaSupport }))
-            add(Triple("water", "防水・防塵", specs.map { it.waterResistance }))
-            add(Triple("os", "OS / ROM", specs.map { it.osRom }))
-            if (includePrice) {
-                add(Triple("price", "参考価格", specs.map { it.referencePrice }))
+        val rawRows = when (mode) {
+            CompareCategoryMode.AUDIO -> buildList {
+                add(Triple("audio_subtype", "タイプ", specs.map { it.audioSpecs.subtypeLabel }))
+                add(Triple("audio_fit", "装着形式", specs.map { it.audioSpecs.fitTypeLabel }))
+                add(Triple("audio_driver", "ドライバー", specs.map { it.audioSpecs.driverConfig }))
+                add(Triple("audio_bt", "Bluetooth", specs.map { it.audioSpecs.formatBluetoothLabel() }))
+                add(Triple("audio_codecs", "コーデック", specs.map { it.audioSpecs.formatCodecsSummary(maxItems = 5) }))
+                add(Triple("audio_anc", "ANC", specs.map { it.audioSpecs.formatAncSummary() }))
+                add(Triple("audio_ambient", "外音取り込み", specs.map { it.audioSpecs.formatAmbientSummary() }))
+                add(Triple("audio_batt_unit", "本体再生", specs.map { it.audioSpecs.formatUnitBatterySummary() }))
+                add(Triple("audio_batt_total", "ケース計再生", specs.map { it.audioSpecs.formatTotalBatterySummary() }))
+                add(Triple("water", "防水・防塵", specs.map { it.audioSpecs.waterResistance.ifBlank { it.waterResistance } }))
+                add(Triple("weight", "重量", specs.map { it.audioSpecs.formatWeightSummary(it.weight) }))
+                if (includePrice) {
+                    add(Triple("price", "参考価格", specs.map { it.referencePrice }))
+                }
+            }
+            CompareCategoryMode.WATCH -> buildList {
+                add(Triple("watch_subtype", "タイプ・形状", specs.map {
+                    listOfNotNull(
+                        it.watchSpecs.subtypeLabel.takeIf { s -> s.isNotEmpty() },
+                        it.watchSpecs.caseShapeLabel.takeIf { s -> s.isNotEmpty() },
+                    ).joinToString(" / ")
+                }))
+                add(Triple("watch_case", "ケース", specs.map { it.watchSpecs.formatCaseSummary() }))
+                add(Triple("watch_display", "画面", specs.map { it.watchSpecs.formatDisplaySummary(it.displaySpec) }))
+                add(Triple("watch_os", "OS・チップ", specs.map {
+                    listOfNotNull(
+                        it.watchSpecs.watchOsLabel.ifBlank { it.osRom }.takeIf { s -> s.isNotBlank() },
+                        it.watchSpecs.soc.ifBlank { it.soc }.takeIf { s -> s.isNotBlank() },
+                    ).joinToString(" / ")
+                }))
+                add(Triple("watch_nfc", "NFC/FeliCa", specs.map { it.watchSpecs.nfcPaymentLabel }))
+                add(Triple("watch_gps", "GPS", specs.map { it.watchSpecs.gpsTypeLabel }))
+                add(Triple("watch_sensors", "健康センサー", specs.map { it.watchSpecs.formatSensorsSummary(maxItems = 4) }))
+                add(Triple("watch_battery", "バッテリー", specs.map { it.watchSpecs.formatBatterySummary(it.battery) }))
+                add(Triple("water", "防水・耐衝撃", specs.map { it.watchSpecs.waterDurability.ifBlank { it.waterResistance } }))
+                add(Triple("weight", "重量", specs.map { it.watchSpecs.formatWeightSummary(it.weight) }))
+                if (includePrice) {
+                    add(Triple("price", "参考価格", specs.map { it.referencePrice }))
+                }
+            }
+            CompareCategoryMode.PC -> buildList {
+                add(Triple("pc_type", "タイプ・型番", specs.map {
+                    listOfNotNull(
+                        it.pcSpecs.subtypeShortLabel.takeIf { s -> s.isNotEmpty() },
+                        DeviceDetailSpecSplitter.cleanValue(it.pcSpecs.skuModelNumber).takeIf { s -> s.isNotEmpty() },
+                    ).joinToString(" / ")
+                }))
+                add(Triple("pc_cpu", "CPU・NPU", specs.map { it.pcSpecs.formatCpuSummary(it.soc) }))
+                add(Triple("pc_gpu", "GPU・VRAM", specs.map { it.pcSpecs.formatGpuSummary() }))
+                add(Triple("pc_memory", "メモリ", specs.map { it.pcSpecs.formatMemorySummary(it.memoryStorage) }))
+                add(Triple("pc_storage", "ストレージ", specs.map { it.pcSpecs.storageSummary }))
+                val displayVals = specs.map { it.pcSpecs.formatDisplaySummary(it.displaySpec) }
+                if (displayVals.any { it.isNotBlank() }) {
+                    add(Triple("pc_display", "ディスプレイ", displayVals))
+                }
+                add(Triple("pc_network", "通信・LAN", specs.map { it.pcSpecs.formatWirelessSummary() }))
+                add(Triple("pc_ports", "ポート", specs.map { it.pcSpecs.formatPortsSummary(maxItems = 5) }))
+                add(Triple("pc_os", "OS", specs.map { it.pcSpecs.osLabel.ifBlank { it.osRom } }))
+                add(Triple("pc_power", "電源・電池", specs.map { it.pcSpecs.formatPowerOrBatterySummary(it.battery, it.charging) }))
+                add(Triple("weight", "重量", specs.map { it.pcSpecs.formatWeightSummary(it.weight) }))
+                if (includePrice) {
+                    add(Triple("price", "参考価格", specs.map { it.referencePrice }))
+                }
+            }
+            CompareCategoryMode.MIXED -> buildList {
+                add(Triple("category", "カテゴリ", specs.map { it.category.label }))
+                add(Triple("manufacturer", "メーカー", specs.map { it.manufacturer }))
+                add(Triple("year", "発売/購入年", specs.map {
+                    it.releaseOrPurchaseYear.ifBlank {
+                        when {
+                            it.isEarphones -> it.audioSpecs.releaseYear
+                            it.isSmartwatch -> it.watchSpecs.releaseYear
+                            it.isPc -> it.pcSpecs.releaseYear
+                            else -> ""
+                        }
+                    }
+                }))
+                add(Triple("water", "防水・防塵", specs.map {
+                    when {
+                        it.isEarphones -> it.audioSpecs.waterResistance.ifBlank { it.waterResistance }
+                        it.isSmartwatch -> it.watchSpecs.waterDurability.ifBlank { it.waterResistance }
+                        it.isPc -> ""
+                        else -> it.waterResistance
+                    }
+                }))
+                add(Triple("weight", "重量", specs.map {
+                    when {
+                        it.isEarphones -> it.audioSpecs.formatWeightSummary(it.weight)
+                        it.isSmartwatch -> it.watchSpecs.formatWeightSummary(it.weight)
+                        it.isPc -> it.pcSpecs.formatWeightSummary(it.weight)
+                        else -> it.weight
+                    }
+                }))
+                if (includePrice) {
+                    add(Triple("price", "参考価格", specs.map { it.referencePrice }))
+                }
+            }
+            CompareCategoryMode.MOBILE -> buildList {
+                add(Triple("display", "画面", specs.map { it.displaySpec }))
+                add(Triple("soc", "SoC", specs.map { it.soc }))
+                add(Triple("camera", "カメラ", specs.map { it.cameraSummary }))
+                add(Triple("memory", "メモリ/容量", specs.map { it.memoryStorage }))
+                add(Triple("battery", "電池", specs.map { it.battery }))
+                add(Triple("charging", "充電", specs.map { it.charging }))
+                add(Triple("weight", "重さ", specs.map { it.weight }))
+                add(Triple("felica", "FeliCa", specs.map { it.felicaSupport }))
+                add(Triple("water", "防水・防塵", specs.map { it.waterResistance }))
+                add(Triple("os", "OS / ROM", specs.map { it.osRom }))
+                if (includePrice) {
+                    add(Triple("price", "参考価格", specs.map { it.referencePrice }))
+                }
             }
         }
         return rawRows.map { (key, label, values) ->
