@@ -1,5 +1,10 @@
 package com.amiami.gadgethub.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -19,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -53,10 +59,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amiami.gadgethub.data.DeviceCategory
 import com.amiami.gadgethub.data.DeviceOwnershipStatus
+import com.amiami.gadgethub.ui.components.DetailCircleEditButton
 import com.amiami.gadgethub.ui.components.DeviceArtwork
 import com.amiami.gadgethub.ui.components.NeuralAiDraftChip
-import com.amiami.gadgethub.ui.components.NeuralGlowButton
-import com.amiami.gadgethub.ui.components.NeuralThinkingIndicator
+import com.amiami.gadgethub.ui.components.SubtleAiCompleteChip
+import com.amiami.gadgethub.ui.components.SubtleAiCompletingRow
+import com.amiami.gadgethub.ui.components.mobileSpecIconForKey
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
 import com.amiami.gadgethub.ui.icons.AudioIcons
@@ -302,7 +310,7 @@ internal fun DeviceDetailColorOsLayout(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         ColorOsCircleActionButton(
-                            icon = AppIcons.Palette,
+                            icon = AppIcons.Style,
                             contentDescription = "表示スタイルを変更",
                             palette = palette,
                             onClick = {
@@ -310,26 +318,6 @@ internal fun DeviceDetailColorOsLayout(
                                 actions.onRequestStylePicker()
                             },
                             modifier = Modifier.testTag("detail_style_action"),
-                        )
-                        ColorOsCircleActionButton(
-                            icon = AppIcons.Edit,
-                            contentDescription = "端末情報を編集",
-                            palette = palette,
-                            onClick = {
-                                haptics.selectionTick()
-                                actions.onEdit()
-                            },
-                            modifier = Modifier.testTag("detail_edit_action"),
-                        )
-                        ColorOsCircleActionButton(
-                            icon = AppIcons.Delete,
-                            contentDescription = "端末を削除",
-                            palette = palette,
-                            onClick = {
-                                haptics.selectionTick()
-                                actions.onRequestDelete()
-                            },
-                            modifier = Modifier.testTag("detail_delete_action"),
                         )
                     }
                 }
@@ -367,9 +355,17 @@ internal fun DeviceDetailColorOsLayout(
                     ) {
                         Spacer(Modifier.height(14.dp))
 
+                        val heroSubtitle = remember(osHeadline, osSubtitle, device.name) {
+                            DeviceDetailSpecSplitter.deduplicateParts(
+                                listOf(
+                                    osHeadline.takeUnless { it.equals(device.name, ignoreCase = true) },
+                                    osSubtitle,
+                                ),
+                            ).joinToString(" · ")
+                        }
                         ColorOsTitleText(
-                            osHeadline = osHeadline,
-                            osSubtitle = osSubtitle,
+                            osHeadline = device.name,
+                            osSubtitle = heroSubtitle,
                             compact = false,
                         )
 
@@ -552,16 +548,20 @@ internal fun DeviceDetailColorOsLayout(
 
             // Card 2: Model Card (with compact device photo thumbnail on right edge when uploaded)
             item(key = "coloros_model_card") {
-                val subLine = listOfNotNull(
-                    when {
-                        isEarphones -> audioSpecs.formatCardSubtitle(device.waterResistance).takeIf { it.isNotEmpty() }
-                        isSmartwatch -> watchSpecs.formatCardSubtitle(device.osRom, device.waterResistance).takeIf { it.isNotEmpty() }
-                        isPc -> pcSpecs.formatCardSubtitle(device.soc, device.memoryStorage).takeIf { it.isNotEmpty() }
-                        else -> cleanOs.takeIf { it.isNotEmpty() }
-                    },
-                    cleanRole.takeIf { it.isNotEmpty() },
-                    cleanColor.takeIf { it.isNotEmpty() },
-                ).joinToString(" · ")
+                val subLine = remember(device, audioSpecs, watchSpecs, pcSpecs, cleanOs, cleanRole, cleanColor) {
+                    DeviceDetailSpecSplitter.deduplicateParts(
+                        listOf(
+                            when {
+                                isEarphones -> audioSpecs.formatCardSubtitle(device.waterResistance)
+                                isSmartwatch -> watchSpecs.formatCardSubtitle(device.osRom, device.waterResistance)
+                                isPc -> pcSpecs.formatCardSubtitle(device.soc, device.memoryStorage)
+                                else -> cleanOs
+                            },
+                            cleanRole,
+                            cleanColor,
+                        ),
+                    ).joinToString(" · ")
+                }
 
                 Surface(
                     shape = cardShape,
@@ -571,7 +571,7 @@ internal fun DeviceDetailColorOsLayout(
                         .clip(cardShape)
                         .clickable {
                             haptics.selectionTick()
-                            actions.onRequestImagePicker()
+                            actions.onRequestArtworkMenu()
                         }
                         .testTag("detail_device_artwork"),
                 ) {
@@ -665,11 +665,17 @@ internal fun DeviceDetailColorOsLayout(
             }
 
             if (isEarphones) {
+                val card1ExcludedKeys = when {
+                    audioSpecs.formatBluetoothLabel().isNotEmpty() -> setOf("bluetooth")
+                    DeviceDetailSpecSplitter.cleanValue(audioSpecs.wiredTerminal).isNotEmpty() -> setOf("wired")
+                    else -> setOf("subtype")
+                }
                 val primaryAudioTiles = audioSpecs.buildPrimaryTiles(
                     fallbackWater = device.waterResistance,
                     fallbackWeight = device.weight,
-                )
-                primaryAudioTiles.take(2).forEachIndexed { idx, tile ->
+                ).filterNot { it.key in card1ExcludedKeys }
+                val featuredAudioTiles = primaryAudioTiles.take(2)
+                featuredAudioTiles.forEachIndexed { idx, tile ->
                     item(key = "coloros_audio_feature_$idx") {
                         Surface(
                             shape = cardShape,
@@ -715,14 +721,14 @@ internal fun DeviceDetailColorOsLayout(
                     }
                 }
 
-                // Remaining audio specs in ColorOS vertical stacked card
+                // Remaining audio specs in ColorOS vertical stacked card (with icons)
                 item(key = "coloros_vertical_specs_card") {
-                    val featuredKeys = primaryAudioTiles.take(2).map { it.key }.toSet()
-                    val remainingSpecs = buildList<Pair<String, String>> {
+                    val excludedKeys = card1ExcludedKeys + featuredAudioTiles.map { it.key }.toSet()
+                    val remainingSpecs = buildList<Triple<ImageVector, String, String>> {
                         audioDetailedRows
-                            .filterNot { it.key in featuredKeys }
-                            .forEach { add(it.label to it.value) }
-                        if (cleanPrice.isNotEmpty()) add("参考価格" to cleanPrice)
+                            .filterNot { it.key in excludedKeys }
+                            .forEach { add(Triple(AudioIcons.forSpecKey(it.iconKey), it.label, it.value)) }
+                        if (cleanPrice.isNotEmpty()) add(Triple(AppIcons.Payments, "参考価格", cleanPrice))
                     }
                     if (remainingSpecs.isNotEmpty()) {
                         Surface(
@@ -738,8 +744,9 @@ internal fun DeviceDetailColorOsLayout(
                                     .padding(horizontal = 18.dp, vertical = 18.dp),
                                 verticalArrangement = Arrangement.spacedBy(18.dp),
                             ) {
-                                remainingSpecs.forEach { (label, value) ->
+                                remainingSpecs.forEach { (icon, label, value) ->
                                     ColorOsVerticalSpecBlock(
+                                        icon = icon,
                                         label = label,
                                         lines = listOf(value),
                                         palette = palette,
@@ -750,14 +757,20 @@ internal fun DeviceDetailColorOsLayout(
                     }
                 }
             } else if (isSmartwatch) {
+                val card1ExcludedKeys = when {
+                    watchSpecs.formatCaseSummary().isNotEmpty() -> setOf("case")
+                    watchSpecs.formatDisplaySummary(device.displaySpec).isNotEmpty() -> setOf("display")
+                    else -> setOf("subtype")
+                }
                 val primaryWatchTiles = watchSpecs.buildPrimaryTiles(
                     fallbackOs = device.osRom,
                     fallbackDisplay = device.displaySpec,
                     fallbackBattery = device.battery,
                     fallbackWater = device.waterResistance,
                     fallbackWeight = device.weight,
-                )
-                primaryWatchTiles.take(2).forEachIndexed { idx, tile ->
+                ).filterNot { it.key in card1ExcludedKeys }
+                val featuredWatchTiles = primaryWatchTiles.take(2)
+                featuredWatchTiles.forEachIndexed { idx, tile ->
                     item(key = "coloros_watch_feature_$idx") {
                         Surface(
                             shape = cardShape,
@@ -803,14 +816,14 @@ internal fun DeviceDetailColorOsLayout(
                     }
                 }
 
-                // Remaining smartwatch specs in ColorOS vertical stacked card
+                // Remaining smartwatch specs in ColorOS vertical stacked card (with icons)
                 item(key = "coloros_vertical_specs_card") {
-                    val featuredKeys = primaryWatchTiles.take(2).map { it.key }.toSet()
-                    val remainingSpecs = buildList<Pair<String, String>> {
+                    val excludedKeys = card1ExcludedKeys + featuredWatchTiles.map { it.key }.toSet()
+                    val remainingSpecs = buildList<Triple<ImageVector, String, String>> {
                         watchDetailedRows
-                            .filterNot { it.key in featuredKeys }
-                            .forEach { add(it.label to it.value) }
-                        if (cleanPrice.isNotEmpty()) add("参考価格" to cleanPrice)
+                            .filterNot { it.key in excludedKeys }
+                            .forEach { add(Triple(WatchIcons.forSpecKey(it.iconKey), it.label, it.value)) }
+                        if (cleanPrice.isNotEmpty()) add(Triple(AppIcons.Payments, "参考価格", cleanPrice))
                     }
                     if (remainingSpecs.isNotEmpty()) {
                         Surface(
@@ -826,8 +839,9 @@ internal fun DeviceDetailColorOsLayout(
                                     .padding(horizontal = 18.dp, vertical = 18.dp),
                                 verticalArrangement = Arrangement.spacedBy(18.dp),
                             ) {
-                                remainingSpecs.forEach { (label, value) ->
+                                remainingSpecs.forEach { (icon, label, value) ->
                                     ColorOsVerticalSpecBlock(
+                                        icon = icon,
                                         label = label,
                                         lines = listOf(value),
                                         palette = palette,
@@ -838,6 +852,11 @@ internal fun DeviceDetailColorOsLayout(
                     }
                 }
             } else if (isPc) {
+                val card1ExcludedKeys = if (pcSpecs.formatCompactMemoryStorage(device.memoryStorage).isNotEmpty()) {
+                    setOf("mem_storage")
+                } else {
+                    setOf("subtype")
+                }
                 val primaryPcTiles = pcSpecs.buildPrimaryTiles(
                     fallbackSoc = device.soc,
                     fallbackMemoryStorage = device.memoryStorage,
@@ -845,8 +864,9 @@ internal fun DeviceDetailColorOsLayout(
                     fallbackOs = device.osRom,
                     fallbackWeight = device.weight,
                     fallbackBattery = device.battery,
-                )
-                primaryPcTiles.take(2).forEachIndexed { idx, tile ->
+                ).filterNot { it.key in card1ExcludedKeys }
+                val featuredPcTiles = primaryPcTiles.take(2)
+                featuredPcTiles.forEachIndexed { idx, tile ->
                     item(key = "coloros_pc_feature_$idx") {
                         Surface(
                             shape = cardShape,
@@ -892,14 +912,14 @@ internal fun DeviceDetailColorOsLayout(
                     }
                 }
 
-                // Remaining PC specs in ColorOS vertical stacked card
+                // Remaining PC specs in ColorOS vertical stacked card (with icons)
                 item(key = "coloros_vertical_specs_card") {
-                    val featuredKeys = primaryPcTiles.take(2).map { it.key }.toSet()
-                    val remainingSpecs = buildList<Pair<String, String>> {
+                    val excludedKeys = card1ExcludedKeys + featuredPcTiles.map { it.key }.toSet()
+                    val remainingSpecs = buildList<Triple<ImageVector, String, String>> {
                         pcDetailedRows
-                            .filterNot { it.key in featuredKeys }
-                            .forEach { add(it.label to it.value) }
-                        if (cleanPrice.isNotEmpty()) add("参考価格" to cleanPrice)
+                            .filterNot { it.key in excludedKeys }
+                            .forEach { add(Triple(PcIcons.forSpecKey(it.iconKey), it.label, it.value)) }
+                        if (cleanPrice.isNotEmpty()) add(Triple(AppIcons.Payments, "参考価格", cleanPrice))
                     }
                     if (remainingSpecs.isNotEmpty()) {
                         Surface(
@@ -915,8 +935,9 @@ internal fun DeviceDetailColorOsLayout(
                                     .padding(horizontal = 18.dp, vertical = 18.dp),
                                 verticalArrangement = Arrangement.spacedBy(18.dp),
                             ) {
-                                remainingSpecs.forEach { (label, value) ->
+                                remainingSpecs.forEach { (icon, label, value) ->
                                     ColorOsVerticalSpecBlock(
+                                        icon = icon,
                                         label = label,
                                         lines = listOf(value),
                                         palette = palette,
@@ -1075,13 +1096,13 @@ internal fun DeviceDetailColorOsLayout(
                     }
                     val otherSpecs = remember(cleanSim, cleanFelica, cleanWeight, cleanSpeaker, cleanWater, cleanPrice) {
                         listOf(
-                            "SIM / eSIM" to cleanSim,
-                            "FeliCa" to cleanFelica,
-                            "重さ" to cleanWeight,
-                            "スピーカー" to cleanSpeaker,
-                            "防水・防塵" to cleanWater,
-                            "参考価格" to cleanPrice,
-                        ).filter { it.second.isNotEmpty() }
+                            Triple("sim", "SIM / eSIM", cleanSim),
+                            Triple("felica", "FeliCa", cleanFelica),
+                            Triple("weight", "重さ", cleanWeight),
+                            Triple("speaker", "スピーカー", cleanSpeaker),
+                            Triple("water", "防水・防塵", cleanWater),
+                            Triple("price", "参考価格", cleanPrice),
+                        ).filter { it.third.isNotEmpty() }
                     }
 
                     val hasAnyVerticalSpec = cameraLines.isNotEmpty() ||
@@ -1105,7 +1126,7 @@ internal fun DeviceDetailColorOsLayout(
                             ) {
                                 // Camera block (always shown if populated, tappable to edit)
                                 if (cameraLines.isNotEmpty()) {
-                                    Column(
+                                    Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
@@ -1113,35 +1134,49 @@ internal fun DeviceDetailColorOsLayout(
                                                 haptics.selectionTick()
                                                 actions.onEdit()
                                             },
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.Top,
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        Icon(
+                                            imageVector = AppIcons.PhotoCamera,
+                                            contentDescription = null,
+                                            tint = palette.iconTint,
+                                            modifier = Modifier
+                                                .padding(top = 2.dp)
+                                                .size(18.dp),
+                                        )
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
-                                            Text(
-                                                text = "カメラ",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = palette.textSecondary,
-                                            )
-                                            Icon(
-                                                imageVector = AppIcons.ChevronRight,
-                                                contentDescription = null,
-                                                tint = palette.textSecondary,
-                                                modifier = Modifier.size(15.dp),
-                                            )
-                                        }
-                                        cameraLines.forEach { line ->
-                                            Text(
-                                                text = line,
-                                                style = MaterialTheme.typography.titleSmall.copy(
-                                                    fontSize = 15.5.sp,
-                                                    lineHeight = 22.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontFeatureSettings = "tnum",
-                                                ),
-                                                color = palette.textPrimary,
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Text(
+                                                    text = "カメラ",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = palette.textSecondary,
+                                                )
+                                                Icon(
+                                                    imageVector = AppIcons.ChevronRight,
+                                                    contentDescription = null,
+                                                    tint = palette.textSecondary,
+                                                    modifier = Modifier.size(15.dp),
+                                                )
+                                            }
+                                            cameraLines.forEach { line ->
+                                                Text(
+                                                    text = line,
+                                                    style = MaterialTheme.typography.titleSmall.copy(
+                                                        fontSize = 15.5.sp,
+                                                        lineHeight = 22.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontFeatureSettings = "tnum",
+                                                    ),
+                                                    color = palette.textPrimary,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1149,6 +1184,7 @@ internal fun DeviceDetailColorOsLayout(
                                 // Battery + Charging vertical block
                                 if (batteryLines.isNotEmpty()) {
                                     ColorOsVerticalSpecBlock(
+                                        icon = mobileSpecIconForKey("battery", device.categoryEnum),
                                         label = "バッテリー",
                                         lines = batteryLines,
                                         palette = palette,
@@ -1158,15 +1194,17 @@ internal fun DeviceDetailColorOsLayout(
                                 // Display vertical block
                                 if (cleanDisplay.isNotEmpty()) {
                                     ColorOsVerticalSpecBlock(
+                                        icon = mobileSpecIconForKey("display", device.categoryEnum),
                                         label = "ディスプレイ",
                                         lines = listOf(cleanDisplay),
                                         palette = palette,
                                     )
                                 }
 
-                                // Other major hardware items in matching left-aligned vertical rhythm
-                                otherSpecs.forEach { (label, value) ->
+                                // Other major hardware items with icons in matching vertical rhythm
+                                otherSpecs.forEach { (key, label, value) ->
                                     ColorOsVerticalSpecBlock(
+                                        icon = mobileSpecIconForKey(key, device.categoryEnum),
                                         label = label,
                                         lines = listOf(value),
                                         palette = palette,
@@ -1178,35 +1216,43 @@ internal fun DeviceDetailColorOsLayout(
                 }
             }
 
-            // AI Missing Specs Completion (ONLY when AI is enabled)
-            if (state.aiEnabled && (state.hasMissingSpecs || state.isAiCompleting)) {
-                item(key = "coloros_ai_complete") {
+            // Subtle AI Missing Specs Completion (ONLY when AI is enabled and core fields are missing)
+            item(key = "coloros_ai_complete") {
+                AnimatedVisibility(
+                    visible = state.aiEnabled && (state.hasMissingSpecs || state.isAiCompleting),
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
                     if (state.isAiCompleting) {
-                        NeuralThinkingIndicator(
-                            statusText = state.aiStatusMessage ?: "不足スペックを取得しています…",
-                            compact = true,
+                        SubtleAiCompletingRow(
+                            statusText = state.aiStatusMessage ?: "不足スペックを取得中…",
                             onCancel = actions.onCancelAiComplete,
-                            cancelTestTag = "detail_ai_cancel",
+                            containerColor = palette.card,
+                            contentColor = palette.textPrimary,
+                            secondaryColor = palette.textSecondary,
                             modifier = Modifier.testTag("detail_ai_aurora"),
                         )
                     } else {
-                        NeuralGlowButton(
-                            text = "不足項目をAIで補完",
-                            onClick = {
-                                if (state.hasGeminiApiKey) {
-                                    actions.onCompleteMissingSpecs()
-                                } else {
-                                    actions.onOpenSettings()
-                                }
-                            },
-                            isLoading = false,
-                            isConfigured = state.hasGeminiApiKey,
-                            unconfiguredLabel = "設定でAPIキーを入力（不足項目をAI補完）",
-                            compact = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("detail_ai_complete_button"),
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            SubtleAiCompleteChip(
+                                isConfigured = state.hasGeminiApiKey,
+                                onClick = {
+                                    haptics.selectionTick()
+                                    if (state.hasGeminiApiKey) {
+                                        actions.onCompleteMissingSpecs()
+                                    } else {
+                                        actions.onOpenSettings()
+                                    }
+                                },
+                                containerColor = palette.card,
+                                contentColor = palette.textPrimary,
+                                borderColor = palette.divider,
+                                modifier = Modifier.testTag("detail_ai_complete_button"),
+                            )
+                        }
                     }
                 }
             }
@@ -1327,16 +1373,70 @@ internal fun DeviceDetailColorOsLayout(
                 }
             }
 
+            // Primary Compare + Circle Edit Action Row
+            item(key = "coloros_primary_actions") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        onClick = {
+                            haptics.selectionTick()
+                            actions.onSendToCompare()
+                        },
+                        shape = CircleShape,
+                        color = palette.card,
+                        contentColor = palette.textPrimary,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("detail_send_to_compare_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.CompareArrows,
+                                contentDescription = null,
+                                tint = palette.textPrimary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "比較へ送る",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = palette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    DetailCircleEditButton(
+                        onClick = {
+                            haptics.selectionTick()
+                            actions.onEdit()
+                        },
+                        containerColor = palette.card,
+                        contentColor = palette.textPrimary,
+                        modifier = Modifier.testTag("detail_edit_action"),
+                    )
+                }
+            }
+
             // ColorOS Management & Actions Card (single card with hairline 0.08f dividers)
             item(key = "coloros_actions_card") {
                 val actionRows = buildList<Triple<String, String, () -> Unit>> {
-                    add(Triple("比較へ送る", "detail_send_to_compare_button", actions.onSendToCompare))
                     add(Triple("画像カードで書き出し・共有", "detail_export_image_action", actions.onRequestExportImage))
                     add(
                         Triple(
                             if (device.imagePath.isBlank()) "端末画像を追加" else "端末画像を変更",
                             "detail_change_image_button",
-                            actions.onRequestImagePicker,
+                            actions.onRequestArtworkMenu,
                         ),
                     )
                     if (device.hasLocalPhotoImage) {
@@ -1454,8 +1554,8 @@ internal fun ColorOsHeroBannerBackground(
 
 /**
  * ColorOS 17 dedicated geometric title renderer.
- * Automatically balances attached brand+version strings (e.g. "CustomUI2.0" -> "CustomUI" + "2.0")
- * without rewriting real OS names into dummy text.
+ * Always renders the device name intact (never splitting model numbers like "iPhone 16 Pro")
+ * with adaptive font sizing across short and long gadget names.
  */
 @Composable
 internal fun ColorOsTitleText(
@@ -1464,21 +1564,22 @@ internal fun ColorOsTitleText(
     compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val parts = remember(osHeadline) {
-        DeviceDetailSpecSplitter.splitOsBrandAndVersion(osHeadline)
+    val cleanTitle = osHeadline.trim()
+    val titleFontSize = when {
+        compact && cleanTitle.length > 18 -> 20.sp
+        compact && cleanTitle.length > 12 -> 24.sp
+        compact -> 27.sp
+        cleanTitle.length > 20 -> 23.sp
+        cleanTitle.length > 13 -> 28.sp
+        else -> 34.sp
     }
-    val primaryTitle = remember(parts, osHeadline) {
-        if (parts.size >= 2) parts[0] else osHeadline
-    }
-    val subLine = remember(parts, osSubtitle) {
-        if (parts.size >= 2) {
-            listOfNotNull(
-                parts[1].takeIf { it.isNotBlank() },
-                osSubtitle.takeIf { it.isNotBlank() },
-            ).joinToString(" · ")
-        } else {
-            osSubtitle
-        }
+    val titleLineHeight = when {
+        compact && cleanTitle.length > 18 -> 25.sp
+        compact && cleanTitle.length > 12 -> 29.sp
+        compact -> 32.sp
+        cleanTitle.length > 20 -> 29.sp
+        cleanTitle.length > 13 -> 34.sp
+        else -> 40.sp
     }
 
     Column(
@@ -1487,22 +1588,22 @@ internal fun ColorOsTitleText(
         verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
     ) {
         Text(
-            text = primaryTitle,
+            text = cleanTitle,
             style = MaterialTheme.typography.displaySmall.copy(
                 fontFamily = ColorOsTitleFontFamily,
-                fontSize = if (compact) 28.sp else 38.sp,
-                lineHeight = if (compact) 32.sp else 44.sp,
+                fontSize = titleFontSize,
+                lineHeight = titleLineHeight,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.8.sp,
+                letterSpacing = 0.4.sp,
             ),
             color = Color.White,
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        if (subLine.isNotEmpty()) {
+        if (osSubtitle.isNotBlank()) {
             Text(
-                text = subLine,
+                text = osSubtitle,
                 style = MaterialTheme.typography.bodyMedium.copy(
                     fontFamily = ColorOsTitleFontFamily,
                     fontSize = if (compact) 13.sp else 14.5.sp,
@@ -1567,27 +1668,45 @@ internal fun ColorOsGlassStatusPill(
 
 @Composable
 private fun ColorOsVerticalSpecBlock(
+    icon: ImageVector,
     label: String,
     lines: List<String>,
     palette: ColorOsPalette,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = palette.textSecondary,
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = palette.iconTint,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(18.dp),
         )
-        lines.forEach { line ->
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             Text(
-                text = line,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontSize = 15.5.sp,
-                    lineHeight = 22.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFeatureSettings = "tnum",
-                ),
-                color = palette.textPrimary,
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.textSecondary,
             )
+            lines.forEach { line ->
+                Text(
+                    text = line,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 15.5.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = palette.textPrimary,
+                )
+            }
         }
     }
 }

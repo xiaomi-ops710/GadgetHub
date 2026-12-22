@@ -1,5 +1,10 @@
 package com.amiami.gadgethub.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,13 +22,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -42,11 +49,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amiami.gadgethub.data.DeviceCategory
 import com.amiami.gadgethub.data.DeviceOwnershipStatus
+import com.amiami.gadgethub.ui.components.DetailCircleEditButton
 import com.amiami.gadgethub.ui.components.DeviceArtwork
 import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
 import com.amiami.gadgethub.ui.components.NeuralAiDraftChip
-import com.amiami.gadgethub.ui.components.NeuralGlowButton
-import com.amiami.gadgethub.ui.components.NeuralThinkingIndicator
+import com.amiami.gadgethub.ui.components.SubtleAiCompleteChip
+import com.amiami.gadgethub.ui.components.SubtleAiCompletingRow
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
 import com.amiami.gadgethub.ui.icons.OsStyleIcons
@@ -310,28 +318,20 @@ internal fun DeviceDetailHyperOsLayout(
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ExpressiveTopBarIconButton(
-                            icon = AppIcons.Palette,
+                            icon = AppIcons.Share,
+                            contentDescription = "画像カードで共有",
+                            onClick = actions.onRequestExportImage,
+                            containerColor = palette.glassCard,
+                            contentColor = palette.textPrimary,
+                            modifier = Modifier.testTag("detail_share_action"),
+                        )
+                        ExpressiveTopBarIconButton(
+                            icon = AppIcons.Style,
                             contentDescription = "表示スタイルを変更",
                             onClick = actions.onRequestStylePicker,
                             containerColor = palette.glassCard,
                             contentColor = palette.textPrimary,
                             modifier = Modifier.testTag("detail_style_action"),
-                        )
-                        ExpressiveTopBarIconButton(
-                            icon = AppIcons.Edit,
-                            contentDescription = "端末情報を編集",
-                            onClick = actions.onEdit,
-                            containerColor = palette.glassCard,
-                            contentColor = palette.textPrimary,
-                            modifier = Modifier.testTag("detail_edit_action"),
-                        )
-                        ExpressiveTopBarIconButton(
-                            icon = AppIcons.Delete,
-                            contentDescription = "端末を削除",
-                            onClick = actions.onRequestDelete,
-                            containerColor = palette.glassCard,
-                            contentColor = palette.textPrimary,
-                            modifier = Modifier.testTag("detail_delete_action"),
                         )
                     }
                 }
@@ -627,7 +627,7 @@ internal fun DeviceDetailHyperOsLayout(
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable {
                                         haptics.selectionTick()
-                                        actions.onRequestImagePicker()
+                                        actions.onRequestArtworkMenu()
                                     }
                                     .testTag("detail_device_artwork"),
                                 contentAlignment = Alignment.Center,
@@ -869,35 +869,43 @@ internal fun DeviceDetailHyperOsLayout(
                 }
             }
 
-            // AI Missing Specs Completion (ONLY when AI is enabled)
-            if (state.aiEnabled && (state.hasMissingSpecs || state.isAiCompleting)) {
-                item(key = "hyperos_ai_complete") {
+            // Subtle AI Missing Specs Completion (ONLY when AI is enabled and core fields are missing)
+            item(key = "hyperos_ai_complete") {
+                AnimatedVisibility(
+                    visible = state.aiEnabled && (state.hasMissingSpecs || state.isAiCompleting),
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
                     if (state.isAiCompleting) {
-                        NeuralThinkingIndicator(
-                            statusText = state.aiStatusMessage ?: "不足スペックを取得しています…",
-                            compact = true,
+                        SubtleAiCompletingRow(
+                            statusText = state.aiStatusMessage ?: "不足スペックを取得中…",
                             onCancel = actions.onCancelAiComplete,
-                            cancelTestTag = "detail_ai_cancel",
+                            containerColor = palette.glassCard,
+                            contentColor = palette.textPrimary,
+                            secondaryColor = palette.textSecondary,
                             modifier = Modifier.testTag("detail_ai_aurora"),
                         )
                     } else {
-                        NeuralGlowButton(
-                            text = "不足項目をAIで補完",
-                            onClick = {
-                                if (state.hasGeminiApiKey) {
-                                    actions.onCompleteMissingSpecs()
-                                } else {
-                                    actions.onOpenSettings()
-                                }
-                            },
-                            isLoading = false,
-                            isConfigured = state.hasGeminiApiKey,
-                            unconfiguredLabel = "設定でAPIキーを入力（不足項目をAI補完）",
-                            compact = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("detail_ai_complete_button"),
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            SubtleAiCompleteChip(
+                                isConfigured = state.hasGeminiApiKey,
+                                onClick = {
+                                    haptics.selectionTick()
+                                    if (state.hasGeminiApiKey) {
+                                        actions.onCompleteMissingSpecs()
+                                    } else {
+                                        actions.onOpenSettings()
+                                    }
+                                },
+                                containerColor = palette.glassCard,
+                                contentColor = palette.textPrimary,
+                                borderColor = palette.glassBorder,
+                                modifier = Modifier.testTag("detail_ai_complete_button"),
+                            )
+                        }
                     }
                 }
             }
@@ -1070,16 +1078,73 @@ internal fun DeviceDetailHyperOsLayout(
                 }
             }
 
-            // Action Glass Card (Compare, Image, Cutout, Duplicate)
+            // Primary Compare + Circle Edit Action Row
+            item(key = "hyperos_primary_actions") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        onClick = {
+                            haptics.selectionTick()
+                            actions.onSendToCompare()
+                        },
+                        shape = CircleShape,
+                        color = palette.glassCard,
+                        contentColor = palette.textPrimary,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .border(palette.borderWidthDp.dp, palette.glassBorder, CircleShape)
+                            .testTag("detail_send_to_compare_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.CompareArrows,
+                                contentDescription = null,
+                                tint = palette.textPrimary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "比較へ送る",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = palette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    DetailCircleEditButton(
+                        onClick = {
+                            haptics.selectionTick()
+                            actions.onEdit()
+                        },
+                        containerColor = palette.glassCard,
+                        contentColor = palette.textPrimary,
+                        modifier = Modifier
+                            .border(palette.borderWidthDp.dp, palette.glassBorder, CircleShape)
+                            .testTag("detail_edit_action"),
+                    )
+                }
+            }
+
+            // Action Glass Card (Export, Image, Cutout, Duplicate)
             item(key = "hyperos_actions_card") {
                 val actionRows = buildList<Triple<String, String, () -> Unit>> {
-                    add(Triple("比較へ送る", "detail_send_to_compare_button", actions.onSendToCompare))
                     add(Triple("画像カードで書き出し・共有", "detail_export_image_action", actions.onRequestExportImage))
                     add(
                         Triple(
                             if (device.imagePath.isBlank()) "画像を追加" else "画像を変更",
                             "detail_change_image_button",
-                            actions.onRequestImagePicker,
+                            actions.onRequestArtworkMenu,
                         ),
                     )
                     if (device.hasLocalPhotoImage) {

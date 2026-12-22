@@ -277,7 +277,7 @@ fun NewsInAppWebViewDialog(
                             )
                             Box {
                                 ExpressiveTopBarIconButton(
-                                    icon = AppIcons.TwoLineMenu,
+                                    icon = AppIcons.MoreVert,
                                     contentDescription = "その他のメニュー",
                                     onClick = { menuExpanded = true },
                                     modifier = Modifier.testTag("news_webview_more_button"),

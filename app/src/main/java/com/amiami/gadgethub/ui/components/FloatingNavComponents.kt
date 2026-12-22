@@ -349,21 +349,6 @@ fun AddDeviceFabMenu(
             onClick = {
                 haptics.selectionTick()
                 onExpandedChange(false)
-                onAddDevice(DeviceCategory.EARPHONES, DeviceOwnershipStatus.OWNED)
-            },
-            text = { Text("イヤホンを追加") },
-            icon = {
-                Icon(
-                    imageVector = AppIcons.Headphones,
-                    contentDescription = null,
-                )
-            },
-            modifier = Modifier.testTag("fab_menu_add_earphones"),
-        )
-        FloatingActionButtonMenuItem(
-            onClick = {
-                haptics.selectionTick()
-                onExpandedChange(false)
                 onAddDevice(DeviceCategory.SMARTWATCH, DeviceOwnershipStatus.OWNED)
             },
             text = { Text("スマートウォッチを追加") },
@@ -374,6 +359,21 @@ fun AddDeviceFabMenu(
                 )
             },
             modifier = Modifier.testTag("fab_menu_add_smartwatch"),
+        )
+        FloatingActionButtonMenuItem(
+            onClick = {
+                haptics.selectionTick()
+                onExpandedChange(false)
+                onAddDevice(DeviceCategory.EARPHONES, DeviceOwnershipStatus.OWNED)
+            },
+            text = { Text("イヤホンを追加") },
+            icon = {
+                Icon(
+                    imageVector = AppIcons.Headphones,
+                    contentDescription = null,
+                )
+            },
+            modifier = Modifier.testTag("fab_menu_add_earphones"),
         )
         FloatingActionButtonMenuItem(
             onClick = {

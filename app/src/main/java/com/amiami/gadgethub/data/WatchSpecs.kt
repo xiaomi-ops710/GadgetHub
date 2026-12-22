@@ -302,6 +302,7 @@ enum class WatchSpecIconKey {
     BRIGHTNESS,
     OS,
     CHIP,
+    STORAGE,
     BLUETOOTH,
     WIFI,
     CELLULAR,
@@ -314,6 +315,7 @@ enum class WatchSpecIconKey {
     WATER_DROP,
     SCALE,
     SHIELD,
+    PAYMENTS,
     EVENT,
 }
 
@@ -659,10 +661,10 @@ data class WatchSpecs(
             add(WatchSpecDisplayItem("subtype", "タイプ", it, WatchSpecIconKey.WATCH))
         }
         formatCaseSummary().takeIf { it.isNotEmpty() }?.let {
-            add(WatchSpecDisplayItem("case", "ケース形状・サイズ・素材", it, WatchSpecIconKey.WATCH))
+            add(WatchSpecDisplayItem("case", "ケース", it, WatchSpecIconKey.WATCH))
         }
         formatThicknessLabel().takeIf { it.isNotEmpty() }?.let {
-            add(WatchSpecDisplayItem("thickness", "ケース厚さ", it, WatchSpecIconKey.WATCH))
+            add(WatchSpecDisplayItem("thickness", "ケース厚さ", it, WatchSpecIconKey.SCALE))
         }
         formatBandSummary().takeIf { it.isNotEmpty() }?.let {
             add(WatchSpecDisplayItem("band", "バンド", it, WatchSpecIconKey.WATCH))
@@ -674,10 +676,10 @@ data class WatchSpecs(
             add(WatchSpecDisplayItem("resolution", "解像度", it, WatchSpecIconKey.DISPLAY))
         }
         alwaysOnDisplay?.let {
-            add(WatchSpecDisplayItem("aod", "常時表示（AOD）", if (it) "対応" else "非対応", WatchSpecIconKey.BRIGHTNESS))
+            add(WatchSpecDisplayItem("aod", "常時表示 (AOD)", if (it) "対応" else "非対応", WatchSpecIconKey.BRIGHTNESS))
         }
         DeviceDetailSpecSplitter.cleanValue(coverGlass).takeIf { it.isNotEmpty() }?.let {
-            add(WatchSpecDisplayItem("glass", "風防・カバーガラス", it, WatchSpecIconKey.SHIELD))
+            add(WatchSpecDisplayItem("glass", "カバーガラス", it, WatchSpecIconKey.SHIELD))
         }
         watchOsLabel.ifEmpty { DeviceDetailSpecSplitter.cleanValue(fallbackOs) }
             .takeIf { it.isNotEmpty() }?.let {
@@ -689,7 +691,7 @@ data class WatchSpecs(
             }
         DeviceDetailSpecSplitter.cleanValue(memoryStorage).ifEmpty { DeviceDetailSpecSplitter.cleanValue(fallbackMemory) }
             .takeIf { it.isNotEmpty() }?.let {
-                add(WatchSpecDisplayItem("memory", "メモリ / ストレージ", it, WatchSpecIconKey.CHIP))
+                add(WatchSpecDisplayItem("memory", "メモリ / 容量", it, WatchSpecIconKey.STORAGE))
             }
         formatBluetoothLabel().takeIf { it.isNotEmpty() }?.let {
             add(WatchSpecDisplayItem("bluetooth", "Bluetooth", it, WatchSpecIconKey.BLUETOOTH))
@@ -707,21 +709,21 @@ data class WatchSpecs(
             add(WatchSpecDisplayItem("gps", "GPS・測位", it, WatchSpecIconKey.LOCATION))
         }
         formatSensorsSummary(maxItems = 12).takeIf { it.isNotEmpty() }?.let {
-            add(WatchSpecDisplayItem("sensors", "健康・環境センサー", it, WatchSpecIconKey.HEART))
+            add(WatchSpecDisplayItem("sensors", "センサー", it, WatchSpecIconKey.HEART))
         }
         bluetoothCalling?.let {
-            add(WatchSpecDisplayItem("calling", "Bluetooth通話（マイク/スピーカー）", if (it) "対応" else "非対応", WatchSpecIconKey.CALL))
+            add(WatchSpecDisplayItem("calling", "Bluetooth通話", if (it) "対応" else "非対応", WatchSpecIconKey.CALL))
         }
         formatBatterySummary(fallbackBattery).takeIf { it.isNotEmpty() }?.let {
-            add(WatchSpecDisplayItem("battery", "バッテリー駆動時間", it, WatchSpecIconKey.BATTERY))
+            add(WatchSpecDisplayItem("battery", "バッテリー", it, WatchSpecIconKey.BATTERY))
         }
         formatChargingSummary(fallbackCharging).takeIf { it.isNotEmpty() }?.let {
-            add(WatchSpecDisplayItem("charging", "充電方式・急速充電", it, WatchSpecIconKey.BOLT))
+            add(WatchSpecDisplayItem("charging", "充電方式", it, WatchSpecIconKey.BOLT))
         }
         DeviceDetailSpecSplitter.cleanValue(waterDurability)
             .ifEmpty { DeviceDetailSpecSplitter.cleanValue(fallbackWater) }
             .takeIf { it.isNotEmpty() }?.let {
-                add(WatchSpecDisplayItem("water", "防水・耐衝撃等級", it, WatchSpecIconKey.WATER_DROP))
+                add(WatchSpecDisplayItem("water", "防水・耐久", it, WatchSpecIconKey.WATER_DROP))
             }
         formatWeightSummary(fallbackWeight).takeIf { it.isNotEmpty() }?.let {
             add(WatchSpecDisplayItem("weight", "重量", it, WatchSpecIconKey.SCALE))

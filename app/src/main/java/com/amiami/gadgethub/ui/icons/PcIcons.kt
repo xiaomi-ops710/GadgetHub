@@ -1,17 +1,10 @@
 package com.amiami.gadgethub.ui.icons
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathFillType
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.path
-import androidx.compose.ui.unit.dp
 import com.amiami.gadgethub.data.PcSpecIconKey
 
 /**
- * Material Symbols Rounded icons dedicated to PC specifications & categories.
+ * Official Material Symbols Rounded icons dedicated to PC specifications & categories.
  * Exposed through [AppIcons] and mapped cleanly via [forSpecKey].
  */
 object PcIcons {
@@ -33,635 +26,106 @@ object PcIcons {
         PcSpecIconKey.KEYBOARD -> Keyboard
         PcSpecIconKey.FINGERPRINT -> Fingerprint
         PcSpecIconKey.COOLING -> AcUnit
+        PcSpecIconKey.SPEAKER -> AppIcons.Speaker
         PcSpecIconKey.SCALE -> AppIcons.Scale
         PcSpecIconKey.BUILD -> Build
+        PcSpecIconKey.PAYMENTS -> AppIcons.Payments
         PcSpecIconKey.EVENT -> AppIcons.Today
     }
 
-    // ===== laptop_mac / laptop (Material Symbols Rounded) =====
-    val Laptop: ImageVector
-        get() {
-            if (_laptop != null) return _laptop!!
-            _laptop = ImageVector.Builder(
-                name = "pc_laptop",
-                defaultWidth = 24.dp,
-                defaultHeight = 24.dp,
-                viewportWidth = 24f,
-                viewportHeight = 24f,
-            ).apply {
-                path(
-                    fill = SolidColor(Color.Black),
-                    pathFillType = PathFillType.NonZero,
-                ) {
-                    // Base deck
-                    moveTo(2f, 19f)
-                    quadTo(1.58f, 19f, 1.29f, 18.71f)
-                    quadTo(1f, 18.42f, 1f, 18f)
-                    quadTo(1f, 17.58f, 1.29f, 17.29f)
-                    quadTo(1.58f, 17f, 2f, 17f)
-                    horizontalLineTo(4f)
-                    verticalLineTo(6f)
-                    quadTo(4f, 5.18f, 4.59f, 4.59f)
-                    quadTo(5.18f, 4f, 6f, 4f)
-                    horizontalLineTo(18f)
-                    quadTo(18.82f, 4f, 19.41f, 4.59f)
-                    quadTo(20f, 5.18f, 20f, 6f)
-                    verticalLineTo(17f)
-                    horizontalLineTo(22f)
-                    quadTo(22.42f, 17f, 22.71f, 17.29f)
-                    quadTo(23f, 17.58f, 23f, 18f)
-                    quadTo(23f, 18.42f, 22.71f, 18.71f)
-                    quadTo(22.42f, 19f, 22f, 19f)
-                    close()
-                    // Inner screen cutout
-                    moveTo(6f, 15.5f)
-                    horizontalLineTo(18f)
-                    verticalLineTo(6f)
-                    horizontalLineTo(6f)
-                    close()
-                }
-            }.build()
-            return _laptop!!
-        }
-    private var _laptop: ImageVector? = null
+    // laptop_mac (Material Symbols Rounded, official SVG)
+    val Laptop: ImageVector by lazy {
+        materialSymbolSvg(
+            "laptop_mac",
+            "M80-160q-33 0-56.5-23.5T0-240h160q-33 0-56.5-23.5T80-320v-440q0-33 23.5-56.5T160-840h640q33 0 56.5 23.5T880-760v440q0 33-23.5 56.5T800-240h160q0 33-23.5 56.5T880-160H80Zm428.5-51.5Q520-223 520-240t-11.5-28.5Q497-280 480-280t-28.5 11.5Q440-257 440-240t11.5 28.5Q463-200 480-200t28.5-11.5ZM160-320h640v-440H160v440Zm0 0v-440 440Z",
+        )
+    }
 
-    // ===== desktop_windows / computer (Material Symbols Rounded) =====
-    val Computer: ImageVector
-        get() {
-            if (_computer != null) return _computer!!
-            _computer = ImageVector.Builder(
-                name = "pc_computer",
-                defaultWidth = 24.dp,
-                defaultHeight = 24.dp,
-                viewportWidth = 24f,
-                viewportHeight = 24f,
-            ).apply {
-                path(
-                    fill = SolidColor(Color.Black),
-                    pathFillType = PathFillType.NonZero,
-                ) {
-                    moveTo(9f, 21f)
-                    quadTo(8.58f, 21f, 8.29f, 20.71f)
-                    quadTo(8f, 20.42f, 8f, 20f)
-                    quadTo(8f, 19.58f, 8.29f, 19.29f)
-                    quadTo(8.58f, 19f, 9f, 19f)
-                    horizontalLineTo(10f)
-                    verticalLineTo(17f)
-                    horizontalLineTo(4f)
-                    quadTo(3.18f, 17f, 2.59f, 16.41f)
-                    quadTo(2f, 15.82f, 2f, 15f)
-                    verticalLineTo(5f)
-                    quadTo(2f, 4.18f, 2.59f, 3.59f)
-                    quadTo(3.18f, 3f, 4f, 3f)
-                    horizontalLineTo(20f)
-                    quadTo(20.82f, 3f, 21.41f, 3.59f)
-                    quadTo(22f, 4.18f, 22f, 5f)
-                    verticalLineTo(15f)
-                    quadTo(22f, 15.82f, 21.41f, 16.41f)
-                    quadTo(20.82f, 17f, 20f, 17f)
-                    horizontalLineTo(14f)
-                    verticalLineTo(19f)
-                    horizontalLineTo(15f)
-                    quadTo(15.42f, 19f, 15.71f, 19.29f)
-                    quadTo(16f, 19.58f, 16f, 20f)
-                    quadTo(16f, 20.42f, 15.71f, 20.71f)
-                    quadTo(15.42f, 21f, 15f, 21f)
-                    close()
-                    moveTo(4f, 15f)
-                    horizontalLineTo(20f)
-                    verticalLineTo(5f)
-                    horizontalLineTo(4f)
-                    close()
-                }
-            }.build()
-            return _computer!!
-        }
-    private var _computer: ImageVector? = null
+    // desktop_windows (Material Symbols Rounded, official SVG)
+    val Computer: ImageVector by lazy {
+        materialSymbolSvg(
+            "desktop_windows",
+            "M400-200v-80H160q-33 0-56.5-23.5T80-360v-400q0-33 23.5-56.5T160-840h640q33 0 56.5 23.5T880-760v400q0 33-23.5 56.5T800-280H560v80h40q17 0 28.5 11.5T640-160q0 17-11.5 28.5T600-120H360q-17 0-28.5-11.5T320-160q0-17 11.5-28.5T360-200h40ZM160-360h640v-400H160v400Zm0 0v-400 400Z",
+        )
+    }
 
-    // ===== developer_board (GPU / Expansion board) =====
-    val DeveloperBoard: ImageVector
-        get() {
-            if (_developerBoard != null) return _developerBoard!!
-            _developerBoard = ImageVector.Builder(
-                name = "pc_developer_board",
-                defaultWidth = 24.dp,
-                defaultHeight = 24.dp,
-                viewportWidth = 24f,
-                viewportHeight = 24f,
-            ).apply {
-                path(
-                    fill = SolidColor(Color.Black),
-                    pathFillType = PathFillType.NonZero,
-                ) {
-                    moveTo(5f, 20f)
-                    quadTo(4.18f, 20f, 3.59f, 19.41f)
-                    quadTo(3f, 18.82f, 3f, 18f)
-                    verticalLineTo(6f)
-                    quadTo(3f, 5.18f, 3.59f, 4.59f)
-                    quadTo(4.18f, 4f, 5f, 4f)
-                    horizontalLineTo(17f)
-                    quadTo(17.82f, 4f, 18.41f, 4.59f)
-                    quadTo(19f, 5.18f, 19f, 6f)
-                    verticalLineTo(7f)
-                    horizontalLineTo(20.5f)
-                    quadTo(21.2f, 7f, 21.2f, 7.75f)
-                    quadTo(21.2f, 8.5f, 20.5f, 8.5f)
-                    horizontalLineTo(19f)
-                    verticalLineTo(11.25f)
-                    horizontalLineTo(20.5f)
-                    quadTo(21.2f, 11.25f, 21.2f, 12f)
-                    quadTo(21.2f, 12.75f, 20.5f, 12.75f)
-                    horizontalLineTo(19f)
-                    verticalLineTo(15.5f)
-                    horizontalLineTo(20.5f)
-                    quadTo(21.2f, 15.5f, 21.2f, 16.25f)
-                    quadTo(21.2f, 17f, 20.5f, 17f)
-                    horizontalLineTo(19f)
-                    verticalLineTo(18f)
-                    quadTo(19f, 18.82f, 18.41f, 19.41f)
-                    quadTo(17.82f, 20f, 17f, 20f)
-                    close()
-                    moveTo(5f, 18f)
-                    horizontalLineTo(17f)
-                    verticalLineTo(6f)
-                    horizontalLineTo(5f)
-                    close()
-                    // Inner GPU die & VRAM blocks
-                    moveTo(7f, 12f)
-                    horizontalLineTo(11.5f)
-                    verticalLineTo(8f)
-                    horizontalLineTo(7f)
-                    close()
-                    moveTo(13f, 10.5f)
-                    horizontalLineTo(15.5f)
-                    verticalLineTo(8f)
-                    horizontalLineTo(13f)
-                    close()
-                    moveTo(7f, 16f)
-                    horizontalLineTo(11.5f)
-                    verticalLineTo(13.5f)
-                    horizontalLineTo(7f)
-                    close()
-                    moveTo(13f, 16f)
-                    horizontalLineTo(15.5f)
-                    verticalLineTo(12f)
-                    horizontalLineTo(13f)
-                    close()
-                }
-            }.build()
-            return _developerBoard!!
-        }
-    private var _developerBoard: ImageVector? = null
+    // monitor (Material Symbols Rounded, official SVG)
+    val Monitor: ImageVector by lazy {
+        materialSymbolSvg(
+            "monitor",
+            "M160-240q-33 0-56.5-23.5T80-320v-440q0-33 23.5-56.5T160-840h640q33 0 56.5 23.5T880-760v440q0 33-23.5 56.5T800-240H680l28 28q6 6 9 13.5t3 15.5v23q0 17-11.5 28.5T680-120H280q-17 0-28.5-11.5T240-160v-23q0-8 3-15.5t9-13.5l28-28H160Zm0-80h640v-440H160v440Zm0 0v-440 440Z",
+        )
+    }
 
-    // ===== speed (Clock / TDP / NPU) =====
-    val Speed: ImageVector
-        get() {
-            if (_speed != null) return _speed!!
-            _speed = ImageVector.Builder(
-                name = "pc_speed",
-                defaultWidth = 24.dp,
-                defaultHeight = 24.dp,
-                viewportWidth = 24f,
-                viewportHeight = 24f,
-            ).apply {
-                path(
-                    fill = SolidColor(Color.Black),
-                    pathFillType = PathFillType.NonZero,
-                ) {
-                    moveTo(12f, 4f)
-                    quadTo(16.15f, 4f, 19.07f, 6.92f)
-                    quadTo(22f, 9.85f, 22f, 14f)
-                    quadTo(22f, 16.05f, 21.15f, 17.85f)
-                    quadTo(20.3f, 19.65f, 18.8f, 20.5f)
-                    quadTo(18.2f, 20.85f, 17.65f, 20.4f)
-                    quadTo(17.1f, 19.95f, 17.55f, 19.3f)
-                    quadTo(18.75f, 18.55f, 19.37f, 17.12f)
-                    quadTo(20f, 15.7f, 20f, 14f)
-                    quadTo(20f, 10.68f, 17.66f, 8.34f)
-                    quadTo(15.32f, 6f, 12f, 6f)
-                    quadTo(8.68f, 6f, 6.34f, 8.34f)
-                    quadTo(4f, 10.68f, 4f, 14f)
-                    quadTo(4f, 15.7f, 4.62f, 17.12f)
-                    quadTo(5.25f, 18.55f, 6.45f, 19.3f)
-                    quadTo(6.9f, 19.95f, 6.35f, 20.4f)
-                    quadTo(5.8f, 20.85f, 5.2f, 20.5f)
-                    quadTo(3.7f, 19.65f, 2.85f, 17.85f)
-                    quadTo(2f, 16.05f, 2f, 14f)
-                    quadTo(2f, 9.85f, 4.92f, 6.92f)
-                    quadTo(7.85f, 4f, 12f, 4f)
-                    close()
-                    moveTo(10.6f, 15.4f)
-                    quadTo(10f, 14.8f, 10f, 14f)
-                    quadTo(10f, 13.2f, 10.58f, 12.6f)
-                    lineTo(15.65f, 8.95f)
-                    quadTo(16.15f, 8.6f, 16.5f, 8.95f)
-                    quadTo(16.85f, 9.3f, 16.5f, 9.8f)
-                    lineTo(13.4f, 14.82f)
-                    quadTo(12.8f, 15.9f, 11.7f, 15.9f)
-                    quadTo(11.1f, 15.9f, 10.6f, 15.4f)
-                    close()
-                }
-            }.build()
-            return _speed!!
-        }
-    private var _speed: ImageVector? = null
+    // developer_board (Material Symbols Rounded, official SVG)
+    val DeveloperBoard: ImageVector by lazy {
+        materialSymbolSvg(
+            "developer_board",
+            "M160-120q-33 0-56.5-23.5T80-200v-560q0-33 23.5-56.5T160-840h560q33 0 56.5 23.5T800-760v80h40q17 0 28.5 11.5T880-640q0 17-11.5 28.5T840-600h-40v80h40q17 0 28.5 11.5T880-480q0 17-11.5 28.5T840-440h-40v80h40q17 0 28.5 11.5T880-320q0 17-11.5 28.5T840-280h-40v80q0 33-23.5 56.5T720-120H160Zm0-80h560v-560H160v560Zm120-80h120q17 0 28.5-11.5T440-320v-80q0-17-11.5-28.5T400-440H280q-17 0-28.5 11.5T240-400v80q0 17 11.5 28.5T280-280Zm240-280h80q17 0 28.5-11.5T640-600v-40q0-17-11.5-28.5T600-680h-80q-17 0-28.5 11.5T480-640v40q0 17 11.5 28.5T520-560Zm-240 80h120q17 0 28.5-11.5T440-520v-120q0-17-11.5-28.5T400-680H280q-17 0-28.5 11.5T240-640v120q0 17 11.5 28.5T280-480Zm240 200h80q17 0 28.5-11.5T640-320v-160q0-17-11.5-28.5T600-520h-80q-17 0-28.5 11.5T480-480v160q0 17 11.5 28.5T520-280ZM160-760v560-560Z",
+        )
+    }
 
-    // ===== storage (SSD / NVMe) =====
-    val Storage: ImageVector
-        get() {
-            if (_storage != null) return _storage!!
-            _storage = ImageVector.Builder(
-                name = "pc_storage",
-                defaultWidth = 24.dp,
-                defaultHeight = 24.dp,
-                viewportWidth = 24f,
-                viewportHeight = 24f,
-            ).apply {
-                path(
-                    fill = SolidColor(Color.Black),
-                    pathFillType = PathFillType.NonZero,
-                ) {
-                    // Upper drive bay
-                    moveTo(4f, 10f)
-                    quadTo(3.18f, 10f, 2.59f, 9.41f)
-                    quadTo(2f, 8.82f, 2f, 8f)
-                    verticalLineTo(6f)
-                    quadTo(2f, 5.18f, 2.59f, 4.59f)
-                    quadTo(3.18f, 4f, 4f, 4f)
-                    horizontalLineTo(20f)
-                    quadTo(20.82f, 4f, 21.41f, 4.59f)
-                    quadTo(22f, 5.18f, 22f, 6f)
-                    verticalLineTo(8f)
-                    quadTo(22f, 8.82f, 21.41f, 9.41f)
-                    quadTo(20.82f, 10f, 20f, 10f)
-                    close()
-                    moveTo(6f, 8f)
-                    quadTo(6.42f, 8f, 6.71f, 7.71f)
-                    quadTo(7f, 7.42f, 7f, 7f)
-                    quadTo(7f, 6.58f, 6.71f, 6.29f)
-                    quadTo(6.42f, 6f, 6f, 6f)
-                    quadTo(5.58f, 6f, 5.29f, 6.29f)
-                    quadTo(5f, 6.58f, 5f, 7f)
-                    quadTo(5f, 7.42f, 5.29f, 7.71f)
-                    quadTo(5.58f, 8f, 6f, 8f)
-                    close()
-                    // Lower drive bay
-                    moveTo(4f, 20f)
-                    quadTo(3.18f, 20f, 2.59f, 19.41f)
-                    quadTo(2f, 18.82f, 2f, 18f)
-                    verticalLineTo(16f)
-                    quadTo(2f, 15.18f, 2.59f, 14.59f)
-                    quadTo(3.18f, 14f, 4f, 14f)
-                    horizontalLineTo(20f)
-                    quadTo(20.82f, 14f, 21.41f, 14.59f)
-                    quadTo(22f, 15.18f, 22f, 16f)
-                    verticalLineTo(18f)
-                    quadTo(22f, 18.82f, 21.41f, 19.41f)
-                    quadTo(20.82f, 20f, 20f, 20f)
-                    close()
-                    moveTo(6f, 18f)
-                    quadTo(6.42f, 18f, 6.71f, 17.71f)
-                    quadTo(7f, 17.42f, 7f, 17f)
-                    quadTo(7f, 16.58f, 6.71f, 16.29f)
-                    quadTo(6.42f, 16f, 6f, 16f)
-                    quadTo(5.58f, 16f, 5.29f, 16.29f)
-                    quadTo(5f, 16.58f, 5f, 17f)
-                    quadTo(5f, 17.42f, 5.29f, 17.71f)
-                    quadTo(5.58f, 18f, 6f, 18f)
-                    close()
-                }
-            }.build()
-            return _storage!!
-        }
-    private var _storage: ImageVector? = null
+    // speed (Material Symbols Rounded, official SVG)
+    val Speed: ImageVector by lazy {
+        materialSymbolSvg(
+            "speed",
+            "M480-316.5q38-.5 56-27.5l169-253q9-14-2.5-25.5T677-625L424-456q-27 18-28.5 55t22.5 61q24 24 62 23.5Zm0-483.5q36 0 71 6t68 19q16 6 34 22.5t10 31.5q-8 15-36 20t-45-1q-25-9-50.5-13.5T480-720q-133 0-226.5 93.5T160-400q0 42 11.5 83t32.5 77h552q23-38 33.5-79t10.5-85q0-26-4.5-51T782-504q-6-17-2-33t18-27q13-10 28.5-6t21.5 18q15 35 23 71.5t9 74.5q1 57-13 109t-41 99q-11 18-30 28t-40 10H204q-21 0-40-10t-30-28q-26-45-40-95.5T80-400q0-83 31.5-155.5t86-127Q252-737 325-768.5T480-800Zm7 313Z",
+        )
+    }
 
-    // ===== monitor (Display) =====
-    val Monitor: ImageVector
-        get() = Computer
+    // storage (Material Symbols Rounded, official SVG)
+    val Storage: ImageVector by lazy {
+        materialSymbolSvg(
+            "storage",
+            "M200-160q-33 0-56.5-23.5T120-240q0-33 23.5-56.5T200-320h560q33 0 56.5 23.5T840-240q0 33-23.5 56.5T760-160H200Zm0-480q-33 0-56.5-23.5T120-720q0-33 23.5-56.5T200-800h560q33 0 56.5 23.5T840-720q0 33-23.5 56.5T760-640H200Zm0 240q-33 0-56.5-23.5T120-480q0-33 23.5-56.5T200-560h560q33 0 56.5 23.5T840-480q0 33-23.5 56.5T760-400H200Zm68.5-291.5Q280-703 280-720t-11.5-28.5Q257-760 240-760t-28.5 11.5Q200-737 200-720t11.5 28.5Q223-680 240-680t28.5-11.5Zm0 240Q280-463 280-480t-11.5-28.5Q257-520 240-520t-28.5 11.5Q200-497 200-480t11.5 28.5Q223-440 240-440t28.5-11.5Zm0 240Q280-223 280-240t-11.5-28.5Q257-280 240-280t-28.5 11.5Q200-257 200-240t11.5 28.5Q223-200 240-200t28.5-11.5Z",
+        )
+    }
 
-    // ===== lan (Wired Ethernet) =====
-    val Lan: ImageVector
-        get() {
-            if (_lan != null) return _lan!!
-            _lan = ImageVector.Builder(
-                name = "pc_lan",
-                defaultWidth = 24.dp,
-                defaultHeight = 24.dp,
-                viewportWidth = 24f,
-                viewportHeight = 24f,
-            ).apply {
-                path(
-                    fill = SolidColor(Color.Black),
-                    pathFillType = PathFillType.NonZero,
-                ) {
-                    // Top node
-                    moveTo(9f, 3f)
-                    horizontalLineTo(15f)
-                    quadTo(16f, 3f, 16f, 4f)
-                    verticalLineTo(8f)
-                    quadTo(16f, 9f, 15f, 9f)
-                    horizontalLineTo(13f)
-                    verticalLineTo(11.5f)
-                    horizontalLineTo(17.5f)
-                    quadTo(18.5f, 11.5f, 18.5f, 12.5f)
-                    verticalLineTo(15f)
-                    horizontalLineTo(20f)
-                    quadTo(21f, 15f, 21f, 16f)
-                    verticalLineTo(20f)
-                    quadTo(21f, 21f, 20f, 21f)
-                    horizontalLineTo(15f)
-                    quadTo(14f, 21f, 14f, 20f)
-                    verticalLineTo(16f)
-                    quadTo(14f, 15f, 15f, 15f)
-                    horizontalLineTo(16.5f)
-                    verticalLineTo(13.5f)
-                    horizontalLineTo(7.5f)
-                    verticalLineTo(15f)
-                    horizontalLineTo(9f)
-                    quadTo(10f, 15f, 10f, 16f)
-                    verticalLineTo(20f)
-                    quadTo(10f, 21f, 9f, 21f)
-                    horizontalLineTo(4f)
-                    quadTo(3f, 21f, 3f, 20f)
-                    verticalLineTo(16f)
-                    quadTo(3f, 15f, 4f, 15f)
-                    horizontalLineTo(5.5f)
-                    verticalLineTo(12.5f)
-                    quadTo(5.5f, 11.5f, 6.5f, 11.5f)
-                    horizontalLineTo(11f)
-                    verticalLineTo(9f)
-                    horizontalLineTo(9f)
-                    quadTo(8f, 9f, 8f, 8f)
-                    verticalLineTo(4f)
-                    quadTo(8f, 3f, 9f, 3f)
-                    close()
-                }
-            }.build()
-            return _lan!!
-        }
-    private var _lan: ImageVector? = null
+    // lan (Material Symbols Rounded, official SVG)
+    val Lan: ImageVector by lazy {
+        materialSymbolSvg(
+            "lan",
+            "M120-160v-120q0-33 23.5-56.5T200-360h40v-80q0-33 23.5-56.5T320-520h120v-80h-40q-33 0-56.5-23.5T320-680v-120q0-33 23.5-56.5T400-880h160q33 0 56.5 23.5T640-800v120q0 33-23.5 56.5T560-600h-40v80h120q33 0 56.5 23.5T720-440v80h40q33 0 56.5 23.5T840-280v120q0 33-23.5 56.5T760-80H600q-33 0-56.5-23.5T520-160v-120q0-33 23.5-56.5T600-360h40v-80H320v80h40q33 0 56.5 23.5T440-280v120q0 33-23.5 56.5T360-80H200q-33 0-56.5-23.5T120-160Zm280-520h160v-120H400v120ZM200-160h160v-120H200v120Zm400 0h160v-120H600v120ZM480-680ZM360-280Zm240 0Z",
+        )
+    }
 
-    // ===== usb (Ports / Thunderbolt / USB4) =====
-    val Usb: ImageVector
-        get() {
-            if (_usb != null) return _usb!!
-            _usb = ImageVector.Builder(
-                name = "pc_usb",
-                defaultWidth = 24.dp,
-                defaultHeight = 24.dp,
-                viewportWidth = 24f,
-                viewportHeight = 24f,
-            ).apply {
-                path(
-                    fill = SolidColor(Color.Black),
-                    pathFillType = PathFillType.NonZero,
-                ) {
-                    moveTo(12f, 21.5f)
-                    quadTo(10.85f, 21.5f, 10.05f, 20.7f)
-                    quadTo(9.25f, 19.9f, 9.25f, 18.75f)
-                    quadTo(9.25f, 17.85f, 9.8f, 17.15f)
-                    quadTo(10.35f, 16.45f, 11.1f, 16.2f)
-                    verticalLineTo(14.5f)
-                    lineTo(7.4f, 12.3f)
-                    quadTo(6.5f, 11.75f, 6.5f, 10.7f)
-                    verticalLineTo(9.5f)
-                    quadTo(5.5f, 9.15f, 5.5f, 8f)
-                    quadTo(5.5f, 6.85f, 6.55f, 6.35f)
-                    quadTo(7.6f, 5.85f, 8.45f, 6.55f)
-                    quadTo(9.3f, 7.25f, 9.05f, 8.35f)
-                    quadTo(8.8f, 9.1f, 8.2f, 9.45f)
-                    verticalLineTo(10.7f)
-                    lineTo(11.1f, 12.4f)
-                    verticalLineTo(6.5f)
-                    horizontalLineTo(9.5f)
-                    lineTo(12f, 2.5f)
-                    lineTo(14.5f, 6.5f)
-                    horizontalLineTo(12.9f)
-                    verticalLineTo(12.4f)
-                    lineTo(15.8f, 10.7f)
-                    verticalLineTo(9.5f)
-                    horizontalLineTo(14.8f)
-                    verticalLineTo(6.5f)
-                    horizontalLineTo(18.5f)
-                    verticalLineTo(9.5f)
-                    horizontalLineTo(17.5f)
-                    verticalLineTo(10.7f)
-                    quadTo(17.5f, 11.75f, 16.6f, 12.3f)
-                    lineTo(12.9f, 14.5f)
-                    verticalLineTo(16.2f)
-                    quadTo(13.65f, 16.45f, 14.2f, 17.15f)
-                    quadTo(14.75f, 17.85f, 14.75f, 18.75f)
-                    quadTo(14.75f, 19.9f, 13.95f, 20.7f)
-                    quadTo(13.15f, 21.5f, 12f, 21.5f)
-                    close()
-                }
-            }.build()
-            return _usb!!
-        }
-    private var _usb: ImageVector? = null
+    // usb (Material Symbols Rounded, official SVG)
+    val Usb: ImageVector by lazy {
+        materialSymbolSvg(
+            "usb",
+            "M423.5-103.5Q400-127 400-160q0-21 11-39t29-29v-92H320q-33 0-56.5-23.5T240-400v-92q-18-9-29-27t-11-41q0-33 23.5-56.5T280-640q33 0 56.5 23.5T360-560q0 23-11 40t-29 28v92h120v-320h-40q-12 0-18-11t2-21l80-107q6-8 16-8t16 8l80 107q8 10 2 21t-18 11h-40v320h120v-80h-20q-8 0-14-6t-6-14v-120q0-8 6-14t14-6h120q8 0 14 6t6 14v120q0 8-6 14t-14 6h-20v80q0 33-23.5 56.5T640-320H520v92q19 10 29.5 28t10.5 40q0 33-23.5 56.5T480-80q-33 0-56.5-23.5Z",
+        )
+    }
 
-    // ===== keyboard =====
-    val Keyboard: ImageVector
-        get() {
-            if (_keyboard != null) return _keyboard!!
-            _keyboard = ImageVector.Builder(
-                name = "pc_keyboard",
-                defaultWidth = 24.dp,
-                defaultHeight = 24.dp,
-                viewportWidth = 24f,
-                viewportHeight = 24f,
-            ).apply {
-                path(
-                    fill = SolidColor(Color.Black),
-                    pathFillType = PathFillType.NonZero,
-                ) {
-                    moveTo(4f, 19f)
-                    quadTo(3.18f, 19f, 2.59f, 18.41f)
-                    quadTo(2f, 17.82f, 2f, 17f)
-                    verticalLineTo(7f)
-                    quadTo(2f, 6.18f, 2.59f, 5.59f)
-                    quadTo(3.18f, 5f, 4f, 5f)
-                    horizontalLineTo(20f)
-                    quadTo(20.82f, 5f, 21.41f, 5.59f)
-                    quadTo(22f, 6.18f, 22f, 7f)
-                    verticalLineTo(17f)
-                    quadTo(22f, 17.82f, 21.41f, 18.41f)
-                    quadTo(20.82f, 19f, 20f, 19f)
-                    close()
-                    moveTo(4f, 17f)
-                    horizontalLineTo(20f)
-                    verticalLineTo(7f)
-                    horizontalLineTo(4f)
-                    close()
-                    moveTo(8f, 15.5f)
-                    horizontalLineTo(16f)
-                    verticalLineTo(14f)
-                    horizontalLineTo(8f)
-                    close()
-                    moveTo(6f, 10f)
-                    horizontalLineTo(8f)
-                    verticalLineTo(8.5f)
-                    horizontalLineTo(6f)
-                    close()
-                    moveTo(9.5f, 10f)
-                    horizontalLineTo(11.5f)
-                    verticalLineTo(8.5f)
-                    horizontalLineTo(9.5f)
-                    close()
-                    moveTo(13f, 10f)
-                    horizontalLineTo(15f)
-                    verticalLineTo(8.5f)
-                    horizontalLineTo(13f)
-                    close()
-                    moveTo(16.5f, 10f)
-                    horizontalLineTo(18.5f)
-                    verticalLineTo(8.5f)
-                    horizontalLineTo(16.5f)
-                    close()
-                    moveTo(6f, 12.75f)
-                    horizontalLineTo(8f)
-                    verticalLineTo(11.25f)
-                    horizontalLineTo(6f)
-                    close()
-                    moveTo(9.5f, 12.75f)
-                    horizontalLineTo(11.5f)
-                    verticalLineTo(11.25f)
-                    horizontalLineTo(9.5f)
-                    close()
-                    moveTo(13f, 12.75f)
-                    horizontalLineTo(15f)
-                    verticalLineTo(11.25f)
-                    horizontalLineTo(13f)
-                    close()
-                    moveTo(16.5f, 12.75f)
-                    horizontalLineTo(18.5f)
-                    verticalLineTo(11.25f)
-                    horizontalLineTo(16.5f)
-                    close()
-                }
-            }.build()
-            return _keyboard!!
-        }
-    private var _keyboard: ImageVector? = null
+    // keyboard (Material Symbols Rounded, official SVG)
+    val Keyboard: ImageVector by lazy {
+        materialSymbolSvg(
+            "keyboard",
+            "M160-200q-33 0-56.5-23.5T80-280v-400q0-33 23.5-56.5T160-760h640q33 0 56.5 23.5T880-680v400q0 33-23.5 56.5T800-200H160Zm0-80h640v-400H160v400Zm200-40h240q17 0 28.5-11.5T640-360q0-17-11.5-28.5T600-400H360q-17 0-28.5 11.5T320-360q0 17 11.5 28.5T360-320Zm-200 40v-400 400Zm108.5-291.5Q280-583 280-600t-11.5-28.5Q257-640 240-640t-28.5 11.5Q200-617 200-600t11.5 28.5Q223-560 240-560t28.5-11.5Zm120 0Q400-583 400-600t-11.5-28.5Q377-640 360-640t-28.5 11.5Q320-617 320-600t11.5 28.5Q343-560 360-560t28.5-11.5Zm120 0Q520-583 520-600t-11.5-28.5Q497-640 480-640t-28.5 11.5Q440-617 440-600t11.5 28.5Q463-560 480-560t28.5-11.5Zm120 0Q640-583 640-600t-11.5-28.5Q617-640 600-640t-28.5 11.5Q560-617 560-600t11.5 28.5Q583-560 600-560t28.5-11.5Zm120 0Q760-583 760-600t-11.5-28.5Q737-640 720-640t-28.5 11.5Q680-617 680-600t11.5 28.5Q703-560 720-560t28.5-11.5Zm-480 120Q280-463 280-480t-11.5-28.5Q257-520 240-520t-28.5 11.5Q200-497 200-480t11.5 28.5Q223-440 240-440t28.5-11.5Zm120 0Q400-463 400-480t-11.5-28.5Q377-520 360-520t-28.5 11.5Q320-497 320-480t11.5 28.5Q343-440 360-440t28.5-11.5Zm120 0Q520-463 520-480t-11.5-28.5Q497-520 480-520t-28.5 11.5Q440-497 440-480t11.5 28.5Q463-440 480-440t28.5-11.5Zm120 0Q640-463 640-480t-11.5-28.5Q617-520 600-520t-28.5 11.5Q560-497 560-480t11.5 28.5Q583-440 600-440t28.5-11.5Zm120 0Q760-463 760-480t-11.5-28.5Q737-520 720-520t-28.5 11.5Q680-497 680-480t11.5 28.5Q703-440 720-440t28.5-11.5Z",
+        )
+    }
 
-    // ===== fingerprint (Biometrics / Windows Hello / Touch ID) =====
-    val Fingerprint: ImageVector
-        get() {
-            if (_fingerprint != null) return _fingerprint!!
-            _fingerprint = ImageVector.Builder(
-                name = "pc_fingerprint",
-                defaultWidth = 24.dp,
-                defaultHeight = 24.dp,
-                viewportWidth = 24f,
-                viewportHeight = 24f,
-            ).apply {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 1.9f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    // Outer arch
-                    moveTo(5.5f, 12f)
-                    curveTo(5.5f, 8.2f, 8.4f, 5.2f, 12f, 5.2f)
-                    curveTo(15.6f, 5.2f, 18.5f, 8.2f, 18.5f, 12f)
-                    verticalLineTo(15.2f)
-                    // Middle arch
-                    moveTo(8.3f, 12f)
-                    curveTo(8.3f, 9.8f, 9.95f, 8.1f, 12f, 8.1f)
-                    curveTo(14.05f, 8.1f, 15.7f, 9.8f, 15.7f, 12f)
-                    verticalLineTo(16.8f)
-                    // Inner stem
-                    moveTo(12f, 11.2f)
-                    verticalLineTo(18.8f)
-                    // Lower left curve
-                    moveTo(8.3f, 15f)
-                    curveTo(8.3f, 17f, 7.6f, 18.4f, 6.4f, 19.4f)
-                }
-            }.build()
-            return _fingerprint!!
-        }
-    private var _fingerprint: ImageVector? = null
+    // fingerprint (Material Symbols Rounded, official SVG)
+    val Fingerprint: ImageVector by lazy {
+        materialSymbolSvg(
+            "fingerprint",
+            "M481-781q106 0 200 45.5T838-604q7 9 4.5 16t-8.5 12q-6 5-14 4.5t-14-8.5q-55-78-141.5-119.5T481-741q-97 0-182 41.5T158-580q-6 9-14 10t-14-4q-7-5-8.5-12.5T126-602q62-85 155.5-132T481-781Zm0 94q135 0 232 90t97 223q0 50-35.5 83.5T688-257q-51 0-87.5-33.5T564-374q0-33-24.5-55.5T481-452q-34 0-58.5 22.5T398-374q0 97 57.5 162T604-121q9 3 12 10t1 15q-2 7-8 12t-15 3q-104-26-170-103.5T358-374q0-50 36-84t87-34q51 0 87 34t36 84q0 33 25 55.5t59 22.5q34 0 58-22.5t24-55.5q0-116-85-195t-203-79q-118 0-203 79t-85 194q0 24 4.5 60t21.5 84q3 9-.5 16T208-205q-8 3-15.5-.5T182-217q-15-39-21.5-77.5T154-374q0-133 96.5-223T481-687Zm0-192q64 0 125 15.5T724-819q9 5 10.5 12t-1.5 14q-3 7-10 11t-17-1q-53-27-109.5-41.5T481-839q-58 0-114 13.5T260-783q-8 5-16 2.5T232-791q-4-8-2-14.5t10-11.5q56-30 117-46t124-16Zm0 289q93 0 160 62.5T708-374q0 9-5.5 14.5T688-354q-8 0-14-5.5t-6-14.5q0-75-55.5-125.5T481-550q-76 0-130.5 50.5T296-374q0 81 28 137.5T406-123q6 6 6 14t-6 14q-6 6-14 6t-14-6q-59-62-90.5-126.5T256-374q0-91 66-153.5T481-590Zm-1 196q9 0 14.5 6t5.5 14q0 75 54 123t126 48q6 0 17-1t23-3q9-2 15.5 2.5T744-191q2 8-3 14t-13 8q-18 5-31.5 5.5t-16.5.5q-89 0-154.5-60T460-374q0-8 5.5-14t14.5-6Z",
+        )
+    }
 
-    // ===== ac_unit (Cooling) =====
-    val AcUnit: ImageVector
-        get() {
-            if (_acUnit != null) return _acUnit!!
-            _acUnit = ImageVector.Builder(
-                name = "pc_ac_unit",
-                defaultWidth = 24.dp,
-                defaultHeight = 24.dp,
-                viewportWidth = 24f,
-                viewportHeight = 24f,
-            ).apply {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2.0f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(12f, 3f)
-                    verticalLineTo(21f)
-                    moveTo(3f, 12f)
-                    horizontalLineTo(21f)
-                    moveTo(5.6f, 5.6f)
-                    lineTo(18.4f, 18.4f)
-                    moveTo(18.4f, 5.6f)
-                    lineTo(5.6f, 18.4f)
-                    moveTo(9.5f, 4.5f)
-                    lineTo(12f, 6.8f)
-                    lineTo(14.5f, 4.5f)
-                    moveTo(9.5f, 19.5f)
-                    lineTo(12f, 17.2f)
-                    lineTo(14.5f, 19.5f)
-                    moveTo(4.5f, 9.5f)
-                    lineTo(6.8f, 12f)
-                    lineTo(4.5f, 14.5f)
-                    moveTo(19.5f, 9.5f)
-                    lineTo(17.2f, 12f)
-                    lineTo(19.5f, 14.5f)
-                }
-            }.build()
-            return _acUnit!!
-        }
-    private var _acUnit: ImageVector? = null
+    // ac_unit (Material Symbols Rounded, official SVG)
+    val AcUnit: ImageVector by lazy {
+        materialSymbolSvg(
+            "ac_unit",
+            "M440-246 337-145q-11 11-27.5 11T282-146q-12-11-12-27.5t12-28.5l158-158v-80h-80L201-281q-11 11-27.5 11T145-282q-11-11-11-27.5t11-27.5l101-103H119q-17 0-28-11.5T80-480q0-17 11.5-28.5T120-520h126L145-622q-11-11-11-27.5t12-28.5q11-11 27.5-11t28.5 11l158 158h80v-80L281-758q-11-11-11-27.5t12-28.5q11-11 27.5-11t27.5 11l103 100v-126q0-17 11.5-28.5T480-880q17 0 28.5 11.5T520-840v126l102-100q11-11 27.5-11t28.5 11q11 12 11 28.5T678-758L520-600v80h80l158-158q11-11 27.5-11t28.5 12q11 11 11 27.5T814-622L714-520h126q17 0 28.5 11.5T880-480q0 17-11.5 28.5T840-440H714l100 103q11 11 11 27.5T814-282q-12 12-28.5 12T758-282L600-440h-80v80l158 159q11 11 11 27.5T677-145q-11 11-27.5 11T622-145L520-246v127q0 17-11.5 28T480-80q-17 0-28.5-11.5T440-120v-126Z",
+        )
+    }
 
-    // ===== build (Custom build / Motherboard / Upgrade history) =====
-    val Build: ImageVector
-        get() {
-            if (_build != null) return _build!!
-            _build = ImageVector.Builder(
-                name = "pc_build",
-                defaultWidth = 24.dp,
-                defaultHeight = 24.dp,
-                viewportWidth = 24f,
-                viewportHeight = 24f,
-            ).apply {
-                path(
-                    fill = SolidColor(Color.Black),
-                    pathFillType = PathFillType.NonZero,
-                ) {
-                    moveTo(19.6f, 20.6f)
-                    lineTo(13.3f, 14.3f)
-                    quadTo(12.2f, 14.7f, 10.9f, 14.55f)
-                    quadTo(9.6f, 14.4f, 8.55f, 13.35f)
-                    quadTo(7.25f, 12.05f, 7.25f, 10.15f)
-                    quadTo(7.25f, 8.25f, 8.6f, 7f)
-                    quadTo(9.6f, 6f, 10.9f, 5.85f)
-                    quadTo(12.2f, 5.7f, 13.3f, 6.25f)
-                    lineTo(10.8f, 8.75f)
-                    lineTo(12.9f, 10.85f)
-                    lineTo(15.4f, 8.35f)
-                    quadTo(15.95f, 9.45f, 15.8f, 10.75f)
-                    quadTo(15.65f, 12.05f, 14.65f, 13.05f)
-                    lineTo(20.95f, 19.35f)
-                    quadTo(21.35f, 19.75f, 20.95f, 20.15f)
-                    lineTo(20.4f, 20.6f)
-                    quadTo(20f, 21f, 19.6f, 20.6f)
-                    close()
-                }
-            }.build()
-            return _build!!
-        }
-    private var _build: ImageVector? = null
+    // build (Material Symbols Rounded, official SVG)
+    val Build: ImageVector by lazy {
+        materialSymbolSvg(
+            "build",
+            "M360-360q-100 0-170-70t-70-170q0-20 3-40t11-38q5-10 12.5-15t16.5-7q9-2 18.5.5T199-689l105 105 72-72-105-105q-8-8-10.5-17.5T260-797q2-9 7-16.5t15-12.5q18-8 38-11t40-3q100 0 170 70t70 170q0 23-4 43.5T584-516l202 200q29 29 29 71t-29 71q-29 29-71 29t-71-30L444-376q-20 8-40.5 12t-43.5 4Zm0-80q26 0 52-8t47-25l243 243q5 5 13.5 4.5T729-231q5-5 5-13.5t-5-13.5L486-500q18-20 26-46.5t8-53.5q0-60-38.5-104.5T386-758l74 74q12 12 12 28t-12 28L332-500q-12 12-28 12t-28-12l-74-74q9 57 53.5 95.5T360-440Zm109-51Z",
+        )
+    }
 }

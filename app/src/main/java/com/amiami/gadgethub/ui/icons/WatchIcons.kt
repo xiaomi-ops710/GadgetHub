@@ -1,588 +1,95 @@
 package com.amiami.gadgethub.ui.icons
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathFillType
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.PathBuilder
-import androidx.compose.ui.graphics.vector.path
-import androidx.compose.ui.unit.dp
 import com.amiami.gadgethub.data.WatchSpecIconKey
 
 /**
- * Official Material Symbols Rounded vector icons for Smartwatches (Phase 2)
+ * Official Material Symbols Rounded vector icons for Smartwatches
  * and utility actions (clipboard paste, connectivity, sensors).
  */
 object WatchIcons {
 
-    private fun roundedSymbol(name: String, block: PathBuilder.() -> Unit): ImageVector =
-        ImageVector.Builder(
-            name = name,
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.NonZero,
-                pathBuilder = block,
-            )
-        }.build()
-
-    // watch (Material Symbols Rounded)
+    // watch (Material Symbols Rounded, official SVG)
     val Watch: ImageVector by lazy {
-        roundedSymbol("watch") {
-            moveTo(9f, 22f)
-            quadTo(8.3f, 22f, 7.79f, 21.56f)
-            quadTo(7.28f, 21.13f, 7.15f, 20.45f)
-            lineTo(6.65f, 17.68f)
-            quadTo(5.45f, 16.73f, 4.73f, 15.29f)
-            quadTo(4f, 13.85f, 4f, 12f)
-            quadTo(4f, 10.15f, 4.73f, 8.71f)
-            quadTo(5.45f, 7.28f, 6.65f, 6.33f)
-            lineTo(7.15f, 3.55f)
-            quadTo(7.28f, 2.88f, 7.79f, 2.44f)
-            quadTo(8.3f, 2f, 9f, 2f)
-            horizontalLineTo(15f)
-            quadTo(15.7f, 2f, 16.21f, 2.44f)
-            quadTo(16.73f, 2.88f, 16.85f, 3.55f)
-            lineTo(17.35f, 6.33f)
-            quadTo(18.55f, 7.28f, 19.28f, 8.71f)
-            quadTo(20f, 10.15f, 20f, 12f)
-            quadTo(20f, 13.85f, 19.28f, 15.29f)
-            quadTo(18.55f, 16.73f, 17.35f, 17.68f)
-            lineTo(16.85f, 20.45f)
-            quadTo(16.73f, 21.13f, 16.21f, 21.56f)
-            quadTo(15.7f, 22f, 15f, 22f)
-            close()
-            moveTo(12f, 18f)
-            quadTo(14.5f, 18f, 16.25f, 16.25f)
-            quadTo(18f, 14.5f, 18f, 12f)
-            quadTo(18f, 9.5f, 16.25f, 7.75f)
-            quadTo(14.5f, 6f, 12f, 6f)
-            quadTo(9.5f, 6f, 7.75f, 7.75f)
-            quadTo(6f, 9.5f, 6f, 12f)
-            quadTo(6f, 14.5f, 7.75f, 16.25f)
-            quadTo(9.5f, 18f, 12f, 18f)
-            close()
-            moveTo(12f, 12.6f)
-            lineTo(14.2f, 13.9f)
-            quadTo(14.55f, 14.1f, 14.78f, 13.99f)
-            quadTo(15f, 13.88f, 15.1f, 13.55f)
-            quadTo(15.2f, 13.23f, 15.04f, 12.93f)
-            quadTo(14.88f, 12.63f, 14.55f, 12.45f)
-            lineTo(12.75f, 11.4f)
-            verticalLineTo(8.75f)
-            quadTo(12.75f, 8.43f, 12.54f, 8.21f)
-            quadTo(12.33f, 8f, 12f, 8f)
-            quadTo(11.68f, 8f, 11.46f, 8.21f)
-            quadTo(11.25f, 8.43f, 11.25f, 8.75f)
-            verticalLineTo(11.8f)
-            quadTo(11.25f, 12.08f, 11.4f, 12.3f)
-            quadTo(11.55f, 12.53f, 11.8f, 12.65f)
-            close()
-        }
+        materialSymbolSvg(
+            "watch",
+            "M420-800h120-120Zm0 640h120-120Zm0 80q-26 0-47.5-15.5T343-137l-23-77q-6-20-18.5-40.5T269-297q-34-37-51.5-84T200-480q0-51 17.5-98t51.5-85q20-23 32.5-43t18.5-40l23-77q8-26 29.5-41.5T420-880h120q26 0 47.5 15.5T617-823l23 77q6 20 18.5 40.5T691-663q34 37 51.5 84t17.5 99q0 51-17.5 98T691-297q-20 23-32.5 43T640-214l-23 77q-8 26-29.5 41.5T540-80H420Zm201.5-258.5Q680-397 680-480t-58.5-141.5Q563-680 480-680t-141.5 58.5Q280-563 280-480t58.5 141.5Q397-280 480-280t141.5-58.5ZM404-750q20-5 38.5-8t37.5-3q19 0 37.5 3t38.5 8l-16-50H420l-16 50Zm16 590h120l16-50q-20 5-38.5 7.5T480-200q-19 0-37.5-2.5T404-210l16 50Z",
+        )
     }
 
-    // monitor_heart (Material Symbols Rounded)
+    // monitor_heart (Material Symbols Rounded, official SVG)
     val MonitorHeart: ImageVector by lazy {
-        roundedSymbol("monitor_heart") {
-            moveTo(12f, 20.6f)
-            quadTo(11.7f, 20.6f, 11.43f, 20.49f)
-            quadTo(11.15f, 20.38f, 10.93f, 20.15f)
-            lineTo(9.55f, 18.88f)
-            quadTo(6.95f, 16.5f, 5.13f, 14.43f)
-            quadTo(3.3f, 12.35f, 2.55f, 10.45f)
-            quadTo(2.25f, 9.65f, 2.25f, 8.75f)
-            quadTo(2.25f, 6.45f, 3.85f, 4.85f)
-            quadTo(5.45f, 3.25f, 7.75f, 3.25f)
-            quadTo(9.08f, 3.25f, 10.25f, 3.83f)
-            quadTo(11.43f, 4.4f, 12f, 5.38f)
-            quadTo(12.58f, 4.4f, 13.75f, 3.83f)
-            quadTo(14.93f, 3.25f, 16.25f, 3.25f)
-            quadTo(18.55f, 3.25f, 20.15f, 4.85f)
-            quadTo(21.75f, 6.45f, 21.75f, 8.75f)
-            quadTo(21.75f, 9.65f, 21.45f, 10.45f)
-            quadTo(20.7f, 12.35f, 18.88f, 14.43f)
-            quadTo(17.05f, 16.5f, 14.45f, 18.88f)
-            lineTo(13.08f, 20.15f)
-            quadTo(12.85f, 20.38f, 12.58f, 20.49f)
-            quadTo(12.3f, 20.6f, 12f, 20.6f)
-            close()
-            moveTo(6.5f, 12f)
-            horizontalLineTo(8.9f)
-            lineTo(10.35f, 9.1f)
-            quadTo(10.55f, 8.7f, 10.95f, 8.7f)
-            quadTo(11.35f, 8.7f, 11.55f, 9.1f)
-            lineTo(13.2f, 12.65f)
-            lineTo(14.05f, 11.1f)
-            quadTo(14.23f, 10.78f, 14.58f, 10.78f)
-            horizontalLineTo(17.5f)
-            quadTo(17.85f, 10.78f, 18.08f, 11f)
-            quadTo(18.3f, 11.23f, 18.3f, 11.58f)
-            quadTo(18.3f, 11.93f, 18.08f, 12.15f)
-            quadTo(17.85f, 12.38f, 17.5f, 12.38f)
-            horizontalLineTo(15.05f)
-            lineTo(13.78f, 14.7f)
-            quadTo(13.58f, 15.08f, 13.15f, 15.08f)
-            quadTo(12.73f, 15.08f, 12.55f, 14.68f)
-            lineTo(10.93f, 11.15f)
-            lineTo(10.1f, 12.8f)
-            quadTo(9.9f, 13.2f, 9.48f, 13.2f)
-            horizontalLineTo(6.5f)
-            quadTo(6.15f, 13.2f, 5.93f, 12.98f)
-            quadTo(5.7f, 12.75f, 5.7f, 12.4f)
-            quadTo(5.7f, 12.05f, 5.93f, 11.83f)
-            quadTo(6.15f, 11.6f, 6.5f, 11.6f)
-            close()
-        }
+        materialSymbolSvg(
+            "monitor_heart",
+            "M80-720q0-33 23.5-56.5T160-800h640q33 0 56.5 23.5T880-720v80q0 17-11.5 28.5T840-600q-17 0-28.5-11.5T800-640v-80H160v80q0 17-11.5 28.5T120-600q-17 0-28.5-11.5T80-640v-80Zm80 560q-33 0-56.5-23.5T80-240v-80q0-17 11.5-28.5T120-360q17 0 28.5 11.5T160-320v80h640v-80q0-17 11.5-28.5T840-360q17 0 28.5 11.5T880-320v80q0 33-23.5 56.5T800-160H160Zm261-125.5q10-5.5 15-16.5l124-248 44 88q5 11 15 16.5t21 5.5h200q17 0 28.5-11.5T880-480q0-17-11.5-28.5T840-520H665l-69-138q-5-11-15-15.5t-21-4.5q-11 0-21 4.5T524-658L400-410l-44-88q-5-11-15-16.5t-21-5.5H120q-17 0-28.5 11.5T80-480q0 17 11.5 28.5T120-440h175l69 138q5 11 15 16.5t21 5.5q11 0 21-5.5ZM480-480Z",
+        )
     }
 
-    // location_on (Material Symbols Rounded)
+    // location_on (Material Symbols Rounded, official SVG)
     val LocationOn: ImageVector by lazy {
-        roundedSymbol("location_on") {
-            moveTo(12f, 12f)
-            quadTo(12.83f, 12f, 13.41f, 11.41f)
-            quadTo(14f, 10.83f, 14f, 10f)
-            quadTo(14f, 9.18f, 13.41f, 8.59f)
-            quadTo(12.83f, 8f, 12f, 8f)
-            quadTo(11.18f, 8f, 10.59f, 8.59f)
-            quadTo(10f, 9.18f, 10f, 10f)
-            quadTo(10f, 10.83f, 10.59f, 11.41f)
-            quadTo(11.18f, 12f, 12f, 12f)
-            close()
-            moveTo(12f, 21.35f)
-            quadTo(11.78f, 21.35f, 11.55f, 21.26f)
-            quadTo(11.33f, 21.18f, 11.15f, 21.03f)
-            quadTo(8.15f, 18.38f, 6.58f, 15.81f)
-            quadTo(5f, 13.25f, 5f, 10.2f)
-            quadTo(5f, 7.1f, 7.05f, 5.05f)
-            quadTo(9.1f, 3f, 12f, 3f)
-            quadTo(14.9f, 3f, 16.95f, 5.05f)
-            quadTo(19f, 7.1f, 19f, 10.2f)
-            quadTo(19f, 13.25f, 17.43f, 15.81f)
-            quadTo(15.85f, 18.38f, 12.85f, 21.03f)
-            quadTo(12.68f, 21.18f, 12.45f, 21.26f)
-            quadTo(12.23f, 21.35f, 12f, 21.35f)
-            close()
-            moveTo(12f, 19.35f)
-            quadTo(14.48f, 17.05f, 15.74f, 14.79f)
-            quadTo(17f, 12.53f, 17f, 10.2f)
-            quadTo(17f, 7.93f, 15.56f, 6.46f)
-            quadTo(14.13f, 5f, 12f, 5f)
-            quadTo(9.88f, 5f, 8.44f, 6.46f)
-            quadTo(7f, 7.93f, 7f, 10.2f)
-            quadTo(7f, 12.53f, 8.26f, 14.79f)
-            quadTo(9.53f, 17.05f, 12f, 19.35f)
-            close()
-        }
+        materialSymbolSvg(
+            "location_on",
+            "M480-186q122-112 181-203.5T720-552q0-109-69.5-178.5T480-800q-101 0-170.5 69.5T240-552q0 71 59 162.5T480-186Zm-28 74q-14-5-25-15-65-60-115-117t-83.5-110.5q-33.5-53.5-51-103T160-552q0-150 96.5-239T480-880q127 0 223.5 89T800-552q0 45-17.5 94.5t-51 103Q698-301 648-244T533-127q-11 10-25 15t-28 5q-14 0-28-5Zm28-448Zm56.5 56.5Q560-527 560-560t-23.5-56.5Q513-640 480-640t-56.5 23.5Q400-593 400-560t23.5 56.5Q447-480 480-480t56.5-23.5Z",
+        )
     }
 
-    // contactless (Material Symbols Rounded)
+    // contactless (Material Symbols Rounded, official SVG)
     val Contactless: ImageVector by lazy {
-        roundedSymbol("contactless") {
-            moveTo(12f, 22f)
-            quadTo(9.93f, 22f, 8.1f, 21.21f)
-            quadTo(6.28f, 20.43f, 4.93f, 19.08f)
-            quadTo(3.58f, 17.73f, 2.79f, 15.9f)
-            quadTo(2f, 14.08f, 2f, 12f)
-            quadTo(2f, 9.93f, 2.79f, 8.1f)
-            quadTo(3.58f, 6.28f, 4.93f, 4.93f)
-            quadTo(6.28f, 3.58f, 8.1f, 2.79f)
-            quadTo(9.93f, 2f, 12f, 2f)
-            quadTo(14.08f, 2f, 15.9f, 2.79f)
-            quadTo(17.73f, 3.58f, 19.08f, 4.93f)
-            quadTo(20.43f, 6.28f, 21.21f, 8.1f)
-            quadTo(22f, 9.93f, 22f, 12f)
-            quadTo(22f, 14.08f, 21.21f, 15.9f)
-            quadTo(20.43f, 17.73f, 19.08f, 19.08f)
-            quadTo(17.73f, 20.43f, 15.9f, 21.21f)
-            quadTo(14.08f, 22f, 12f, 22f)
-            close()
-            moveTo(12f, 20f)
-            quadTo(15.35f, 20f, 17.68f, 17.68f)
-            quadTo(20f, 15.35f, 20f, 12f)
-            quadTo(20f, 8.65f, 17.68f, 6.33f)
-            quadTo(15.35f, 4f, 12f, 4f)
-            quadTo(8.65f, 4f, 6.33f, 6.33f)
-            quadTo(4f, 8.65f, 4f, 12f)
-            quadTo(4f, 15.35f, 6.33f, 17.68f)
-            quadTo(8.65f, 20f, 12f, 20f)
-            close()
-            moveTo(8.4f, 14.65f)
-            quadTo(8.08f, 14.48f, 8f, 14.13f)
-            quadTo(7.93f, 13.78f, 8.13f, 13.45f)
-            quadTo(8.45f, 12.9f, 8.61f, 12.35f)
-            quadTo(8.78f, 11.8f, 8.78f, 11.2f)
-            quadTo(8.78f, 10.6f, 8.61f, 10.05f)
-            quadTo(8.45f, 9.5f, 8.13f, 8.95f)
-            quadTo(7.93f, 8.63f, 8f, 8.28f)
-            quadTo(8.08f, 7.93f, 8.4f, 7.75f)
-            quadTo(8.73f, 7.58f, 9.08f, 7.66f)
-            quadTo(9.43f, 7.75f, 9.6f, 8.08f)
-            quadTo(10.05f, 8.83f, 10.28f, 9.6f)
-            quadTo(10.5f, 10.38f, 10.5f, 11.2f)
-            quadTo(10.5f, 12.03f, 10.28f, 12.8f)
-            quadTo(10.05f, 13.58f, 9.6f, 14.33f)
-            quadTo(9.43f, 14.65f, 9.08f, 14.74f)
-            quadTo(8.73f, 14.83f, 8.4f, 14.65f)
-            close()
-            moveTo(11.38f, 16.03f)
-            quadTo(11.05f, 15.85f, 10.98f, 15.5f)
-            quadTo(10.9f, 15.15f, 11.08f, 14.83f)
-            quadTo(11.58f, 13.98f, 11.83f, 13.08f)
-            quadTo(12.08f, 12.18f, 12.08f, 11.2f)
-            quadTo(12.08f, 10.23f, 11.83f, 9.33f)
-            quadTo(11.58f, 8.43f, 11.08f, 7.58f)
-            quadTo(10.9f, 7.25f, 10.98f, 6.9f)
-            quadTo(11.05f, 6.55f, 11.38f, 6.38f)
-            quadTo(11.7f, 6.2f, 12.05f, 6.29f)
-            quadTo(12.4f, 6.38f, 12.58f, 6.7f)
-            quadTo(13.18f, 7.75f, 13.49f, 8.86f)
-            quadTo(13.8f, 9.98f, 13.8f, 11.2f)
-            quadTo(13.8f, 12.43f, 13.49f, 13.54f)
-            quadTo(13.18f, 14.65f, 12.58f, 15.7f)
-            quadTo(12.4f, 16.03f, 12.05f, 16.11f)
-            quadTo(11.7f, 16.2f, 11.38f, 16.03f)
-            close()
-            moveTo(14.35f, 17.38f)
-            quadTo(14.03f, 17.2f, 13.95f, 16.85f)
-            quadTo(13.88f, 16.5f, 14.05f, 16.18f)
-            quadTo(14.73f, 15.05f, 15.06f, 13.79f)
-            quadTo(15.4f, 12.53f, 15.4f, 11.2f)
-            quadTo(15.4f, 9.88f, 15.06f, 8.61f)
-            quadTo(14.73f, 7.35f, 14.05f, 6.23f)
-            quadTo(13.88f, 5.9f, 13.95f, 5.55f)
-            quadTo(14.03f, 5.2f, 14.35f, 5.03f)
-            quadTo(14.68f, 4.85f, 15.03f, 4.94f)
-            quadTo(15.38f, 5.03f, 15.55f, 5.35f)
-            quadTo(16.33f, 6.68f, 16.71f, 8.15f)
-            quadTo(17.1f, 9.63f, 17.1f, 11.2f)
-            quadTo(17.1f, 12.78f, 16.71f, 14.25f)
-            quadTo(16.33f, 15.73f, 15.55f, 17.05f)
-            quadTo(15.38f, 17.38f, 15.03f, 17.46f)
-            quadTo(14.68f, 17.55f, 14.35f, 17.38f)
-            close()
-        }
+        materialSymbolSvg(
+            "contactless",
+            "M275-461.5q-1 9.5-3 18.5-3 17 4 32.5t23 21.5q16 6 30.5-1t18.5-23q4-16 6-33t2-34q0-17-2-34t-6-33q-4-16-18.5-23t-30.5-1q-16 6-23 21.5t-4 32.5q2 9 3 18.5t1 18.5q0 9-1 18.5ZM413-433q-3 23-9 45-5 17 1.5 32t21.5 21q16 7 31.5-.5T479-360q9-29 13-59t4-61q0-31-4-61t-13-59q-5-17-20.5-24.5T427-625q-15 6-21.5 21t-1.5 32q6 22 9 45t3 47q0 24-3 47Zm138 25.5q-5 35.5-16 69.5-5 17 .5 33t21.5 23q16 7 31.5 0t20.5-24q14-42 20.5-85t6.5-89q0-46-6.5-89T609-654q-5-17-20.5-24t-31.5 0q-16 7-21.5 23t-.5 33q11 34 16 69.5t5 72.5q0 37-5 72.5ZM480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm0-320Z",
+        )
     }
 
-    // call (Material Symbols Rounded)
+    // call (Material Symbols Rounded, official SVG)
     val Call: ImageVector by lazy {
-        roundedSymbol("call") {
-            moveTo(19.95f, 21f)
-            quadTo(16.83f, 21f, 13.78f, 19.64f)
-            quadTo(10.73f, 18.28f, 8.23f, 15.78f)
-            quadTo(5.73f, 13.28f, 4.36f, 10.23f)
-            quadTo(3f, 7.18f, 3f, 4.05f)
-            quadTo(3f, 3.6f, 3.3f, 3.3f)
-            quadTo(3.6f, 3f, 4.05f, 3f)
-            horizontalLineTo(8.1f)
-            quadTo(8.45f, 3f, 8.73f, 3.23f)
-            quadTo(9f, 3.45f, 9.05f, 3.8f)
-            lineTo(9.7f, 7.3f)
-            quadTo(9.75f, 7.65f, 9.69f, 7.91f)
-            quadTo(9.63f, 8.18f, 9.4f, 8.4f)
-            lineTo(7f, 10.8f)
-            quadTo(8.05f, 12.6f, 9.73f, 14.28f)
-            quadTo(11.4f, 15.95f, 13.2f, 17f)
-            lineTo(15.55f, 14.65f)
-            quadTo(15.78f, 14.43f, 16.06f, 14.35f)
-            quadTo(16.35f, 14.28f, 16.7f, 14.35f)
-            lineTo(20.15f, 15.05f)
-            quadTo(20.5f, 15.15f, 20.75f, 15.44f)
-            quadTo(21f, 15.73f, 21f, 16.1f)
-            verticalLineTo(19.95f)
-            quadTo(21f, 20.4f, 20.7f, 20.7f)
-            quadTo(20.4f, 21f, 19.95f, 21f)
-            close()
-        }
+        materialSymbolSvg(
+            "call",
+            "M798-120q-125 0-247-54.5T329-329Q229-429 174.5-551T120-798q0-18 12-30t30-12h162q14 0 25 9.5t13 22.5l26 140q2 16-1 27t-11 19l-97 98q20 37 47.5 71.5T387-386q31 31 65 57.5t72 48.5l94-94q9-9 23.5-13.5T670-390l138 28q14 4 23 14.5t9 23.5v162q0 18-12 30t-30 12ZM241-600l66-66-17-94h-89q5 41 14 81t26 79Zm358 358q39 17 79.5 27t81.5 13v-88l-94-19-67 67ZM241-600Zm358 358Z",
+        )
     }
 
-    // brightness_high (Material Symbols Rounded)
+    // brightness_high (Material Symbols Rounded, official SVG)
     val BrightnessHigh: ImageVector by lazy {
-        roundedSymbol("brightness_high") {
-            moveTo(12f, 16f)
-            quadTo(10.35f, 16f, 9.18f, 14.83f)
-            quadTo(8f, 13.65f, 8f, 12f)
-            quadTo(8f, 10.35f, 9.18f, 9.18f)
-            quadTo(10.35f, 8f, 12f, 8f)
-            quadTo(13.65f, 8f, 14.83f, 9.18f)
-            quadTo(16f, 10.35f, 16f, 12f)
-            quadTo(16f, 13.65f, 14.83f, 14.83f)
-            quadTo(13.65f, 16f, 12f, 16f)
-            close()
-            moveTo(12f, 6f)
-            quadTo(11.58f, 6f, 11.29f, 5.71f)
-            quadTo(11f, 5.43f, 11f, 5f)
-            verticalLineTo(3f)
-            quadTo(11f, 2.58f, 11.29f, 2.29f)
-            quadTo(11.58f, 2f, 12f, 2f)
-            quadTo(12.43f, 2f, 12.71f, 2.29f)
-            quadTo(13f, 2.58f, 13f, 3f)
-            verticalLineTo(5f)
-            quadTo(13f, 5.43f, 12.71f, 5.71f)
-            quadTo(12.43f, 6f, 12f, 6f)
-            close()
-            moveTo(12f, 22f)
-            quadTo(11.58f, 22f, 11.29f, 21.71f)
-            quadTo(11f, 21.43f, 11f, 21f)
-            verticalLineTo(19f)
-            quadTo(11f, 18.58f, 11.29f, 18.29f)
-            quadTo(11.58f, 18f, 12f, 18f)
-            quadTo(12.43f, 18f, 12.71f, 18.29f)
-            quadTo(13f, 18.58f, 13f, 19f)
-            verticalLineTo(21f)
-            quadTo(13f, 21.43f, 12.71f, 21.71f)
-            quadTo(12.43f, 22f, 12f, 22f)
-            close()
-            moveTo(5f, 13f)
-            horizontalLineTo(3f)
-            quadTo(2.58f, 13f, 2.29f, 12.71f)
-            quadTo(2f, 12.43f, 2f, 12f)
-            quadTo(2f, 11.58f, 2.29f, 11.29f)
-            quadTo(2.58f, 11f, 3f, 11f)
-            horizontalLineTo(5f)
-            quadTo(5.43f, 11f, 5.71f, 11.29f)
-            quadTo(6f, 11.58f, 6f, 12f)
-            quadTo(6f, 12.43f, 5.71f, 12.71f)
-            quadTo(5.43f, 13f, 5f, 13f)
-            close()
-            moveTo(21f, 13f)
-            horizontalLineTo(19f)
-            quadTo(18.58f, 13f, 18.29f, 12.71f)
-            quadTo(18f, 12.43f, 18f, 12f)
-            quadTo(18f, 11.58f, 18.29f, 11.29f)
-            quadTo(18.58f, 11f, 19f, 11f)
-            horizontalLineTo(21f)
-            quadTo(21.43f, 11f, 21.71f, 11.29f)
-            quadTo(22f, 11.58f, 22f, 12f)
-            quadTo(22f, 12.43f, 21.71f, 12.71f)
-            quadTo(21.43f, 13f, 21f, 13f)
-            close()
-        }
+        materialSymbolSvg(
+            "brightness_high",
+            "M346-160H240q-33 0-56.5-23.5T160-240v-106l-77-78q-11-12-17-26.5T60-480q0-15 6-29.5T83-536l77-78v-106q0-33 23.5-56.5T240-800h106l78-77q12-11 26.5-17t29.5-6q15 0 29.5 6t26.5 17l78 77h106q33 0 56.5 23.5T800-720v106l77 78q11 12 17 26.5t6 29.5q0 15-6 29.5T877-424l-77 78v106q0 33-23.5 56.5T720-160H614l-78 77q-12 11-26.5 17T480-60q-15 0-29.5-6T424-83l-78-77Zm275.5-178.5Q680-397 680-480t-58.5-141.5Q563-680 480-680t-141.5 58.5Q280-563 280-480t58.5 141.5Q397-280 480-280t141.5-58.5ZM380-240l100 100 100-100h140v-140l100-100-100-100v-140H580L480-820 380-720H240v140L140-480l100 100v140h140Zm100-240Z",
+        )
     }
 
-    // shield (Material Symbols Rounded)
+    // shield (Material Symbols Rounded, official SVG)
     val Shield: ImageVector by lazy {
-        roundedSymbol("shield") {
-            moveTo(12f, 21.9f)
-            quadTo(11.83f, 21.9f, 11.66f, 21.85f)
-            quadTo(11.5f, 21.8f, 11.35f, 21.73f)
-            quadTo(8.15f, 20.53f, 6.08f, 17.61f)
-            quadTo(4f, 14.7f, 4f, 11.1f)
-            verticalLineTo(6.3f)
-            quadTo(4f, 5.65f, 4.38f, 5.14f)
-            quadTo(4.75f, 4.63f, 5.38f, 4.4f)
-            lineTo(11.38f, 2.25f)
-            quadTo(11.7f, 2.13f, 12f, 2.13f)
-            quadTo(12.3f, 2.13f, 12.63f, 2.25f)
-            lineTo(18.63f, 4.4f)
-            quadTo(19.25f, 4.63f, 19.63f, 5.14f)
-            quadTo(20f, 5.65f, 20f, 6.3f)
-            verticalLineTo(11.1f)
-            quadTo(20f, 14.7f, 17.93f, 17.61f)
-            quadTo(15.85f, 20.53f, 12.65f, 21.73f)
-            quadTo(12.5f, 21.8f, 12.34f, 21.85f)
-            quadTo(12.18f, 21.9f, 12f, 21.9f)
-            close()
-            moveTo(12f, 19.8f)
-            quadTo(14.6f, 18.8f, 16.3f, 16.43f)
-            quadTo(18f, 14.05f, 18f, 11.1f)
-            verticalLineTo(6.3f)
-            lineTo(12f, 4.15f)
-            lineTo(6f, 6.3f)
-            verticalLineTo(11.1f)
-            quadTo(6f, 14.05f, 7.7f, 16.43f)
-            quadTo(9.4f, 18.8f, 12f, 19.8f)
-            close()
-        }
+        materialSymbolSvg(
+            "shield",
+            "M467-85q-6-1-12-3-135-45-215-166.5T160-516v-189q0-25 14.5-45t37.5-29l240-90q14-5 28-5t28 5l240 90q23 9 37.5 29t14.5 45v189q0 140-80 261.5T505-88q-6 2-12 3t-13 1q-7 0-13-1Zm13-79q104-33 172-132t68-220v-189l-240-90-240 90v189q0 121 68 220t172 132Zm0-316Z",
+        )
     }
 
-    // wifi (Material Symbols Rounded)
+    // wifi (Material Symbols Rounded, official SVG)
     val Wifi: ImageVector by lazy {
-        roundedSymbol("wifi") {
-            moveTo(12f, 20f)
-            quadTo(11.18f, 20f, 10.59f, 19.41f)
-            quadTo(10f, 18.83f, 10f, 18f)
-            quadTo(10f, 17.18f, 10.59f, 16.59f)
-            quadTo(11.18f, 16f, 12f, 16f)
-            quadTo(12.83f, 16f, 13.41f, 16.59f)
-            quadTo(14f, 17.18f, 14f, 18f)
-            quadTo(14f, 18.83f, 13.41f, 19.41f)
-            quadTo(12.83f, 20f, 12f, 20f)
-            close()
-            moveTo(7.75f, 14.75f)
-            quadTo(7.45f, 14.45f, 7.46f, 14.04f)
-            quadTo(7.48f, 13.63f, 7.78f, 13.33f)
-            quadTo(8.65f, 12.45f, 9.73f, 12.01f)
-            quadTo(10.8f, 11.58f, 12f, 11.58f)
-            quadTo(13.2f, 11.58f, 14.28f, 12.01f)
-            quadTo(15.35f, 12.45f, 16.23f, 13.33f)
-            quadTo(16.53f, 13.63f, 16.54f, 14.04f)
-            quadTo(16.55f, 14.45f, 16.25f, 14.75f)
-            quadTo(15.95f, 15.05f, 15.53f, 15.05f)
-            quadTo(15.1f, 15.05f, 14.8f, 14.75f)
-            quadTo(14.2f, 14.15f, 13.51f, 13.86f)
-            quadTo(12.83f, 13.58f, 12f, 13.58f)
-            quadTo(11.18f, 13.58f, 10.49f, 13.86f)
-            quadTo(9.8f, 14.15f, 9.2f, 14.75f)
-            quadTo(8.9f, 15.05f, 8.48f, 15.05f)
-            quadTo(8.05f, 15.05f, 7.75f, 14.75f)
-            close()
-            moveTo(3.5f, 10.5f)
-            quadTo(3.2f, 10.2f, 3.21f, 9.79f)
-            quadTo(3.23f, 9.38f, 3.53f, 9.08f)
-            quadTo(5.23f, 7.38f, 7.38f, 6.44f)
-            quadTo(9.53f, 5.5f, 12f, 5.5f)
-            quadTo(14.48f, 5.5f, 16.63f, 6.44f)
-            quadTo(18.78f, 7.38f, 20.48f, 9.08f)
-            quadTo(20.78f, 9.38f, 20.79f, 9.79f)
-            quadTo(20.8f, 10.2f, 20.5f, 10.5f)
-            quadTo(20.2f, 10.8f, 19.78f, 10.8f)
-            quadTo(19.35f, 10.8f, 19.05f, 10.5f)
-            quadTo(17.63f, 9.08f, 15.83f, 8.29f)
-            quadTo(14.03f, 7.5f, 12f, 7.5f)
-            quadTo(9.98f, 7.5f, 8.18f, 8.29f)
-            quadTo(6.38f, 9.08f, 4.95f, 10.5f)
-            quadTo(4.65f, 10.8f, 4.23f, 10.8f)
-            quadTo(3.8f, 10.8f, 3.5f, 10.5f)
-            close()
-        }
+        materialSymbolSvg(
+            "wifi",
+            "M409-149q-29-29-29-71t29-71q29-29 71-29t71 29q29 29 29 71t-29 71q-29 29-71 29t-71-29Zm213.5-387Q690-512 745-470q20 15 20.5 39.5T748-388q-17 17-42 17.5T661-384q-38-26-84-41t-97-15q-51 0-97 15t-84 41q-20 14-45 13t-42-18q-17-18-17-42.5t20-39.5q55-42 122.5-65.5T480-560q75 0 142.5 24Zm93-223Q826-718 914-643q20 17 21 42t-17 43q-17 17-42 17.5T831-556q-72-59-161.5-91.5T480-680q-100 0-189.5 32.5T129-556q-20 16-45 15.5T42-558q-18-18-17-43t21-42q88-75 198.5-116T480-800q125 0 235.5 41Z",
+        )
     }
 
-    // signal_cellular_alt (Material Symbols Rounded)
+    // signal_cellular_alt (Material Symbols Rounded, official SVG)
     val SignalCellular: ImageVector by lazy {
-        roundedSymbol("signal_cellular_alt") {
-            moveTo(6.5f, 20f)
-            quadTo(5.88f, 20f, 5.44f, 19.56f)
-            quadTo(5f, 19.13f, 5f, 18.5f)
-            verticalLineTo(15.5f)
-            quadTo(5f, 14.88f, 5.44f, 14.44f)
-            quadTo(5.88f, 14f, 6.5f, 14f)
-            quadTo(7.13f, 14f, 7.56f, 14.44f)
-            quadTo(8f, 14.88f, 8f, 15.5f)
-            verticalLineTo(18.5f)
-            quadTo(8f, 19.13f, 7.56f, 19.56f)
-            quadTo(7.13f, 20f, 6.5f, 20f)
-            close()
-            moveTo(12f, 20f)
-            quadTo(11.38f, 20f, 10.94f, 19.56f)
-            quadTo(10.5f, 19.13f, 10.5f, 18.5f)
-            verticalLineTo(10.5f)
-            quadTo(10.5f, 9.88f, 10.94f, 9.44f)
-            quadTo(11.38f, 9f, 12f, 9f)
-            quadTo(12.63f, 9f, 13.06f, 9.44f)
-            quadTo(13.5f, 9.88f, 13.5f, 10.5f)
-            verticalLineTo(18.5f)
-            quadTo(13.5f, 19.13f, 13.06f, 19.56f)
-            quadTo(12.63f, 20f, 12f, 20f)
-            close()
-            moveTo(17.5f, 20f)
-            quadTo(16.88f, 20f, 16.44f, 19.56f)
-            quadTo(16f, 19.13f, 16f, 18.5f)
-            verticalLineTo(5.5f)
-            quadTo(16f, 4.88f, 16.44f, 4.44f)
-            quadTo(16.88f, 4f, 17.5f, 4f)
-            quadTo(18.13f, 4f, 18.56f, 4.44f)
-            quadTo(19f, 4.88f, 19f, 5.5f)
-            verticalLineTo(18.5f)
-            quadTo(19f, 19.13f, 18.56f, 19.56f)
-            quadTo(18.13f, 20f, 17.5f, 20f)
-            close()
-        }
+        materialSymbolSvg(
+            "signal_cellular_alt",
+            "M217.5-177.5Q200-195 200-220v-120q0-25 17.5-42.5T260-400q25 0 42.5 17.5T320-340v120q0 25-17.5 42.5T260-160q-25 0-42.5-17.5Zm240 0Q440-195 440-220v-320q0-25 17.5-42.5T500-600q25 0 42.5 17.5T560-540v320q0 25-17.5 42.5T500-160q-25 0-42.5-17.5Zm240 0Q680-195 680-220v-520q0-25 17.5-42.5T740-800q25 0 42.5 17.5T800-740v520q0 25-17.5 42.5T740-160q-25 0-42.5-17.5Z",
+        )
     }
 
-    // screenshot_monitor / display (Material Symbols Rounded)
-    val Display: ImageVector by lazy {
-        roundedSymbol("display_screen") {
-            moveTo(5f, 20f)
-            quadTo(4.18f, 20f, 3.59f, 19.41f)
-            quadTo(3f, 18.83f, 3f, 18f)
-            verticalLineTo(6f)
-            quadTo(3f, 5.18f, 3.59f, 4.59f)
-            quadTo(4.18f, 4f, 5f, 4f)
-            horizontalLineTo(19f)
-            quadTo(19.83f, 4f, 20.41f, 4.59f)
-            quadTo(21f, 5.18f, 21f, 6f)
-            verticalLineTo(18f)
-            quadTo(21f, 18.83f, 20.41f, 19.41f)
-            quadTo(19.83f, 20f, 19f, 20f)
-            close()
-            moveTo(5f, 18f)
-            horizontalLineTo(19f)
-            verticalLineTo(6f)
-            horizontalLineTo(5f)
-            close()
-            moveTo(8f, 15f)
-            horizontalLineTo(16f)
-            quadTo(16.43f, 15f, 16.71f, 14.71f)
-            quadTo(17f, 14.43f, 17f, 14f)
-            quadTo(17f, 13.58f, 16.71f, 13.29f)
-            quadTo(16.43f, 13f, 16f, 13f)
-            horizontalLineTo(8f)
-            quadTo(7.58f, 13f, 7.29f, 13.29f)
-            quadTo(7f, 13.58f, 7f, 14f)
-            quadTo(7f, 14.43f, 7.29f, 14.71f)
-            quadTo(7.58f, 15f, 8f, 15f)
-            close()
-        }
-    }
+    // Unified with official `monitor` (Material Symbols Rounded)
+    val Display: ImageVector get() = PcIcons.Monitor
 
-    // content_paste (Material Symbols Rounded)
+    // content_paste (Material Symbols Rounded, official SVG)
     val ContentPaste: ImageVector by lazy {
-        roundedSymbol("content_paste") {
-            moveTo(5f, 21f)
-            quadTo(4.18f, 21f, 3.59f, 20.41f)
-            quadTo(3f, 19.83f, 3f, 19f)
-            verticalLineTo(5f)
-            quadTo(3f, 4.18f, 3.59f, 3.59f)
-            quadTo(4.18f, 3f, 5f, 3f)
-            horizontalLineTo(9.18f)
-            quadTo(9.45f, 2.25f, 10.16f, 1.75f)
-            quadTo(10.88f, 1.25f, 12f, 1.25f)
-            quadTo(13.13f, 1.25f, 13.84f, 1.75f)
-            quadTo(14.55f, 2.25f, 14.83f, 3f)
-            horizontalLineTo(19f)
-            quadTo(19.83f, 3f, 20.41f, 3.59f)
-            quadTo(21f, 4.18f, 21f, 5f)
-            verticalLineTo(19f)
-            quadTo(21f, 19.83f, 20.41f, 20.41f)
-            quadTo(19.83f, 21f, 19f, 21f)
-            close()
-            moveTo(5f, 19f)
-            horizontalLineTo(19f)
-            verticalLineTo(5f)
-            horizontalLineTo(17f)
-            verticalLineTo(7f)
-            quadTo(17f, 7.43f, 16.71f, 7.71f)
-            quadTo(16.43f, 8f, 16f, 8f)
-            horizontalLineTo(8f)
-            quadTo(7.58f, 8f, 7.29f, 7.71f)
-            quadTo(7f, 7.43f, 7f, 7f)
-            verticalLineTo(5f)
-            horizontalLineTo(5f)
-            close()
-            moveTo(12f, 4.75f)
-            quadTo(12.33f, 4.75f, 12.54f, 4.54f)
-            quadTo(12.75f, 4.33f, 12.75f, 4f)
-            quadTo(12.75f, 3.68f, 12.54f, 3.46f)
-            quadTo(12.33f, 3.25f, 12f, 3.25f)
-            quadTo(11.68f, 3.25f, 11.46f, 3.46f)
-            quadTo(11.25f, 3.68f, 11.25f, 4f)
-            quadTo(11.25f, 4.33f, 11.46f, 4.54f)
-            quadTo(11.68f, 4.75f, 12f, 4.75f)
-            close()
-        }
+        materialSymbolSvg(
+            "content_paste",
+            "M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h167q11-35 43-57.5t70-22.5q40 0 71.5 22.5T594-840h166q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560h-80v80q0 17-11.5 28.5T640-640H320q-17 0-28.5-11.5T280-680v-80h-80v560Zm308.5-571.5Q520-783 520-800t-11.5-28.5Q497-840 480-840t-28.5 11.5Q440-817 440-800t11.5 28.5Q463-760 480-760t28.5-11.5Z",
+        )
     }
 
     fun forSpecKey(key: WatchSpecIconKey): ImageVector = when (key) {
@@ -590,7 +97,8 @@ object WatchIcons {
         WatchSpecIconKey.DISPLAY -> Display
         WatchSpecIconKey.BRIGHTNESS -> BrightnessHigh
         WatchSpecIconKey.OS -> AppIcons.Apps
-        WatchSpecIconKey.CHIP -> AppIcons.Tune
+        WatchSpecIconKey.CHIP -> AppIcons.Memory
+        WatchSpecIconKey.STORAGE -> AppIcons.Storage
         WatchSpecIconKey.BLUETOOTH -> AppIcons.Bluetooth
         WatchSpecIconKey.WIFI -> Wifi
         WatchSpecIconKey.CELLULAR -> SignalCellular
@@ -603,6 +111,7 @@ object WatchIcons {
         WatchSpecIconKey.WATER_DROP -> AppIcons.WaterDrop
         WatchSpecIconKey.SCALE -> AppIcons.Scale
         WatchSpecIconKey.SHIELD -> Shield
+        WatchSpecIconKey.PAYMENTS -> AppIcons.Payments
         WatchSpecIconKey.EVENT -> AppIcons.Today
     }
 }

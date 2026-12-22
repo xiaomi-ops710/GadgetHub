@@ -127,9 +127,23 @@ private data class ChangelogReleaseEntry(
 
 private val AppChangelogEntries = listOf(
     ChangelogReleaseEntry(
+        versionTag = "v2.0",
+        title = "イヤホン・スマートウォッチ・パソコン対応＆全画面アイコン・UI総仕上げ",
+        isLatest = true,
+        highlights = listOf(
+            "スマートフォン・タブレットに加えて「イヤホン／ヘッドホン」「スマートウォッチ」「パソコン（ノート・デスクトップ・ミニPC）」の3カテゴリを本格サポート",
+            "カテゴリ専用のスペック表示・比較表・AIスペック取得・カスタム端末イラスト（イヤホン・ウォッチ・PC各タイプ）を全面追加",
+            "全画面のアイコンを公式 Material Symbols Rounded（52種補完・差し替え・重複整理）へ統一し、AIスパークル装飾の重複を解消",
+            "4種のデバイス詳細スタイル（標準 / Nothing OS / ColorOS 17 / HyperOS）のトップバー・操作導線・アイコン付きスペック行・画像タップメニューを洗練",
+            "「不足項目をAIで補完」が補完後に消えない不具合をカテゴリ別の必須項目判定と補完済み記録で根本修正し、控えめなチップUIへ刷新",
+            "AI追加シートの閉じるボタン表示を修正し、HTTP 503/429/401/403/404 等の分かりやすい日本語エラーガイドとAI設定ショートカットを追加",
+            "背景切り抜きエディタを透過チェッカー初期表示・オフホワイト検出強化・白縁除去・「閉じた白い隙間も透過」・「タップして透過（Undo対応）」へ高精度化",
+        ),
+    ),
+    ChangelogReleaseEntry(
         versionTag = "v1.4",
         title = "ウィジェット完全修正＆M3E刷新・ニュース内Web表示・M3E UI統一",
-        isLatest = true,
+        isLatest = false,
         highlights = listOf(
             "ウィジェットのサイズ変更時に中身が消える不具合・＋ボタンの見切れ・「持ってるデバイス」選択が反映されない不具合を根本修正",
             "3種類のホーム画面ウィジェットを Material 3 Expressive 二層トーナル Bento デザインへ全面刷新し、未入力項目を自動非表示に最適化",
@@ -287,7 +301,7 @@ fun AboutScreen(
                             ExpressiveSettingsRow(
                                 title = "GitHub リポジトリ",
                                 subtitle = AppUpdateService.UPDATE_REPO,
-                                leadingIcon = AppIcons.Devices,
+                                leadingIcon = AppIcons.Code,
                                 iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 shape = segmentedItemShape(index = 0, count = 3),
@@ -305,7 +319,7 @@ fun AboutScreen(
                             ExpressiveSettingsRow(
                                 title = "リリース一覧",
                                 subtitle = "更新履歴と配布APKを確認",
-                                leadingIcon = AppIcons.RestartAlt,
+                                leadingIcon = AppIcons.NewReleases,
                                 iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
                                 shape = segmentedItemShape(index = 1, count = 3),
@@ -323,7 +337,7 @@ fun AboutScreen(
                             ExpressiveSettingsRow(
                                 title = "不具合報告・要望（Issues）",
                                 subtitle = "バグ報告や機能リクエストを投稿",
-                                leadingIcon = AppIcons.Info,
+                                leadingIcon = AppIcons.BugReport,
                                 iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
                                 shape = segmentedItemShape(index = 2, count = 3),

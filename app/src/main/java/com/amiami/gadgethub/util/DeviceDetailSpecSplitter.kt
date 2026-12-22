@@ -375,6 +375,60 @@ object DeviceDetailSpecSplitter {
         return listOf(cleaned)
     }
 
+    /**
+     * Deduplicates dot/bullet-separated subtitle parts so tokens such as ownership status
+     * (e.g. "持ってる") or subtype labels never appear twice in the same header line.
+     */
+    fun deduplicateParts(rawParts: List<String?>, forbiddenExact: Set<String> = emptySet()): List<String> {
+        val seen = linkedSetOf<String>()
+        val forbiddenKeys = forbiddenExact.map { it.trim().lowercase() }.toSet()
+        val result = mutableListOf<String>()
+        rawParts.forEach { raw ->
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty()) return@forEach
+            val subTokens = trimmed.split("·", "・")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            subTokens.forEach { token ->
+                val cleaned = cleanValue(token)
+                if (cleaned.isEmpty()) return@forEach
+                val key = cleaned.lowercase()
+                if (key in forbiddenKeys) return@forEach
+                if (seen.add(key)) {
+                    result += cleaned
+                }
+            }
+        }
+        return result
+    }
+
+    /**
+     * Builds the deduplicated hero subtitle line for [DeviceDetailScreen], ensuring the
+     * ownership status label appears at most once at the start.
+     */
+    fun buildDetailSubtitle(device: DeviceEntity): String {
+        val statusLabel = device.statusEnum.label
+        val allStatusLabels = com.amiami.gadgethub.data.DeviceOwnershipStatus.entries
+            .map { it.label }
+            .toSet()
+        val categorySummary = when {
+            device.isEarphones -> device.audioSpecs.formatHeroHeadline().takeIf { it.isNotBlank() }
+            device.isSmartwatch -> device.watchSpecs.formatHeroHeadline(device.osRom).takeIf { it.isNotBlank() }
+            device.isPc -> device.pcSpecs.formatHeroHeadline(device.osRom).takeIf { it.isNotBlank() }
+            else -> null
+        }
+        val extraTokens = deduplicateParts(
+            rawParts = listOf(
+                categorySummary,
+                device.role,
+                device.colorName,
+                device.modelNumber,
+            ),
+            forbiddenExact = allStatusLabels,
+        )
+        return (listOf(statusLabel) + extraTokens).joinToString(" · ")
+    }
+
     private fun parseCapacityGb(text: String): Float? {
         val match = CAPACITY_TOKEN_REGEX.find(text) ?: return null
         val value = match.groupValues[1].toFloatOrNull() ?: return null

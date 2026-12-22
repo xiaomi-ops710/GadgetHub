@@ -280,35 +280,21 @@ fun DevicesScreen(
                             selected = isSelected,
                             onClick = { onCategoryFilterSelected(categoryOption) },
                             label = label,
-                            leadingIcon = when (categoryOption) {
-                                DeviceCategory.EARPHONES -> {
-                                    {
-                                        Icon(
-                                            imageVector = AppIcons.Headphones,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
+                            leadingIcon = {
+                                val categoryIcon = when (categoryOption) {
+                                    null -> AppIcons.Apps
+                                    DeviceCategory.SMARTPHONE -> AppIcons.Smartphone
+                                    DeviceCategory.TABLET -> AppIcons.Tablet
+                                    DeviceCategory.EARPHONES -> AppIcons.Headphones
+                                    DeviceCategory.SMARTWATCH -> AppIcons.Watch
+                                    DeviceCategory.PC -> AppIcons.Laptop
+                                    DeviceCategory.CANDIDATE -> AppIcons.Devices
                                 }
-                                DeviceCategory.SMARTWATCH -> {
-                                    {
-                                        Icon(
-                                            imageVector = AppIcons.Watch,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
-                                }
-                                DeviceCategory.PC -> {
-                                    {
-                                        Icon(
-                                            imageVector = AppIcons.Laptop,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
-                                }
-                                else -> null
+                                Icon(
+                                    imageVector = categoryIcon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
                             },
                             modifier = Modifier.testTag("devices_category_filter_$tagKey"),
                         )
@@ -548,9 +534,7 @@ private fun SwipeableDeviceRow(
                 ) {
                     Icon(
                         imageVector = if (isArchiveSwipe) {
-                            AppIcons.vector(
-                                if (device.isArchived) AppIcons.Unarchive else AppIcons.Archive,
-                            )
+                            if (device.isArchived) AppIcons.Unarchive else AppIcons.Archive
                         } else {
                             AppIcons.Delete
                         },

@@ -2530,7 +2530,7 @@ private fun CompareSlotPickerSheet(
                             .testTag("slot_${slot.slotIndex}_edit_manual_button"),
                     ) {
                         Icon(
-                            imageVector = AppIcons.vector(AppIcons.EditNote),
+                            imageVector = AppIcons.EditNote,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
                         )

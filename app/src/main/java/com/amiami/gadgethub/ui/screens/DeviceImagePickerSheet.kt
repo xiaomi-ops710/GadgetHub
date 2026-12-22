@@ -156,7 +156,7 @@ fun DeviceImagePickerSheet(
                                     .testTag("image_picker_open_illustration_builder"),
                             ) {
                                 Icon(
-                                    imageVector = AppIcons.Palette,
+                                    imageVector = AppIcons.Brush,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                 )

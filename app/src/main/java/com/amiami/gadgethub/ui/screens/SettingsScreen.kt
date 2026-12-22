@@ -708,7 +708,7 @@ fun SettingsScreen(
                             ExpressiveSettingsRow(
                                 title = "まるごとバックアップ（ZIP）",
                                 subtitle = "端末写真・背景・AI履歴も含めて保存（APIキー除外）",
-                                leadingIcon = AppIcons.Backup,
+                                leadingIcon = AppIcons.FolderZip,
                                 iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 shape = segmentedItemShape(index = 0, count = 3),
@@ -726,7 +726,7 @@ fun SettingsScreen(
                             ExpressiveSettingsRow(
                                 title = "軽量バックアップ（JSONのみ）",
                                 subtitle = "端末・比較・履歴・設定をテキスト保存（APIキー・画像除外）",
-                                leadingIcon = AppIcons.ContentCopy,
+                                leadingIcon = AppIcons.DataObject,
                                 iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
                                 shape = segmentedItemShape(index = 1, count = 3),
@@ -796,7 +796,7 @@ fun SettingsScreen(
                             ExpressiveSettingsRow(
                                 title = "アップデートを確認",
                                 subtitle = updateSubtitle,
-                                leadingIcon = AppIcons.RestartAlt,
+                                leadingIcon = AppIcons.SystemUpdate,
                                 iconContainerColor = if (hasNewRelease || isDownloadingUpdate || isReadyToInstall) {
                                     MaterialTheme.colorScheme.primaryContainer
                                 } else {

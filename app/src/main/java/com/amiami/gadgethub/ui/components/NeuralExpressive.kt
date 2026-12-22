@@ -745,10 +745,11 @@ fun NeuralAiDraftChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            NeuralSparkleIcon(
-                size = 13.dp,
-                animated = false,
-                tint = if (isDark) Color.White else chipContentColor,
+            Icon(
+                imageVector = AppIcons.EditNote,
+                contentDescription = null,
+                tint = chipContentColor,
+                modifier = Modifier.size(13.dp),
             )
             Text(
                 text = label,

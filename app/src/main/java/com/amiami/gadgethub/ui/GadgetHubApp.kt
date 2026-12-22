@@ -398,6 +398,7 @@ fun GadgetHubApp(
                                 colorOsHeroBgScrimAlpha = uiState.settings.colorOsHeroBgScrimAlpha,
                                 aiEnabled = uiState.settings.aiEnabled,
                                 hasGeminiApiKey = uiState.hasGeminiApiKey,
+                                aiCompletedDeviceIds = uiState.settings.aiCompletedDeviceIds,
                                 isAiCompleting = uiState.isAiCompletingDetail,
                                 aiStatusMessage = uiState.aiStatusMessage,
                                 bottomContentPadding = navBarBottomInset + 40.dp,
@@ -575,13 +576,11 @@ fun GadgetHubApp(
                             },
                         ) {
                             Icon(
-                                imageVector = AppIcons.vector(
-                                    if (railState.targetValue == WideNavigationRailValue.Expanded) {
-                                        AppIcons.MenuOpen
-                                    } else {
-                                        AppIcons.Menu
-                                    },
-                                ),
+                                imageVector = if (railState.targetValue == WideNavigationRailValue.Expanded) {
+                                    AppIcons.MenuOpen
+                                } else {
+                                    AppIcons.Menu
+                                },
                                 contentDescription = if (railState.targetValue == WideNavigationRailValue.Expanded) {
                                     "ナビゲーションレールを閉じる"
                                 } else {

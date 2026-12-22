@@ -19,16 +19,30 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * Configuration parameters for exterior white-background cutout and auto-cropping.
+ * Normalized tap-to-erase flood-fill seed on the uncropped source image (`0f..1f`).
+ */
+data class TapEraseSeed(
+    val xNorm: Float,
+    val yNorm: Float,
+    val tolerance: Float = 0.24f,
+)
+
+/**
+ * Configuration parameters for white/off-white background cutout, interior pocket removal,
+ * tap-to-erase flood-fill, edge feathering/defringing, and auto-cropping.
  */
 data class CutoutOptions(
     val applyCutout: Boolean = true,
-    /** 0f..1f: higher values treat slightly darker/warmer whites near the perimeter as background. */
-    val tolerance: Float = 0.28f,
-    /** 0f..1f: controls soft alpha feathering & white-fringe reduction along cutout edges. */
-    val edgeSmoothness: Float = 0.45f,
+    /** 0f..1f: higher values treat darker/warmer off-whites and light studio shadows as background. */
+    val tolerance: Float = 0.32f,
+    /** 0f..1f: controls soft alpha feathering & white-fringe color decontamination along cutout edges. */
+    val edgeSmoothness: Float = 0.50f,
     /** Automatically trims transparent margins around the subject with balanced breathing room. */
     val autoCrop: Boolean = true,
+    /** Also removes enclosed neutral-white interior gaps (e.g. watch strap holes, headphone arches). */
+    val removeInteriorWhites: Boolean = false,
+    /** User-tapped flood-fill erase regions applied in source-image normalized coordinates. */
+    val tapEraseSeeds: List<TapEraseSeed> = emptyList(),
 )
 
 /**
@@ -38,21 +52,38 @@ data class ProcessedPixelBuffer(
     val width: Int,
     val height: Int,
     val pixels: IntArray,
+    val cropLeft: Int = 0,
+    val cropTop: Int = 0,
+    val sourceWidth: Int = width,
+    val sourceHeight: Int = height,
+)
+
+data class ProcessedBitmapResult(
+    val bitmap: Bitmap,
+    val cropLeft: Int,
+    val cropTop: Int,
+    val sourceWidth: Int,
+    val sourceHeight: Int,
 )
 
 /**
  * Pure Kotlin offline image processing & local PNG storage for device artwork.
  *
  * Key algorithm design:
- * 1. Computes reference backdrop RGB from the 4 corners.
- * 2. Runs 4-connected BFS starting ONLY from the image perimeter (outer edges), so bright
- *    screens or white phone bodies enclosed by a bezel are never erased.
- * 3. Applies multi-source distance feathering and subtle white-fringe decontamination along
- *    the subject boundary.
- * 4. Tightly auto-crops transparent margins while preserving a small balanced padding.
+ * 1. Estimates dominant backdrop RGB across 8 perimeter patches (4 corners + 4 edge midpoints),
+ *    so a single shadowed corner or watermark does not corrupt background detection.
+ * 2. Runs 4-connected BFS from the image perimeter using RGB Euclidean distance + HSV neutral-white
+ *    thresholds + gentle gradient step continuity, cleanly cutting off-white / light-gray JPEG backgrounds.
+ * 3. Optionally removes enclosed neutral-white interior pockets (`removeInteriorWhites`) for watch
+ *    straps, headphone arches, and camera rings while protecting colorful screens.
+ * 4. Applies user-tapped flood-fill erase seeds (`tapEraseSeeds`) with Undo/Reset support.
+ * 5. Performs multi-source distance feathering and un-premultiplied white-halo defringing along all
+ *    newly exposed foreground boundaries.
+ * 6. Tightly auto-crops transparent margins while preserving a small balanced padding.
  */
 object DeviceImageProcessor {
     const val DEFAULT_MAX_SIDE_PX = 1024
+    const val PREVIEW_MAX_SIDE_PX = 768
     const val COLOROS_HERO_MAX_SIDE_PX = 1440
     private const val DEVICE_IMAGES_DIR = "device_images"
     private const val COLOROS_HERO_BG_DIR = "coloros_hero_bg"
@@ -91,11 +122,25 @@ object DeviceImageProcessor {
         source: Bitmap,
         options: CutoutOptions,
         maxSidePx: Int = DEFAULT_MAX_SIDE_PX,
-    ): Bitmap = withContext(Dispatchers.Default) {
+    ): Bitmap = processBitmapWithBounds(source, options, maxSidePx).bitmap
+
+    suspend fun processBitmapWithBounds(
+        source: Bitmap,
+        options: CutoutOptions,
+        maxSidePx: Int = DEFAULT_MAX_SIDE_PX,
+    ): ProcessedBitmapResult = withContext(Dispatchers.Default) {
         val normalized = resizeIfNeeded(source, maxSidePx)
         val w = normalized.width
         val h = normalized.height
-        if (w <= 0 || h <= 0) return@withContext normalized
+        if (w <= 0 || h <= 0) {
+            return@withContext ProcessedBitmapResult(
+                bitmap = normalized,
+                cropLeft = 0,
+                cropTop = 0,
+                sourceWidth = w.coerceAtLeast(1),
+                sourceHeight = h.coerceAtLeast(1),
+            )
+        }
 
         val srcPixels = IntArray(w * h)
         normalized.getPixels(srcPixels, 0, w, 0, 0, w, h)
@@ -110,7 +155,13 @@ object DeviceImageProcessor {
         val outBitmap = Bitmap.createBitmap(result.width, result.height, Bitmap.Config.ARGB_8888)
         outBitmap.setHasAlpha(true)
         outBitmap.setPixels(result.pixels, 0, result.width, 0, 0, result.width, result.height)
-        outBitmap
+        ProcessedBitmapResult(
+            bitmap = outBitmap,
+            cropLeft = result.cropLeft,
+            cropTop = result.cropTop,
+            sourceWidth = result.sourceWidth,
+            sourceHeight = result.sourceHeight,
+        )
     }
 
     /**
@@ -123,129 +174,299 @@ object DeviceImageProcessor {
         options: CutoutOptions,
     ): ProcessedPixelBuffer {
         if (width <= 0 || height <= 0 || srcPixels.size < width * height) {
-            return ProcessedPixelBuffer(width.coerceAtLeast(1), height.coerceAtLeast(1), srcPixels.copyOf())
+            val safeW = width.coerceAtLeast(1)
+            val safeH = height.coerceAtLeast(1)
+            return ProcessedPixelBuffer(safeW, safeH, srcPixels.copyOf(), 0, 0, safeW, safeH)
         }
 
         val total = width * height
         val out = srcPixels.copyOf(total)
+        val tolerance = options.tolerance.coerceIn(0f, 1f)
+        val edgeSmoothness = options.edgeSmoothness.coerceIn(0f, 1f)
 
-        if (options.applyCutout) {
-            applyExteriorFloodFillCutout(
+        val hasCutoutWork = options.applyCutout || options.tapEraseSeeds.isNotEmpty()
+        if (hasCutoutWork) {
+            applyCutoutPipeline(
                 pixels = out,
                 width = width,
                 height = height,
-                tolerance = options.tolerance.coerceIn(0f, 1f),
-                edgeSmoothness = options.edgeSmoothness.coerceIn(0f, 1f),
+                applyExteriorCutout = options.applyCutout,
+                removeInteriorWhites = options.applyCutout && options.removeInteriorWhites,
+                tapEraseSeeds = options.tapEraseSeeds,
+                tolerance = tolerance,
+                edgeSmoothness = edgeSmoothness,
             )
         }
 
         return if (options.autoCrop) {
             autoCropPixels(out, width, height)
         } else {
-            ProcessedPixelBuffer(width, height, out)
+            ProcessedPixelBuffer(
+                width = width,
+                height = height,
+                pixels = out,
+                cropLeft = 0,
+                cropTop = 0,
+                sourceWidth = width,
+                sourceHeight = height,
+            )
         }
     }
 
-    private fun applyExteriorFloodFillCutout(
+    private fun applyCutoutPipeline(
         pixels: IntArray,
         width: Int,
         height: Int,
+        applyExteriorCutout: Boolean,
+        removeInteriorWhites: Boolean,
+        tapEraseSeeds: List<TapEraseSeed>,
         tolerance: Float,
         edgeSmoothness: Float,
     ) {
         val total = width * height
-        val (bgR, bgG, bgB, hasOpaqueCorner) = estimateCornerBackgroundColor(pixels, width, height)
+        val (bgR, bgG, bgB, hasOpaquePerimeter) = estimatePerimeterBackgroundColor(pixels, width, height)
         val bgLum = luminance01(bgR, bgG, bgB)
-        val bgSat = saturation01(bgR, bgG, bgB)
-        val isWhiteLikeBackdrop = hasOpaqueCorner && bgLum >= 0.72f && bgSat <= 0.18f
+        val bgSat = hsvSaturation01(bgR, bgG, bgB)
+        val isWhiteLikeBackdrop = hasOpaquePerimeter && bgLum >= 0.68f && bgSat <= 0.22f
 
-        // Max Euclidean RGB distance is ~441.67; map tolerance 0..1 to a practical 12..140 range.
-        val distThreshold = 12f + tolerance * 128f
+        // Practical Euclidean RGB threshold tuned so off-white / light-gray JPEGs cut cleanly at 25-45%
+        val distThreshold = 16f + tolerance * 144f
         val distThresholdSq = distThreshold * distThreshold
-        // Secondary white-leaning criterion for light studio gradients/shadows near corners.
-        val whiteLumThreshold = (0.94f - tolerance * 0.30f).coerceIn(0.58f, 0.96f)
-        val whiteSatThreshold = (0.08f + tolerance * 0.16f).coerceIn(0.06f, 0.28f)
-
-        fun isBackgroundCandidate(argb: Int): Boolean {
-            val a = (argb ushr 24) and 0xFF
-            if (a < 18) return true
-            if (!hasOpaqueCorner) return false
-            val r = (argb ushr 16) and 0xFF
-            val g = (argb ushr 8) and 0xFF
-            val b = argb and 0xFF
-
-            val dr = (r - bgR).toFloat()
-            val dg = (g - bgG).toFloat()
-            val db = (b - bgB).toFloat()
-            val distSq = dr * dr + dg * dg + db * db
-            if (distSq <= distThresholdSq) return true
-
-            if (isWhiteLikeBackdrop) {
-                val lum = luminance01(r, g, b)
-                val sat = saturation01(r, g, b)
-                if (lum >= whiteLumThreshold && sat <= whiteSatThreshold) {
-                    return true
-                }
-            }
-            return false
-        }
+        // Neutral off-white / light-gray studio backdrop criterion
+        val whiteLumThreshold = (0.93f - tolerance * 0.34f).coerceIn(0.56f, 0.96f)
+        val whiteSatThreshold = (0.09f + tolerance * 0.17f).coerceIn(0.07f, 0.30f)
+        // Local neighbor continuity threshold for soft studio gradients along outer edges
+        val gradientStepSq = (12f + tolerance * 28f).let { it * it }
+        val gradientMinLum = (whiteLumThreshold - 0.08f).coerceAtLeast(0.52f)
 
         val isBackground = BooleanArray(total)
         val queue = IntArray(total)
-        var head = 0
-        var tail = 0
+        var removedCount = 0
 
-        fun enqueueIfBg(idx: Int) {
-            if (!isBackground[idx] && isBackgroundCandidate(pixels[idx])) {
-                isBackground[idx] = true
-                queue[tail++] = idx
+        if (applyExteriorCutout) {
+            fun isExteriorCandidate(argb: Int, prevArgb: Int?): Boolean {
+                val a = (argb ushr 24) and 0xFF
+                if (a < 18) return true
+                if (!hasOpaquePerimeter) return false
+                val r = (argb ushr 16) and 0xFF
+                val g = (argb ushr 8) and 0xFF
+                val b = argb and 0xFF
+
+                val dr = (r - bgR).toFloat()
+                val dg = (g - bgG).toFloat()
+                val db = (b - bgB).toFloat()
+                if (dr * dr + dg * dg + db * db <= distThresholdSq) return true
+
+                if (isWhiteLikeBackdrop) {
+                    val lum = luminance01(r, g, b)
+                    val sat = hsvSaturation01(r, g, b)
+                    if (lum >= whiteLumThreshold && sat <= whiteSatThreshold) {
+                        return true
+                    }
+                    // Allow smooth neutral-gray studio shadow transitions adjacent to confirmed background
+                    if (prevArgb != null && lum >= gradientMinLum && sat <= whiteSatThreshold * 0.92f) {
+                        val pr = (prevArgb ushr 16) and 0xFF
+                        val pg = (prevArgb ushr 8) and 0xFF
+                        val pb = prevArgb and 0xFF
+                        val ndr = (r - pr).toFloat()
+                        val ndg = (g - pg).toFloat()
+                        val ndb = (b - pb).toFloat()
+                        if (ndr * ndr + ndg * ndg + ndb * ndb <= gradientStepSq) {
+                            return true
+                        }
+                    }
+                }
+                return false
+            }
+
+            var head = 0
+            var tail = 0
+            fun enqueueIfBg(idx: Int, prevArgb: Int?) {
+                if (!isBackground[idx] && isExteriorCandidate(pixels[idx], prevArgb)) {
+                    isBackground[idx] = true
+                    queue[tail++] = idx
+                }
+            }
+
+            // Seed BFS strictly from all 4 outer edges of the image
+            for (x in 0 until width) {
+                enqueueIfBg(x, null)
+                enqueueIfBg((height - 1) * width + x, null)
+            }
+            for (y in 1 until height - 1) {
+                enqueueIfBg(y * width, null)
+                enqueueIfBg(y * width + (width - 1), null)
+            }
+
+            // 4-connected BFS prevents leaking diagonally through crisp 1px dark device bezels
+            while (head < tail) {
+                val idx = queue[head++]
+                val curArgb = pixels[idx]
+                val x = idx % width
+                val y = idx / width
+
+                if (x > 0) enqueueIfBg(idx - 1, curArgb)
+                if (x + 1 < width) enqueueIfBg(idx + 1, curArgb)
+                if (y > 0) enqueueIfBg(idx - width, curArgb)
+                if (y + 1 < height) enqueueIfBg(idx + width, curArgb)
+            }
+
+            // Guard: if the entire image was classified as background, keep pixels untouched
+            if (tail < total) {
+                removedCount = tail
+            } else {
+                isBackground.fill(false)
             }
         }
 
-        // Seed BFS strictly from all 4 outer edges of the image
-        for (x in 0 until width) {
-            enqueueIfBg(x)
-            enqueueIfBg((height - 1) * width + x)
-        }
-        for (y in 1 until height - 1) {
-            enqueueIfBg(y * width)
-            enqueueIfBg(y * width + (width - 1))
+        // Optional enclosed neutral-white interior pocket removal (e.g. watch strap loop, headphone arch)
+        if (removeInteriorWhites) {
+            val interiorLumThreshold = (0.94f - tolerance * 0.24f).coerceIn(0.68f, 0.97f)
+            val interiorSatThreshold = (0.06f + tolerance * 0.09f).coerceIn(0.05f, 0.17f)
+            val interiorDistSq = (12f + tolerance * 95f).let { it * it }
+            val refR = if (isWhiteLikeBackdrop) bgR else 248
+            val refG = if (isWhiteLikeBackdrop) bgG else 248
+            val refB = if (isWhiteLikeBackdrop) bgB else 248
+
+            fun isInteriorWhite(argb: Int): Boolean {
+                val a = (argb ushr 24) and 0xFF
+                if (a < 18) return false
+                val r = (argb ushr 16) and 0xFF
+                val g = (argb ushr 8) and 0xFF
+                val b = argb and 0xFF
+                val lum = luminance01(r, g, b)
+                val sat = hsvSaturation01(r, g, b)
+                if (lum < interiorLumThreshold || sat > interiorSatThreshold) return false
+                val dr = (r - refR).toFloat()
+                val dg = (g - refG).toFloat()
+                val db = (b - refB).toFloat()
+                return (dr * dr + dg * dg + db * db) <= interiorDistSq || lum >= 0.94f
+            }
+
+            // Only clear enclosed neutral-white connected components of meaningful size (>= 9 px)
+            // so tiny specular highlights on shiny metal/glass are preserved.
+            val visited = BooleanArray(total)
+            val componentBuf = IntArray(total)
+            val minPocketPixels = 9
+            val maxPocketPixels = (total * 0.35f).roundToInt().coerceAtLeast(minPocketPixels)
+
+            for (i in 0 until total) {
+                if (isBackground[i] || visited[i]) continue
+                if (!isInteriorWhite(pixels[i])) continue
+
+                var cHead = 0
+                var cTail = 0
+                visited[i] = true
+                componentBuf[cTail++] = i
+
+                while (cHead < cTail) {
+                    val idx = componentBuf[cHead++]
+                    val x = idx % width
+                    val y = idx / width
+
+                    fun tryVisit(nIdx: Int) {
+                        if (!isBackground[nIdx] && !visited[nIdx] && isInteriorWhite(pixels[nIdx])) {
+                            visited[nIdx] = true
+                            componentBuf[cTail++] = nIdx
+                        }
+                    }
+                    if (x > 0) tryVisit(idx - 1)
+                    if (x + 1 < width) tryVisit(idx + 1)
+                    if (y > 0) tryVisit(idx - width)
+                    if (y + 1 < height) tryVisit(idx + width)
+                }
+
+                if (cTail in minPocketPixels..maxPocketPixels && removedCount + cTail < total) {
+                    for (k in 0 until cTail) {
+                        isBackground[componentBuf[k]] = true
+                    }
+                    removedCount += cTail
+                }
+            }
         }
 
-        // 4-connected BFS prevents leaking diagonally through crisp 1px dark device borders
-        while (head < tail) {
-            val idx = queue[head++]
-            val x = idx % width
-            val y = idx / width
+        // User tap-to-erase flood-fill seeds (applied in order, respecting current tolerance)
+        for (seed in tapEraseSeeds) {
+            val sx = (seed.xNorm * (width - 1)).roundToInt().coerceIn(0, width - 1)
+            val sy = (seed.yNorm * (height - 1)).roundToInt().coerceIn(0, height - 1)
+            val seedIdx = sy * width + sx
+            if (isBackground[seedIdx]) continue
 
-            if (x > 0) enqueueIfBg(idx - 1)
-            if (x + 1 < width) enqueueIfBg(idx + 1)
-            if (y > 0) enqueueIfBg(idx - width)
-            if (y + 1 < height) enqueueIfBg(idx + width)
+            val seedArgb = pixels[seedIdx]
+            val seedAlpha = (seedArgb ushr 24) and 0xFF
+            if (seedAlpha < 18) continue
+
+            val seedR = (seedArgb ushr 16) and 0xFF
+            val seedG = (seedArgb ushr 8) and 0xFF
+            val seedB = seedArgb and 0xFF
+            val seedTol = seed.tolerance.coerceIn(0.05f, 0.90f)
+            val seedDist = 14f + seedTol * 126f
+            val seedDistSq = seedDist * seedDist
+            val seedIsNeutral = hsvSaturation01(seedR, seedG, seedB) <= 0.18f
+
+            var sHead = 0
+            var sTail = 0
+            val localVisited = BooleanArray(total)
+            localVisited[seedIdx] = true
+            queue[sTail++] = seedIdx
+
+            while (sHead < sTail) {
+                val idx = queue[sHead++]
+                val x = idx % width
+                val y = idx / width
+
+                fun trySeedNeighbor(nIdx: Int) {
+                    if (isBackground[nIdx] || localVisited[nIdx]) return
+                    val argb = pixels[nIdx]
+                    val a = (argb ushr 24) and 0xFF
+                    if (a < 18) return
+                    val r = (argb ushr 16) and 0xFF
+                    val g = (argb ushr 8) and 0xFF
+                    val b = argb and 0xFF
+                    val dr = (r - seedR).toFloat()
+                    val dg = (g - seedG).toFloat()
+                    val db = (b - seedB).toFloat()
+                    val withinDist = (dr * dr + dg * dg + db * db) <= seedDistSq
+                    val satOk = !seedIsNeutral || hsvSaturation01(r, g, b) <= 0.24f + seedTol * 0.14f
+                    if (withinDist && satOk) {
+                        localVisited[nIdx] = true
+                        queue[sTail++] = nIdx
+                    }
+                }
+                if (x > 0) trySeedNeighbor(idx - 1)
+                if (x + 1 < width) trySeedNeighbor(idx + 1)
+                if (y > 0) trySeedNeighbor(idx - width)
+                if (y + 1 < height) trySeedNeighbor(idx + width)
+            }
+
+            // Guard against wiping the entire remaining image in one tap
+            if (removedCount + sTail < total) {
+                for (k in 0 until sTail) {
+                    isBackground[queue[k]] = true
+                }
+                removedCount += sTail
+            }
         }
 
-        // Guard: if the entire image got classified as background (e.g. pure white image or extreme tolerance),
-        // avoid producing a completely empty image by keeping the original pixels untouched.
-        if (tail >= total) {
+        if (removedCount <= 0 || removedCount >= total) {
             return
         }
 
-        // Clear confirmed exterior background pixels to fully transparent
+        // Clear all confirmed background pixels to fully transparent
         for (i in 0 until total) {
             if (isBackground[i]) {
                 pixels[i] = 0x00000000
             }
         }
 
-        // Soft edge feathering + subtle white-fringe decontamination along the foreground border
+        // Soft edge feathering + un-premultiplied white-halo decontamination along all foreground borders
         val featherRadius = (edgeSmoothness * 4f).roundToInt().coerceIn(0, 4)
-        if (featherRadius <= 0 || tail == 0) return
+        if (featherRadius <= 0) return
 
         val distFromBg = IntArray(total) { -1 }
         var fHead = 0
         var fTail = 0
 
-        // Multi-source BFS inward into foreground pixels adjacent to the exterior background
         for (i in 0 until total) {
             if (!isBackground[i]) {
                 val x = i % width
@@ -282,7 +503,7 @@ object DeviceImageProcessor {
             if (y + 1 < height) visitFg(idx + width)
         }
 
-        val softBandMaxDist = distThreshold * (1.35f + edgeSmoothness * 0.85f)
+        val softBandMaxDist = distThreshold * (1.40f + edgeSmoothness * 0.90f)
         for (i in 0 until total) {
             val d = distFromBg[i]
             if (d in 1..featherRadius) {
@@ -298,7 +519,6 @@ object DeviceImageProcessor {
                 val db = (b - bgB).toFloat()
                 val dist = sqrt(dr * dr + dg * dg + db * db)
 
-                // Edge pixels closer to background color get stronger alpha feathering
                 val distanceWeight = d.toFloat() / (featherRadius + 1f)
                 val colorProximity = if (dist < softBandMaxDist) {
                     (1f - ((dist - distThreshold).coerceAtLeast(0f) / (softBandMaxDist - distThreshold).coerceAtLeast(1f)))
@@ -308,45 +528,57 @@ object DeviceImageProcessor {
                 }
 
                 // Combine gentle geometric anti-aliasing on d==1 with color-aware halo feathering
-                val geometricFactor = if (d == 1) (1f - 0.30f * edgeSmoothness) else 1f
-                val haloFactor = 1f - colorProximity * (1f - distanceWeight) * (0.78f * edgeSmoothness + 0.12f)
-                val alphaScale = min(geometricFactor, haloFactor).coerceIn(0.08f, 1f)
+                val geometricFactor = if (d == 1) (1f - 0.34f * edgeSmoothness) else 1f
+                val haloFactor = 1f - colorProximity * (1f - distanceWeight) * (0.82f * edgeSmoothness + 0.14f)
+                val alphaScale = min(geometricFactor, haloFactor).coerceIn(0.06f, 1f)
                 val newAlpha = (a * alphaScale).roundToInt().coerceIn(0, 255)
 
-                // Subtle white-halo decontamination for semi-transparent edge pixels on dark cards
-                val dehaloStrength = if (isWhiteLikeBackdrop && newAlpha < 235) {
-                    (1f - newAlpha / 255f) * 0.35f * edgeSmoothness
-                } else {
-                    0f
+                // Un-premultiplied color defringing removes white/gray halos on dark cards
+                var nr = r
+                var ng = g
+                var nb = b
+                if (isWhiteLikeBackdrop && newAlpha in 18..244) {
+                    val alpha01 = (newAlpha / 255f).coerceIn(0.22f, 1f)
+                    val blend = ((1f - alpha01) * 0.72f * edgeSmoothness).coerceIn(0f, 0.75f)
+                    val unR = ((r - (1f - alpha01) * bgR) / alpha01).coerceIn(0f, 255f)
+                    val unG = ((g - (1f - alpha01) * bgG) / alpha01).coerceIn(0f, 255f)
+                    val unB = ((b - (1f - alpha01) * bgB) / alpha01).coerceIn(0f, 255f)
+                    nr = (r + (unR - r) * blend).roundToInt().coerceIn(0, 255)
+                    ng = (g + (unG - g) * blend).roundToInt().coerceIn(0, 255)
+                    nb = (b + (unB - b) * blend).roundToInt().coerceIn(0, 255)
                 }
-                val nr = (r - (bgR - r).coerceAtLeast(0) * dehaloStrength).roundToInt().coerceIn(0, 255)
-                val ng = (g - (bgG - g).coerceAtLeast(0) * dehaloStrength).roundToInt().coerceIn(0, 255)
-                val nb = (b - (bgB - b).coerceAtLeast(0) * dehaloStrength).roundToInt().coerceIn(0, 255)
 
                 pixels[i] = (newAlpha shl 24) or (nr shl 16) or (ng shl 8) or nb
             }
         }
     }
 
-    private data class CornerSample(
+    private data class PerimeterSample(
         val r: Int,
         val g: Int,
         val b: Int,
         val hasOpaque: Boolean,
     )
 
-    private fun estimateCornerBackgroundColor(
+    /**
+     * Samples 8 patches around the outer perimeter (4 corners + 4 edge midpoints) and uses
+     * median channel values so a single shadowed corner or watermark never skews background color.
+     */
+    private fun estimatePerimeterBackgroundColor(
         pixels: IntArray,
         width: Int,
         height: Int,
-    ): CornerSample {
+    ): PerimeterSample {
         val patch = min(4, min(width, height))
-        var sumR = 0L
-        var sumG = 0L
-        var sumB = 0L
-        var count = 0L
+        val patchRs = ArrayList<Int>(8)
+        val patchGs = ArrayList<Int>(8)
+        val patchBs = ArrayList<Int>(8)
 
-        fun sampleRect(startX: Int, startY: Int) {
+        fun samplePatch(startX: Int, startY: Int) {
+            var sumR = 0L
+            var sumG = 0L
+            var sumB = 0L
+            var count = 0L
             for (y in startY until (startY + patch).coerceAtMost(height)) {
                 val rowOffset = y * width
                 for (x in startX until (startX + patch).coerceAtMost(width)) {
@@ -360,20 +592,39 @@ object DeviceImageProcessor {
                     }
                 }
             }
+            if (count > 0L) {
+                patchRs.add((sumR / count).toInt().coerceIn(0, 255))
+                patchGs.add((sumG / count).toInt().coerceIn(0, 255))
+                patchBs.add((sumB / count).toInt().coerceIn(0, 255))
+            }
         }
 
-        sampleRect(0, 0)
-        sampleRect((width - patch).coerceAtLeast(0), 0)
-        sampleRect(0, (height - patch).coerceAtLeast(0))
-        sampleRect((width - patch).coerceAtLeast(0), (height - patch).coerceAtLeast(0))
+        val maxX = (width - patch).coerceAtLeast(0)
+        val maxY = (height - patch).coerceAtLeast(0)
+        val midX = (width / 2 - patch / 2).coerceIn(0, maxX)
+        val midY = (height / 2 - patch / 2).coerceIn(0, maxY)
 
-        if (count == 0L) {
-            return CornerSample(255, 255, 255, hasOpaque = false)
+        // 4 corners + 4 edge midpoints
+        samplePatch(0, 0)
+        samplePatch(maxX, 0)
+        samplePatch(0, maxY)
+        samplePatch(maxX, maxY)
+        samplePatch(midX, 0)
+        samplePatch(midX, maxY)
+        samplePatch(0, midY)
+        samplePatch(maxX, midY)
+
+        if (patchRs.isEmpty()) {
+            return PerimeterSample(255, 255, 255, hasOpaque = false)
         }
-        return CornerSample(
-            r = (sumR / count).toInt().coerceIn(0, 255),
-            g = (sumG / count).toInt().coerceIn(0, 255),
-            b = (sumB / count).toInt().coerceIn(0, 255),
+        patchRs.sort()
+        patchGs.sort()
+        patchBs.sort()
+        val mid = patchRs.size / 2
+        return PerimeterSample(
+            r = patchRs[mid],
+            g = patchGs[mid],
+            b = patchBs[mid],
             hasOpaque = true,
         )
     }
@@ -402,7 +653,7 @@ object DeviceImageProcessor {
         }
 
         if (maxX < minX || maxY < minY) {
-            return ProcessedPixelBuffer(width, height, pixels)
+            return ProcessedPixelBuffer(width, height, pixels, 0, 0, width, height)
         }
 
         val contentW = maxX - minX + 1
@@ -419,7 +670,7 @@ object DeviceImageProcessor {
         val newH = (cropBottom - cropTop + 1).coerceAtLeast(1)
 
         if (newW == width && newH == height) {
-            return ProcessedPixelBuffer(width, height, pixels)
+            return ProcessedPixelBuffer(width, height, pixels, 0, 0, width, height)
         }
 
         val cropped = IntArray(newW * newH)
@@ -428,16 +679,25 @@ object DeviceImageProcessor {
             val dstOffset = y * newW
             System.arraycopy(pixels, srcOffset, cropped, dstOffset, newW)
         }
-        return ProcessedPixelBuffer(newW, newH, cropped)
+        return ProcessedPixelBuffer(
+            width = newW,
+            height = newH,
+            pixels = cropped,
+            cropLeft = cropLeft,
+            cropTop = cropTop,
+            sourceWidth = width,
+            sourceHeight = height,
+        )
     }
 
     private fun luminance01(r: Int, g: Int, b: Int): Float =
         (0.299f * r + 0.587f * g + 0.114f * b) / 255f
 
-    private fun saturation01(r: Int, g: Int, b: Int): Float {
+    private fun hsvSaturation01(r: Int, g: Int, b: Int): Float {
         val hi = max(r, max(g, b))
+        if (hi <= 0) return 0f
         val lo = min(r, min(g, b))
-        return (hi - lo) / 255f
+        return (hi - lo).toFloat() / hi.toFloat()
     }
 
     fun getDeviceImagesDir(context: Context): File {

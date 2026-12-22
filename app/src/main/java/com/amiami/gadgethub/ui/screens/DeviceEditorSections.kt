@@ -223,7 +223,7 @@ internal fun EditorArtworkHeroCard(
                         .testTag("editor_illustration_button"),
                 ) {
                     Icon(
-                        imageVector = AppIcons.Palette,
+                        imageVector = AppIcons.Brush,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )

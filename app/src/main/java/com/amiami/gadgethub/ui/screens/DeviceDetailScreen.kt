@@ -24,12 +24,9 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SplitButtonDefaults
 import androidx.compose.material3.SplitButtonLayout
@@ -52,20 +49,30 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.amiami.gadgethub.data.DeviceDetailStyle
 import com.amiami.gadgethub.data.DeviceEntity
 import com.amiami.gadgethub.data.DeviceOwnershipStatus
 import com.amiami.gadgethub.ui.components.ColorOsHeroBackgroundSheet
+import com.amiami.gadgethub.ui.components.DetailCircleEditButton
 import com.amiami.gadgethub.ui.components.DeviceArtwork
+import com.amiami.gadgethub.ui.components.DeviceArtworkActionSheet
 import com.amiami.gadgethub.ui.components.DeviceCardExportSheet
 import com.amiami.gadgethub.ui.components.DeviceDetailStylePickerSheet
 import com.amiami.gadgethub.ui.components.ExpressiveSectionLabel
 import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
 import com.amiami.gadgethub.ui.components.NeuralAiDraftChip
-import com.amiami.gadgethub.ui.components.NeuralGlowButton
-import com.amiami.gadgethub.ui.components.NeuralThinkingIndicator
+import com.amiami.gadgethub.ui.components.SubtleAiCompleteChip
+import com.amiami.gadgethub.ui.components.SubtleAiCompletingRow
+import com.amiami.gadgethub.ui.components.mobileSpecIconForKey
 import com.amiami.gadgethub.ui.components.segmentedItemShape
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.data.PcSpecDisplayItem
@@ -77,6 +84,7 @@ import com.amiami.gadgethub.ui.icons.AudioIcons
 import com.amiami.gadgethub.ui.icons.PcIcons
 import com.amiami.gadgethub.ui.icons.WatchIcons
 import com.amiami.gadgethub.ui.theme.JetBrainsMonoFontFamily
+import com.amiami.gadgethub.util.AiSpecCompletenessEvaluator
 import com.amiami.gadgethub.util.DateUtils
 import com.amiami.gadgethub.util.DeviceDetailSpecSplitter
 import com.amiami.gadgethub.util.DeviceImageProcessor
@@ -107,6 +115,7 @@ internal data class DeviceDetailLayoutActions(
     val onSendToCompare: () -> Unit,
     val onDuplicate: () -> Unit,
     val onRequestImagePicker: () -> Unit,
+    val onRequestArtworkMenu: () -> Unit,
     val onRequestCutout: () -> Unit,
     val onRequestExportImage: () -> Unit = {},
     val onRequestColorOsHeroBgPicker: () -> Unit = {},
@@ -126,6 +135,7 @@ fun DeviceDetailScreen(
     colorOsHeroBgScrimAlpha: Float = 0.34f,
     aiEnabled: Boolean = true,
     hasGeminiApiKey: Boolean = false,
+    aiCompletedDeviceIds: Set<Long> = emptySet(),
     isAiCompleting: Boolean = false,
     aiStatusMessage: String? = null,
     bottomContentPadding: Dp = 32.dp,
@@ -149,6 +159,7 @@ fun DeviceDetailScreen(
 ) {
     var showDeleteDialog by remember { mutableStateOf(false) }
     var splitMenuExpanded by remember { mutableStateOf(false) }
+    var showArtworkActionSheet by remember { mutableStateOf(false) }
     var showImagePicker by remember { mutableStateOf(false) }
     var showIllustrationBuilder by remember { mutableStateOf(false) }
     var showStylePicker by remember { mutableStateOf(false) }
@@ -168,55 +179,12 @@ fun DeviceDetailScreen(
         wasCompleting = isAiCompleting
     }
 
-    val hasMissingSpecs = remember(device) {
-        if (device.isEarphones) {
-            val audio = device.audioSpecs
-            audio.subtype.isBlank() ||
-                audio.driverConfig.isBlank() ||
-                (audio.bluetoothVersion.isBlank() && audio.wiredTerminal.isBlank()) ||
-                audio.codecs.isEmpty() ||
-                audio.ancType.isBlank() ||
-                (audio.batteryUnitAncOn.isBlank() && audio.batteryUnitAncOff.isBlank() && audio.wiredTerminal.isBlank()) ||
-                (audio.waterResistance.isBlank() && device.waterResistance.isBlank()) ||
-                (audio.weightUnitGrams.isBlank() && device.weight.isBlank())
-        } else if (device.isSmartwatch) {
-            val watch = device.watchSpecs
-            (watch.watchOs.isBlank() && device.osRom.isBlank()) ||
-                (watch.displaySizeInch.isBlank() && watch.panelType.isBlank() && device.displaySpec.isBlank()) ||
-                (watch.batteryTypical.isBlank() && device.battery.isBlank()) ||
-                watch.gpsType.isBlank() ||
-                watch.nfcPayment.isBlank() ||
-                (watch.waterDurability.isBlank() && device.waterResistance.isBlank()) ||
-                (watch.weightBodyGrams.isBlank() && watch.weightWithBandGrams.isBlank() && device.weight.isBlank())
-        } else if (device.isPc) {
-            val pc = device.pcSpecs
-            (pc.cpuModel.isBlank() && device.soc.isBlank()) ||
-                (pc.memoryCapacityGb.isBlank() && device.memoryStorage.isBlank()) ||
-                pc.storageSummary.isBlank() ||
-                (pc.osType.isBlank() && device.osRom.isBlank()) ||
-                pc.gpuModel.isBlank() ||
-                pc.wifiStandard.isBlank() ||
-                (pc.weightLabel.isBlank() && device.weight.isBlank())
-        } else {
-            listOf(
-                device.osRom,
-                device.displaySpec,
-                device.soc,
-                device.memoryStorage,
-                device.battery,
-                device.charging,
-                device.weight,
-                device.simInfo,
-                device.felicaSupport,
-                device.speaker,
-                device.waterResistance,
-                device.cameraRear,
-                device.referencePrice,
-            ).any { raw ->
-                val t = raw.trim()
-                t.isEmpty() || t == "未確認" || t == "要確認" || t.startsWith("要確認")
-            }
-        }
+    val hasMissingSpecs = remember(device, aiEnabled, aiCompletedDeviceIds) {
+        AiSpecCompletenessEvaluator.shouldShowAiCompletion(
+            device = device,
+            aiEnabled = aiEnabled,
+            completedDeviceIds = aiCompletedDeviceIds,
+        )
     }
 
     val openCutoutForCurrentImage: () -> Unit = {
@@ -237,18 +205,7 @@ fun DeviceDetailScreen(
     }
 
     val subtitleLine = remember(device) {
-        listOfNotNull(
-            device.statusEnum.label,
-            when {
-                device.isEarphones -> device.audioSpecs.formatHeroHeadline().takeIf { it.isNotBlank() }
-                device.isSmartwatch -> device.watchSpecs.formatHeroHeadline(device.osRom).takeIf { it.isNotBlank() }
-                device.isPc -> device.pcSpecs.formatHeroHeadline(device.osRom).takeIf { it.isNotBlank() }
-                else -> null
-            },
-            device.role.takeIf { it.isNotBlank() },
-            device.colorName.takeIf { it.isNotBlank() },
-            device.modelNumber.takeIf { it.isNotBlank() && it != "要確認" && it != "プリセット候補" },
-        ).joinToString(" · ")
+        DeviceDetailSpecSplitter.buildDetailSubtitle(device)
     }
 
     val layoutState = DeviceDetailLayoutState(
@@ -273,6 +230,7 @@ fun DeviceDetailScreen(
         onSendToCompare = { onSendToCompare(device) },
         onDuplicate = { onDuplicateClick(device) },
         onRequestImagePicker = { showImagePicker = true },
+        onRequestArtworkMenu = { showArtworkActionSheet = true },
         onRequestCutout = openCutoutForCurrentImage,
         onRequestExportImage = { showExportSheet = true },
         onRequestColorOsHeroBgPicker = {
@@ -348,22 +306,10 @@ fun DeviceDetailScreen(
                         modifier = Modifier.testTag("detail_export_image_action"),
                     )
                     ExpressiveTopBarIconButton(
-                        icon = AppIcons.Palette,
+                        icon = AppIcons.Style,
                         contentDescription = "表示スタイルを変更",
                         onClick = { showStylePicker = true },
                         modifier = Modifier.testTag("detail_style_action"),
-                    )
-                    ExpressiveTopBarIconButton(
-                        icon = AppIcons.Edit,
-                        contentDescription = "端末情報を編集",
-                        onClick = { onEditClick(device) },
-                        modifier = Modifier.testTag("detail_edit_action"),
-                    )
-                    ExpressiveTopBarIconButton(
-                        icon = AppIcons.Delete,
-                        contentDescription = "端末を削除",
-                        onClick = { showDeleteDialog = true },
-                        modifier = Modifier.testTag("detail_delete_action"),
                     )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -400,26 +346,46 @@ fun DeviceDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
-                            DeviceArtwork(
-                                imagePath = device.imagePath,
-                                category = device.categoryEnum,
-                                colorHex = device.colorHex,
-                                contentDescription = "${device.name} の画像を変更",
-                                containerWidth = 76.dp,
-                                containerHeight = 92.dp,
-                                silhouetteHeight = 54.dp,
-                                imagePadding = 6.dp,
-                                shape = RoundedCornerShape(20.dp),
-                                showContainerWhenSilhouette = true,
-                                decodeMaxSidePx = 768,
+                            Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(20.dp))
                                     .clickable {
                                         haptics.selectionTick()
-                                        showImagePicker = true
+                                        showArtworkActionSheet = true
                                     }
                                     .testTag("detail_device_artwork"),
-                            )
+                            ) {
+                                DeviceArtwork(
+                                    imagePath = device.imagePath,
+                                    category = device.categoryEnum,
+                                    colorHex = device.colorHex,
+                                    contentDescription = "${device.name} の見た目・画像を操作",
+                                    containerWidth = 76.dp,
+                                    containerHeight = 92.dp,
+                                    silhouetteHeight = 54.dp,
+                                    imagePadding = 6.dp,
+                                    shape = RoundedCornerShape(20.dp),
+                                    showContainerWhenSilhouette = true,
+                                    decodeMaxSidePx = 768,
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.94f),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(4.dp)
+                                        .size(22.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (device.isIllustrationPreset) AppIcons.Brush else AppIcons.PhotoCamera,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.size(12.dp),
+                                        )
+                                    }
+                                }
+                            }
                             Column(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -467,190 +433,126 @@ fun DeviceDetailScreen(
                             }
                         }
 
-                        Box {
-                            SplitButtonLayout(
-                                leadingButton = {
-                                    SplitButtonDefaults.LeadingButton(
-                                        onClick = {
-                                            haptics.confirm()
-                                            onSendToCompare(device)
-                                        },
-                                        modifier = Modifier.testTag("detail_send_to_compare_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = AppIcons.CompareArrows,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("比較へ送る")
-                                    }
-                                },
-                                trailingButton = {
-                                    SplitButtonDefaults.TrailingButton(
-                                        checked = splitMenuExpanded,
-                                        onCheckedChange = {
-                                            haptics.selectionTick()
-                                            splitMenuExpanded = it
-                                        },
-                                        modifier = Modifier.testTag("detail_split_menu_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = AppIcons.KeyboardArrowDown,
-                                            contentDescription = "端末の操作メニュー",
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                },
-                            )
-
-                            DropdownMenu(
-                                expanded = splitMenuExpanded,
-                                onDismissRequest = { splitMenuExpanded = false },
-                            ) {
-                                DropdownMenuItem(
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = AppIcons.Share,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    },
-                                    text = { Text("画像カードで書き出し・共有") },
-                                    onClick = {
-                                        haptics.selectionTick()
-                                        splitMenuExpanded = false
-                                        showExportSheet = true
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = AppIcons.ContentCopy,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    },
-                                    text = { Text("端末を複製") },
-                                    onClick = {
-                                        haptics.confirm()
-                                        splitMenuExpanded = false
-                                        onDuplicateClick(device)
-                                    },
-                                )
-                                DeviceOwnershipStatus.entries
-                                    .filter { it != device.statusEnum }
-                                    .forEach { targetStatus ->
-                                        DropdownMenuItem(
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = AppIcons.vector(AppIcons.SwapHoriz),
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(20.dp),
-                                                )
-                                            },
-                                            text = { Text("「${targetStatus.label}」へ変更") },
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(modifier = Modifier.weight(1f, fill = false)) {
+                                SplitButtonLayout(
+                                    leadingButton = {
+                                        SplitButtonDefaults.LeadingButton(
                                             onClick = {
-                                                haptics.selectionTick()
-                                                splitMenuExpanded = false
-                                                onChangeStatus(device, targetStatus)
+                                                haptics.confirm()
+                                                onSendToCompare(device)
                                             },
-                                        )
-                                    }
-                                DropdownMenuItem(
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = AppIcons.PhotoLibrary,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(20.dp),
-                                        )
+                                            modifier = Modifier.testTag("detail_send_to_compare_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = AppIcons.CompareArrows,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("比較へ送る")
+                                        }
                                     },
-                                    text = { Text("画像を変更・追加") },
-                                    onClick = {
-                                        haptics.selectionTick()
-                                        splitMenuExpanded = false
-                                        showImagePicker = true
+                                    trailingButton = {
+                                        SplitButtonDefaults.TrailingButton(
+                                            checked = splitMenuExpanded,
+                                            onCheckedChange = {
+                                                haptics.selectionTick()
+                                                splitMenuExpanded = it
+                                            },
+                                            modifier = Modifier.testTag("detail_split_menu_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = AppIcons.KeyboardArrowDown,
+                                                contentDescription = "端末の操作メニュー",
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
                                     },
                                 )
-                                if (device.hasLocalPhotoImage) {
+
+                                DropdownMenu(
+                                    expanded = splitMenuExpanded,
+                                    onDismissRequest = { splitMenuExpanded = false },
+                                ) {
                                     DropdownMenuItem(
                                         leadingIcon = {
                                             Icon(
-                                                imageVector = AppIcons.ContentCut,
+                                                imageVector = AppIcons.Share,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(20.dp),
                                             )
                                         },
-                                        text = { Text("背景を切り抜く") },
+                                        text = { Text("画像カードで書き出し・共有") },
                                         onClick = {
                                             haptics.selectionTick()
                                             splitMenuExpanded = false
-                                            openCutoutForCurrentImage()
+                                            showExportSheet = true
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = AppIcons.ContentCopy,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        },
+                                        text = { Text("端末を複製") },
+                                        onClick = {
+                                            haptics.confirm()
+                                            splitMenuExpanded = false
+                                            onDuplicateClick(device)
+                                        },
+                                    )
+                                    DeviceOwnershipStatus.entries
+                                        .filter { it != device.statusEnum }
+                                        .forEach { targetStatus ->
+                                            DropdownMenuItem(
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = AppIcons.SwapHoriz,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(20.dp),
+                                                    )
+                                                },
+                                                text = { Text("「${targetStatus.label}」へ変更") },
+                                                onClick = {
+                                                    haptics.selectionTick()
+                                                    splitMenuExpanded = false
+                                                    onChangeStatus(device, targetStatus)
+                                                },
+                                            )
+                                        }
+                                    DropdownMenuItem(
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = AppIcons.PhotoLibrary,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        },
+                                        text = { Text("画像・イラストを操作") },
+                                        onClick = {
+                                            haptics.selectionTick()
+                                            splitMenuExpanded = false
+                                            showArtworkActionSheet = true
                                         },
                                     )
                                 }
                             }
-                        }
 
-                        // Dedicated quick image actions row (clean, borderless tonal buttons)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            FilledTonalButton(
+                            DetailCircleEditButton(
                                 onClick = {
                                     haptics.selectionTick()
-                                    showImagePicker = true
+                                    onEditClick(device)
                                 },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("detail_change_image_button"),
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.PhotoLibrary,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (device.imagePath.isBlank()) "画像・イラスト" else "見た目を変更")
-                            }
-                            if (device.hasLocalPhotoImage) {
-                                OutlinedButton(
-                                    onClick = {
-                                        haptics.selectionTick()
-                                        openCutoutForCurrentImage()
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("detail_cutout_image_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.ContentCut,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("背景を切り抜く")
-                                }
-                            } else if (device.isIllustrationPreset) {
-                                OutlinedButton(
-                                    onClick = {
-                                        haptics.selectionTick()
-                                        showIllustrationBuilder = true
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("detail_edit_illustration_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.Palette,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("イラストを調整")
-                                }
-                            }
+                                modifier = Modifier.testTag("detail_edit_action"),
+                            )
                         }
                     }
                 }
@@ -755,7 +657,7 @@ fun DeviceDetailScreen(
                                 key = "price",
                                 label = "参考価格",
                                 value = priceText,
-                                iconKey = com.amiami.gadgethub.data.AudioSpecIconKey.EVENT,
+                                iconKey = com.amiami.gadgethub.data.AudioSpecIconKey.PAYMENTS,
                             )
                         } else {
                             base
@@ -783,7 +685,7 @@ fun DeviceDetailScreen(
                                 key = "price",
                                 label = "参考価格",
                                 value = priceText,
-                                iconKey = WatchSpecIconKey.EVENT,
+                                iconKey = WatchSpecIconKey.PAYMENTS,
                             )
                         } else {
                             base
@@ -811,7 +713,7 @@ fun DeviceDetailScreen(
                                 key = "price",
                                 label = "参考価格",
                                 value = priceText,
-                                iconKey = PcSpecIconKey.EVENT,
+                                iconKey = PcSpecIconKey.PAYMENTS,
                             )
                         } else {
                             base
@@ -825,28 +727,33 @@ fun DeviceDetailScreen(
                         emptyList()
                     } else {
                         buildList {
-                            add("OS / ROM" to device.osRom)
-                            add("画面" to device.displaySpec)
-                            add("SoC" to device.soc)
+                            add(Triple("os", "OS / ROM", device.osRom))
+                            add(Triple("display", "画面", device.displaySpec))
+                            add(Triple("soc", "SoC", device.soc))
                             if (device.cameraSummary.isNotBlank()) {
-                                add("カメラ" to device.cameraSummary)
+                                add(Triple("camera", "カメラ", device.cameraSummary))
                             }
-                            add("メモリ / 容量" to device.memoryStorage)
-                            add("バッテリー" to device.battery)
-                            add("充電" to device.charging)
-                            add("重さ" to device.weight)
+                            add(Triple("memory", "メモリ / 容量", device.memoryStorage))
+                            add(Triple("battery", "バッテリー", device.battery))
+                            add(Triple("charging", "充電", device.charging))
+                            add(Triple("weight", "重さ", device.weight))
                             add(
-                                "SIM / eSIM" to DeviceDetailSpecSplitter
-                                    .cleanSimValue(device.simInfo)
-                                    .ifBlank { "—" },
+                                Triple(
+                                    "sim",
+                                    "SIM / eSIM",
+                                    DeviceDetailSpecSplitter.cleanSimValue(device.simInfo).ifBlank { "—" },
+                                ),
                             )
-                            add("FeliCa" to device.felicaSupport)
-                            add("スピーカー" to device.speaker)
-                            add("防水・防塵" to device.waterResistance)
+                            add(Triple("felica", "FeliCa", device.felicaSupport))
+                            add(Triple("speaker", "スピーカー", device.speaker))
+                            add(Triple("water", "防水・防塵", device.waterResistance))
                             add(
-                                "参考価格" to DeviceDetailSpecSplitter
-                                    .formatPriceDisplay(device.referencePrice)
-                                    .ifBlank { device.referencePrice.ifBlank { "—" } },
+                                Triple(
+                                    "price",
+                                    "参考価格",
+                                    DeviceDetailSpecSplitter.formatPriceDisplay(device.referencePrice)
+                                        .ifBlank { device.referencePrice.ifBlank { "—" } },
+                                ),
                             )
                         }
                     }
@@ -858,35 +765,41 @@ fun DeviceDetailScreen(
                     else -> "スペック"
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ExpressiveSectionLabel(specSectionTitle)
-                    if (aiEnabled && (hasMissingSpecs || isAiCompleting)) {
-                        if (isAiCompleting) {
-                            NeuralThinkingIndicator(
-                                statusText = aiStatusMessage ?: "不足スペックを取得しています…",
-                                compact = true,
-                                onCancel = onCancelAiComplete,
-                                cancelTestTag = "detail_ai_cancel",
-                                modifier = Modifier.testTag("detail_ai_aurora"),
-                            )
-                        } else {
-                            NeuralGlowButton(
-                                text = "不足項目をAIで補完",
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        ExpressiveSectionLabel(specSectionTitle)
+                        AnimatedVisibility(
+                            visible = aiEnabled && hasMissingSpecs && !isAiCompleting,
+                            enter = fadeIn(),
+                            exit = fadeOut(),
+                        ) {
+                            SubtleAiCompleteChip(
+                                isConfigured = hasGeminiApiKey,
                                 onClick = {
+                                    haptics.selectionTick()
                                     if (hasGeminiApiKey) {
                                         onCompleteMissingSpecs(device)
                                     } else {
                                         onOpenSettings()
                                     }
                                 },
-                                isLoading = false,
-                                isConfigured = hasGeminiApiKey,
-                                unconfiguredLabel = "設定でAPIキーを入力（不足項目をAI補完）",
-                                compact = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("detail_ai_complete_button"),
+                                modifier = Modifier.testTag("detail_ai_complete_button"),
                             )
                         }
+                    }
+                    AnimatedVisibility(
+                        visible = aiEnabled && isAiCompleting,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
+                    ) {
+                        SubtleAiCompletingRow(
+                            statusText = aiStatusMessage ?: "不足スペックを取得しています…",
+                            onCancel = onCancelAiComplete,
+                            modifier = Modifier.testTag("detail_ai_aurora"),
+                        )
                     }
                     when {
                         device.isEarphones -> {
@@ -915,14 +828,16 @@ fun DeviceDetailScreen(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .padding(horizontal = 16.dp, vertical = 12.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
+                                                verticalAlignment = Alignment.Top,
                                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                             ) {
                                                 Icon(
                                                     imageVector = AudioIcons.forSpecKey(item.iconKey),
                                                     contentDescription = null,
                                                     tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(18.dp),
+                                                    modifier = Modifier
+                                                        .padding(top = 2.dp)
+                                                        .size(18.dp),
                                                 )
                                                 SpecKeyValueRow(
                                                     label = item.label,
@@ -945,7 +860,7 @@ fun DeviceDetailScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Text(
-                                        text = "スペック未入力（右上の編集またはAI補完から追加できます）",
+                                        text = "スペック未入力（編集ボタンまたはAI補完から追加できます）",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
@@ -963,14 +878,16 @@ fun DeviceDetailScreen(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .padding(horizontal = 16.dp, vertical = 12.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
+                                                verticalAlignment = Alignment.Top,
                                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                             ) {
                                                 Icon(
                                                     imageVector = WatchIcons.forSpecKey(item.iconKey),
                                                     contentDescription = null,
                                                     tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(18.dp),
+                                                    modifier = Modifier
+                                                        .padding(top = 2.dp)
+                                                        .size(18.dp),
                                                 )
                                                 SpecKeyValueRow(
                                                     label = item.label,
@@ -993,7 +910,7 @@ fun DeviceDetailScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Text(
-                                        text = "スペック未入力（右上の編集またはAI補完から追加できます）",
+                                        text = "スペック未入力（編集ボタンまたはAI補完から追加できます）",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
@@ -1011,14 +928,16 @@ fun DeviceDetailScreen(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .padding(horizontal = 16.dp, vertical = 12.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
+                                                verticalAlignment = Alignment.Top,
                                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                             ) {
                                                 Icon(
                                                     imageVector = PcIcons.forSpecKey(item.iconKey),
                                                     contentDescription = null,
                                                     tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(18.dp),
+                                                    modifier = Modifier
+                                                        .padding(top = 2.dp)
+                                                        .size(18.dp),
                                                 )
                                                 SpecKeyValueRow(
                                                     label = item.label,
@@ -1035,18 +954,34 @@ fun DeviceDetailScreen(
 
                         else -> {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                mobileRows.forEachIndexed { index, (label, value) ->
+                                mobileRows.forEachIndexed { index, (key, label, value) ->
                                     Surface(
                                         shape = segmentedItemShape(index, mobileRows.size),
                                         color = MaterialTheme.colorScheme.surfaceContainer,
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        SpecKeyValueRow(
-                                            label = label,
-                                            value = value.ifBlank { "未確認" },
-                                            isMuted = value.isBlank() || value.contains("要確認"),
-                                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.Top,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = mobileSpecIconForKey(key, device.categoryEnum),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier
+                                                    .padding(top = 2.dp)
+                                                    .size(18.dp),
+                                            )
+                                            SpecKeyValueRow(
+                                                label = label,
+                                                value = value.ifBlank { "未確認" },
+                                                isMuted = value.isBlank() || value.contains("要確認"),
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1095,47 +1030,21 @@ fun DeviceDetailScreen(
                     }
                 }
             }
-
-            // Bottom edit action
-            item(key = "footer_actions") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    FilledTonalButton(
-                        onClick = { onEditClick(device) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("detail_bottom_edit_button"),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("編集")
-                    }
-                    TextButton(
-                        onClick = { showDeleteDialog = true },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("detail_bottom_delete_button"),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Delete,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("削除")
-                    }
-                }
-            }
         }
     }
             }
         }
+    }
+
+    if (showArtworkActionSheet) {
+        DeviceArtworkActionSheet(
+            device = device,
+            onDismiss = { showArtworkActionSheet = false },
+            onEditIllustration = { showIllustrationBuilder = true },
+            onPickPhoto = { showImagePicker = true },
+            onCutoutPhoto = openCutoutForCurrentImage,
+            onChangeStyle = { showStylePicker = true },
+        )
     }
 
     if (showStylePicker) {
@@ -1297,14 +1206,19 @@ fun DeviceDetailScreen(
     }
 
     if (showColorOsHeroBgSheet && effectiveStyle == DeviceDetailStyle.COLOR_OS_17) {
-        val (previewOsHeadline, previewOsSubtitle) = remember(device) {
-            DeviceDetailSpecSplitter.resolveHeroOsHeadline(device)
+        val previewSubtitle = remember(device) {
+            when {
+                device.isEarphones -> device.audioSpecs.formatHeroHeadline()
+                device.isSmartwatch -> device.watchSpecs.formatHeroHeadline(device.osRom)
+                device.isPc -> device.pcSpecs.formatHeroHeadline(device.osRom)
+                else -> DeviceDetailSpecSplitter.resolveHeroOsHeadline(device).first
+            }
         }
         ColorOsHeroBackgroundSheet(
             currentBgPath = colorOsHeroBgPath,
             currentScrimAlpha = colorOsHeroBgScrimAlpha,
-            previewOsHeadline = previewOsHeadline,
-            previewOsSubtitle = previewOsSubtitle,
+            previewOsHeadline = device.name,
+            previewOsSubtitle = previewSubtitle,
             previewStatusLabel = device.statusEnum.label,
             onSelectNewBgPath = onUpdateColorOsHeroBgPath,
             onChangeScrimAlpha = onUpdateColorOsHeroBgScrimAlpha,
@@ -1339,21 +1253,26 @@ private fun SpecKeyValueRow(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.copy(
+                lineHeight = 19.sp,
+            ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(96.dp),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(0.38f),
         )
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontWeight = if (isMuted) FontWeight.Normal else FontWeight.Medium,
+                fontFeatureSettings = "tnum",
             ),
             color = if (isMuted) {
                 MaterialTheme.colorScheme.onSurfaceVariant
             } else {
                 MaterialTheme.colorScheme.onSurface
             },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(0.62f),
         )
     }
 }

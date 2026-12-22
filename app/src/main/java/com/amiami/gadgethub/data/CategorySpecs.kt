@@ -200,6 +200,7 @@ enum class AudioSpecIconKey {
     CABLE,
     APPS,
     SPATIAL,
+    PAYMENTS,
     EVENT,
 }
 
@@ -469,11 +470,11 @@ data class AudioSpecs(
         }
         val codecLine = formatCodecsSummary(maxItems = 4)
         if (codecLine.isNotEmpty()) {
-            add(AudioSpecDisplayItem("codecs", "対応コーデック", codecLine, AudioSpecIconKey.GRAPHIC_EQ))
+            add(AudioSpecDisplayItem("codecs", "対応コーデック", codecLine, AudioSpecIconKey.SPATIAL))
         }
         val anc = formatAncSummary()
         if (anc.isNotEmpty()) {
-            add(AudioSpecDisplayItem("anc", "ノイズキャンセリング", anc, AudioSpecIconKey.NOISE_CONTROL))
+            add(AudioSpecDisplayItem("anc", "ノイキャン", anc, AudioSpecIconKey.NOISE_CONTROL))
         }
         val batt = formatCompactBatterySummary()
         if (batt.isNotEmpty()) {
@@ -523,16 +524,16 @@ data class AudioSpecs(
             add(AudioSpecDisplayItem("bluetooth", "Bluetooth", it, AudioSpecIconKey.BLUETOOTH))
         }
         formatCodecsSummary(maxItems = 10).takeIf { it.isNotEmpty() }?.let {
-            add(AudioSpecDisplayItem("codecs", "対応コーデック", it, AudioSpecIconKey.BLUETOOTH))
+            add(AudioSpecDisplayItem("codecs", "対応コーデック", it, AudioSpecIconKey.SPATIAL))
         }
         multipointLabel.takeIf { it.isNotEmpty() }?.let {
-            add(AudioSpecDisplayItem("multipoint", "マルチポイント", it, AudioSpecIconKey.BLUETOOTH))
+            add(AudioSpecDisplayItem("multipoint", "マルチポイント", it, AudioSpecIconKey.APPS))
         }
         DeviceDetailSpecSplitter.cleanValue(wiredTerminal).takeIf { it.isNotEmpty() }?.let {
-            add(AudioSpecDisplayItem("wired", "有線端子・リケーブル", it, AudioSpecIconKey.CABLE))
+            add(AudioSpecDisplayItem("wired", "有線端子", it, AudioSpecIconKey.CABLE))
         }
         formatAncSummary().takeIf { it.isNotEmpty() }?.let {
-            add(AudioSpecDisplayItem("anc", "ノイズキャンセリング", it, AudioSpecIconKey.NOISE_CONTROL))
+            add(AudioSpecDisplayItem("anc", "ノイキャン", it, AudioSpecIconKey.NOISE_CONTROL))
         }
         formatAmbientSummary().takeIf { it.isNotEmpty() }?.let {
             add(AudioSpecDisplayItem("ambient", "外音取り込み", it, AudioSpecIconKey.HEARING))
@@ -544,16 +545,16 @@ data class AudioSpecs(
             add(AudioSpecDisplayItem("wear", "装着検出", if (it) "対応" else "非対応", AudioSpecIconKey.HEADPHONES))
         }
         lowLatencyMode?.let {
-            add(AudioSpecDisplayItem("latency", "低遅延 / ゲームモード", if (it) "対応" else "非対応", AudioSpecIconKey.BOLT))
+            add(AudioSpecDisplayItem("latency", "低遅延モード", if (it) "対応" else "非対応", AudioSpecIconKey.BOLT))
         }
         DeviceDetailSpecSplitter.cleanValue(micCallNote).takeIf { it.isNotEmpty() }?.let {
-            add(AudioSpecDisplayItem("mic", "マイク・通話ノイキャン", it, AudioSpecIconKey.MIC))
+            add(AudioSpecDisplayItem("mic", "通話マイク", it, AudioSpecIconKey.MIC))
         }
         formatUnitBatterySummary().takeIf { it.isNotEmpty() }?.let {
-            add(AudioSpecDisplayItem("batt_unit", "本体単体再生", it, AudioSpecIconKey.BATTERY))
+            add(AudioSpecDisplayItem("batt_unit", "単体再生", it, AudioSpecIconKey.BATTERY))
         }
         formatTotalBatterySummary().takeIf { it.isNotEmpty() }?.let {
-            add(AudioSpecDisplayItem("batt_total", "ケース込み合計再生", it, AudioSpecIconKey.BATTERY))
+            add(AudioSpecDisplayItem("batt_total", "ケース込再生", it, AudioSpecIconKey.BATTERY))
         }
         DeviceDetailSpecSplitter.cleanValue(fastChargingNote).takeIf { it.isNotEmpty() }?.let {
             add(AudioSpecDisplayItem("fast_charge", "急速充電", it, AudioSpecIconKey.BOLT))

@@ -1159,7 +1159,7 @@ fun DeviceEditorSheet(
                 EditorSectionCard(
                     title = "購入・運用情報",
                     subtitle = "実質コスト試算・返却予定・充電管理",
-                    icon = AppIcons.EditCalendar,
+                    icon = AppIcons.Payments,
                     iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
                     iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
                 ) {

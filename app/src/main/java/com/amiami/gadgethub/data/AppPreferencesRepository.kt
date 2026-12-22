@@ -385,6 +385,27 @@ object BookmarkedNewsCodec {
     }
 }
 
+object AiCompletedDeviceIdsCodec {
+    fun serialize(ids: Set<Long>): String {
+        val array = JSONArray()
+        ids.filter { it > 0L }.sorted().forEach { array.put(it) }
+        return array.toString()
+    }
+
+    fun deserialize(raw: String?): Set<Long> {
+        if (raw.isNullOrBlank()) return emptySet()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildSet {
+                for (i in 0 until array.length()) {
+                    val id = array.optLong(i, -1L)
+                    if (id > 0L) add(id)
+                }
+            }
+        }.getOrDefault(emptySet())
+    }
+}
+
 data class AppSettings(
     val dynamicColorEnabled: Boolean = true,
     val accentPreset: AccentColorPreset = AccentColorPreset.PIXEL_BLUE,
@@ -405,6 +426,7 @@ data class AppSettings(
     val showReturnCountdown: Boolean = false,
     val returnTargetLabel: String = "",
     val returnTargetDateIso: String = "",
+    val aiCompletedDeviceIds: Set<Long> = emptySet(),
 )
 
 class AppPreferencesRepository(private val context: Context) {
@@ -430,6 +452,7 @@ class AppPreferencesRepository(private val context: Context) {
         val RETURN_TARGET_DATE = stringPreferencesKey("return_target_date_iso")
         val INITIAL_SEED_DONE = booleanPreferencesKey("initial_seed_done")
         val COMPARE_SLOTS_JSON = stringPreferencesKey("compare_slots_json")
+        val AI_COMPLETED_DEVICE_IDS_JSON = stringPreferencesKey("ai_completed_device_ids_json")
     }
 
     val settingsFlow: Flow<AppSettings> = context.appPreferencesDataStore.data
@@ -457,6 +480,7 @@ class AppPreferencesRepository(private val context: Context) {
                 showReturnCountdown = prefs[Keys.SHOW_RETURN_COUNTDOWN] ?: false,
                 returnTargetLabel = prefs[Keys.RETURN_TARGET_LABEL].orEmpty(),
                 returnTargetDateIso = prefs[Keys.RETURN_TARGET_DATE].orEmpty(),
+                aiCompletedDeviceIds = AiCompletedDeviceIdsCodec.deserialize(prefs[Keys.AI_COMPLETED_DEVICE_IDS_JSON]),
             )
         }
 
@@ -621,6 +645,24 @@ class AppPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun markAiSpecCompleted(deviceId: Long) {
+        if (deviceId <= 0L) return
+        context.appPreferencesDataStore.edit { prefs ->
+            val current = AiCompletedDeviceIdsCodec.deserialize(prefs[Keys.AI_COMPLETED_DEVICE_IDS_JSON])
+            prefs[Keys.AI_COMPLETED_DEVICE_IDS_JSON] = AiCompletedDeviceIdsCodec.serialize(current + deviceId)
+        }
+    }
+
+    suspend fun unmarkAiSpecCompleted(deviceId: Long) {
+        if (deviceId <= 0L) return
+        context.appPreferencesDataStore.edit { prefs ->
+            val current = AiCompletedDeviceIdsCodec.deserialize(prefs[Keys.AI_COMPLETED_DEVICE_IDS_JSON])
+            if (deviceId in current) {
+                prefs[Keys.AI_COMPLETED_DEVICE_IDS_JSON] = AiCompletedDeviceIdsCodec.serialize(current - deviceId)
+            }
+        }
+    }
+
     suspend fun applySettingsSnapshot(settings: AppSettings) {
         context.appPreferencesDataStore.edit { prefs ->
             prefs[Keys.DYNAMIC_COLOR] = settings.dynamicColorEnabled
@@ -640,6 +682,10 @@ class AppPreferencesRepository(private val context: Context) {
             prefs[Keys.SHOW_RETURN_COUNTDOWN] = settings.showReturnCountdown
             prefs[Keys.RETURN_TARGET_LABEL] = settings.returnTargetLabel.trim()
             prefs[Keys.RETURN_TARGET_DATE] = settings.returnTargetDateIso.trim()
+            if (settings.aiCompletedDeviceIds.isNotEmpty()) {
+                prefs[Keys.AI_COMPLETED_DEVICE_IDS_JSON] =
+                    AiCompletedDeviceIdsCodec.serialize(settings.aiCompletedDeviceIds)
+            }
         }
     }
 }

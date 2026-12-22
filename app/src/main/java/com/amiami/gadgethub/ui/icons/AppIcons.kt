@@ -1,7 +1,5 @@
 package com.amiami.gadgethub.ui.icons
 
-import androidx.annotation.DrawableRes
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
@@ -9,31 +7,142 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
-import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
-import com.amiami.gadgethub.R
 
 /**
  * Centralized Material Symbols Rounded icon registry.
  *
- * Official Material Symbols Rounded icons (13 primary + 22 extra) and the monochrome
- * [GeminiSparkle] icon are defined directly as Compose [ImageVector] instances with
- * verbatim coordinates/paths. Remaining secondary icons load from
- * `app/src/main/res/drawable/ic_sym_*.xml` via [vector].
+ * All icons are defined as Compose [ImageVector] instances using verbatim official
+ * Material Symbols Rounded geometry (plus the monochrome [GeminiSparkle] glyph).
  */
 object AppIcons {
 
-    // ===== Remaining XML Vector Drawable Icons =====
-    @DrawableRes val ArrowDown = R.drawable.ic_sym_arrow_down
-    @DrawableRes val EditNote = R.drawable.ic_sym_edit_note
-    @DrawableRes val SwapHoriz = R.drawable.ic_sym_swap_horiz
-    @DrawableRes val Archive = R.drawable.ic_sym_archive
-    @DrawableRes val Unarchive = R.drawable.ic_sym_unarchive
-    @DrawableRes val Menu = R.drawable.ic_sym_menu
-    @DrawableRes val MenuOpen = R.drawable.ic_sym_menu_open
+    // ===== Official Material Symbols Rounded (migrated from XML & v2.0 additions) =====
+    val PhotoCamera: ImageVector by lazy {
+        materialSymbolSvg(
+            "photo_camera",
+            "M480-260q75 0 127.5-52.5T660-440q0-75-52.5-127.5T480-620q-75 0-127.5 52.5T300-440q0 75 52.5 127.5T480-260Zm0-80q-42 0-71-29t-29-71q0-42 29-71t71-29q42 0 71 29t29 71q0 42-29 71t-71 29ZM160-120q-33 0-56.5-23.5T80-200v-480q0-33 23.5-56.5T160-760h126l50-54q11-12 26.5-19t32.5-7h170q17 0 32.5 7t26.5 19l50 54h126q33 0 56.5 23.5T880-680v480q0 33-23.5 56.5T800-120H160Zm0-80h640v-480H638l-73-80H395l-73 80H160v480Zm320-240Z",
+        )
+    }
 
-    @Composable
-    fun vector(@DrawableRes resId: Int): ImageVector = ImageVector.vectorResource(resId)
+    val MoreVert: ImageVector by lazy {
+        materialSymbolSvg(
+            "more_vert",
+            "M480-160q-33 0-56.5-23.5T400-240q0-33 23.5-56.5T480-320q33 0 56.5 23.5T560-240q0 33-23.5 56.5T480-160Zm0-240q-33 0-56.5-23.5T400-480q0-33 23.5-56.5T480-560q33 0 56.5 23.5T560-480q0 33-23.5 56.5T480-400Zm0-240q-33 0-56.5-23.5T400-720q0-33 23.5-56.5T480-800q33 0 56.5 23.5T560-720q0 33-23.5 56.5T480-640Z",
+        )
+    }
+
+    val SystemUpdate: ImageVector by lazy {
+        materialSymbolSvg(
+            "system_update",
+            "M280-40q-33 0-56.5-23.5T200-120v-720q0-33 23.5-56.5T280-920h400q33 0 56.5 23.5T760-840v124q18 7 29 22t11 34v80q0 19-11 34t-29 22v404q0 33-23.5 56.5T680-40H280Zm0-80h400v-720H280v720Zm0 0v-720 720Zm215-219.5q7-2.5 13-8.5l104-104q11-11 11.5-27.5T612-508q-11-11-27.5-11.5T556-509l-36 35v-126q0-17-11.5-28.5T480-640q-17 0-28.5 11.5T440-600v126l-36-35q-11-11-27.5-11T348-508q-11 11-11 28t11 28l104 104q6 6 13 8.5t15 2.5q8 0 15-2.5Z",
+        )
+    }
+
+    val FolderZip: ImageVector by lazy {
+        materialSymbolSvg(
+            "folder_zip",
+            "M640-480v-80h80v80h-80Zm0 80h-80v-80h80v80Zm0 80v-80h80v80h-80ZM447-640l-80-80H160v480h400v-80h80v80h160v-400H640v80h-80v-80H447ZM160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h207q16 0 30.5 6t25.5 17l57 57h320q33 0 56.5 23.5T880-640v400q0 33-23.5 56.5T800-160H160Zm0-80v-480 480Z",
+        )
+    }
+
+    val DataObject: ImageVector by lazy {
+        materialSymbolSvg(
+            "data_object",
+            "M600-160q-17 0-28.5-11.5T560-200q0-17 11.5-28.5T600-240h80q17 0 28.5-11.5T720-280v-80q0-38 22-69t58-44v-14q-36-13-58-44t-22-69v-80q0-17-11.5-28.5T680-720h-80q-17 0-28.5-11.5T560-760q0-17 11.5-28.5T600-800h80q50 0 85 35t35 85v80q0 17 11.5 28.5T840-560t28.5 11.5Q880-537 880-520v80q0 17-11.5 28.5T840-400t-28.5 11.5Q800-377 800-360v80q0 50-35 85t-85 35h-80Zm-320 0q-50 0-85-35t-35-85v-80q0-17-11.5-28.5T120-400t-28.5-11.5Q80-423 80-440v-80q0-17 11.5-28.5T120-560t28.5-11.5Q160-583 160-600v-80q0-50 35-85t85-35h80q17 0 28.5 11.5T400-760q0 17-11.5 28.5T360-720h-80q-17 0-28.5 11.5T240-680v80q0 38-22 69t-58 44v14q36 13 58 44t22 69v80q0 17 11.5 28.5T280-240h80q17 0 28.5 11.5T400-200q0 17-11.5 28.5T360-160h-80Z",
+        )
+    }
+
+    val Code: ImageVector by lazy {
+        materialSymbolSvg(
+            "code",
+            "m193-479 155 155q11 11 11 28t-11 28q-11 11-28 11t-28-11L108-452q-6-6-8.5-13T97-480q0-8 2.5-15t8.5-13l184-184q12-12 28.5-12t28.5 12q12 12 12 28.5T349-635L193-479Zm574-2L612-636q-11-11-11-28t11-28q11-11 28-11t28 11l184 184q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L668-268q-12 12-28 11.5T612-269q-12-12-12-28.5t12-28.5l155-155Z",
+        )
+    }
+
+    val NewReleases: ImageVector by lazy {
+        materialSymbolSvg(
+            "new_releases",
+            "m438-452-58-57q-11-11-27.5-11T324-508q-11 11-11 28t11 28l86 86q12 12 28 12t28-12l170-170q12-12 11.5-28T636-592q-12-12-28.5-12.5T579-593L438-452ZM326-90l-58-98-110-24q-15-3-24-15.5t-7-27.5l11-113-75-86q-10-11-10-26t10-26l75-86-11-113q-2-15 7-27.5t24-15.5l110-24 58-98q8-13 22-17.5t28 1.5l104 44 104-44q14-6 28-1.5t22 17.5l58 98 110 24q15 3 24 15.5t7 27.5l-11 113 75 86q10 11 10 26t-10 26l-75 86 11 113q2 15-7 27.5T802-212l-110 24-58 98q-8 13-22 17.5T584-74l-104-44-104 44q-14 6-28 1.5T326-90Zm52-72 102-44 104 44 56-96 110-26-10-112 74-84-74-86 10-112-110-24-58-96-102 44-104-44-56 96-110 24 10 112-74 86 74 84-10 114 110 24 58 96Zm102-318Z",
+        )
+    }
+
+    val BugReport: ImageVector by lazy {
+        materialSymbolSvg(
+            "bug_report",
+            "M480-120q-65 0-120.5-32T272-240h-72q-17 0-28.5-11.5T160-280q0-17 11.5-28.5T200-320h44q-3-20-3.5-40t-.5-40h-40q-17 0-28.5-11.5T160-440q0-17 11.5-28.5T200-480h40q0-20 .5-40t3.5-40h-44q-17 0-28.5-11.5T160-600q0-17 11.5-28.5T200-640h72q14-23 31.5-43t40.5-35l-37-38q-11-11-11-27.5t12-28.5q11-11 28-11t28 11l58 58q28-9 57-9t57 9l60-59q11-11 27.5-11t28.5 12q11 11 11 28t-11 28l-38 38q23 15 41.5 34.5T688-640h72q17 0 28.5 11.5T800-600q0 17-11.5 28.5T760-560h-44q3 20 3.5 40t.5 40h40q17 0 28.5 11.5T800-440q0 17-11.5 28.5T760-400h-40q0 20-.5 40t-3.5 40h44q17 0 28.5 11.5T800-280q0 17-11.5 28.5T760-240h-72q-32 56-87.5 88T480-120Zm0-80q66 0 113-47t47-113v-160q0-66-47-113t-113-47q-66 0-113 47t-47 113v160q0 66 47 113t113 47Zm-40-120h80q17 0 28.5-11.5T560-360q0-17-11.5-28.5T520-400h-80q-17 0-28.5 11.5T400-360q0 17 11.5 28.5T440-320Zm0-160h80q17 0 28.5-11.5T560-520q0-17-11.5-28.5T520-560h-80q-17 0-28.5 11.5T400-520q0 17 11.5 28.5T440-480Zm40 40Z",
+        )
+    }
+
+    val Payments: ImageVector by lazy {
+        materialSymbolSvg(
+            "payments",
+            "M560-440q-50 0-85-35t-35-85q0-50 35-85t85-35q50 0 85 35t35 85q0 50-35 85t-85 35ZM280-320q-33 0-56.5-23.5T200-400v-320q0-33 23.5-56.5T280-800h560q33 0 56.5 23.5T920-720v320q0 33-23.5 56.5T840-320H280Zm80-80h400q0-33 23.5-56.5T840-480v-160q-33 0-56.5-23.5T760-720H360q0 33-23.5 56.5T280-640v160q33 0 56.5 23.5T360-400Zm400 240H120q-33 0-56.5-23.5T40-240v-400q0-17 11.5-28.5T80-680q17 0 28.5 11.5T120-640v400h640q17 0 28.5 11.5T800-200q0 17-11.5 28.5T760-160ZM280-400v-320 320Z",
+        )
+    }
+
+    val Speaker: ImageVector by lazy {
+        materialSymbolSvg(
+            "speaker",
+            "M680-80H280q-33 0-56.5-23.5T200-160v-640q0-33 23.5-56.5T280-880h400q33 0 56.5 23.5T760-800v640q0 33-23.5 56.5T680-80Zm0-80v-640H280v640h400ZM536.5-623.5Q560-647 560-680t-23.5-56.5Q513-760 480-760t-56.5 23.5Q400-713 400-680t23.5 56.5Q447-600 480-600t56.5-23.5ZM593-247q47-47 47-113t-47-113q-47-47-113-47t-113 47q-47 47-47 113t47 113q47 47 113 47t113-47Zm-169.5-56.5Q400-327 400-360t23.5-56.5Q447-440 480-440t56.5 23.5Q560-393 560-360t-23.5 56.5Q513-280 480-280t-56.5-23.5ZM280-800v640-640Z",
+        )
+    }
+
+    val Brush: ImageVector by lazy {
+        materialSymbolSvg(
+            "brush",
+            "M240-120q-45 0-89-22t-71-58q26 0 53-20.5t27-59.5q0-50 35-85t85-35q50 0 85 35t35 85q0 66-47 113t-113 47Zm0-80q33 0 56.5-23.5T320-280q0-17-11.5-28.5T280-320q-17 0-28.5 11.5T240-280q0 23-5.5 42T220-202q5 2 10 2h10Zm230-160L360-470l358-358q11-11 27.5-11.5T774-828l54 54q12 12 12 28t-12 28L470-360Zm-190 80Z",
+        )
+    }
+
+    val EditNote: ImageVector by lazy {
+        materialSymbolSvg(
+            "edit_note",
+            "M200-400q-17 0-28.5-11.5T160-440q0-17 11.5-28.5T200-480h200q17 0 28.5 11.5T440-440q0 17-11.5 28.5T400-400H200Zm0-160q-17 0-28.5-11.5T160-600q0-17 11.5-28.5T200-640h360q17 0 28.5 11.5T600-600q0 17-11.5 28.5T560-560H200Zm0-160q-17 0-28.5-11.5T160-760q0-17 11.5-28.5T200-800h360q17 0 28.5 11.5T600-760q0 17-11.5 28.5T560-720H200Zm320 520v-66q0-8 3-15.5t9-13.5l209-208q9-9 20-13t22-4q12 0 23 4.5t20 13.5l37 37q8 9 12.5 20t4.5 22q0 11-4 22.5T863-380L655-172q-6 6-13.5 9t-15.5 3h-66q-17 0-28.5-11.5T520-200Zm300-223-37-37 37 37ZM580-220h38l121-122-18-19-19-18-122 121v38Zm141-141-19-18 37 37-18-19Z",
+        )
+    }
+
+    val SwapHoriz: ImageVector by lazy {
+        materialSymbolSvg(
+            "swap_horiz",
+            "m233-320 75 75q11 11 11 27.5T308-189q-12 12-28.5 12T251-189L108-332q-6-6-8.5-13T97-360q0-8 2.5-15t8.5-13l144-144q12-12 28-11.5t28 12.5q11 12 11.5 28T308-475l-75 75h247q17 0 28.5 11.5T520-360q0 17-11.5 28.5T480-320H233Zm494-240H480q-17 0-28.5-11.5T440-600q0-17 11.5-28.5T480-640h247l-75-75q-11-11-11-27.5t11-28.5q12-12 28.5-12t28.5 12l143 143q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L708-428q-12 12-28 11.5T652-429q-11-12-11.5-28t11.5-28l75-75Z",
+        )
+    }
+
+    val Archive: ImageVector by lazy {
+        materialSymbolSvg(
+            "archive",
+            "M451.5-548.5Q440-537 440-520v128l-36-36q-11-11-28-11t-28 11q-11 11-11 28t11 28l104 104q12 12 28 12t28-12l104-104q11-11 11-28t-11-28q-11-11-28-11t-28 11l-36 36v-128q0-17-11.5-28.5T480-560q-17 0-28.5 11.5ZM200-640v440h560v-440H200Zm0 520q-33 0-56.5-23.5T120-200v-499q0-14 4.5-27t13.5-24l50-61q11-14 27.5-21.5T250-840h460q18 0 34.5 7.5T772-811l50 61q9 11 13.5 24t4.5 27v499q0 33-23.5 56.5T760-120H200Zm16-600h528l-34-40H250l-34 40Zm264 300Z",
+        )
+    }
+
+    val Unarchive: ImageVector by lazy {
+        materialSymbolSvg(
+            "unarchive",
+            "M508.5-264.5Q520-276 520-293v-128l36 36q11 11 28 11t28-11q11-11 11-28t-11-28L508-544q-12-12-28-12t-28 12L348-441q-11 11-11 28t11 28q11 11 28 11t28-11l36-36v128q0 17 11.5 28.5T480-253q17 0 28.5-11.5ZM200-640v440h560v-440H200Zm0 520q-33 0-56.5-23.5T120-200v-499q0-14 4.5-27t13.5-24l50-61q11-14 27.5-21.5T250-840h460q18 0 34.5 7.5T772-811l50 61q9 11 13.5 24t4.5 27v499q0 33-23.5 56.5T760-120H200Zm16-600h528l-34-40H250l-34 40Zm264 300Z",
+        )
+    }
+
+    val Menu: ImageVector by lazy {
+        materialSymbolSvg(
+            "menu",
+            "M160-240q-17 0-28.5-11.5T120-280q0-17 11.5-28.5T160-320h640q17 0 28.5 11.5T840-280q0 17-11.5 28.5T800-240H160Zm0-200q-17 0-28.5-11.5T120-480q0-17 11.5-28.5T160-520h640q17 0 28.5 11.5T840-480q0 17-11.5 28.5T800-440H160Zm0-200q-17 0-28.5-11.5T120-680q0-17 11.5-28.5T160-720h640q17 0 28.5 11.5T840-680q0 17-11.5 28.5T800-640H160Z",
+        )
+    }
+
+    val MenuOpen: ImageVector by lazy {
+        materialSymbolSvg(
+            "menu_open",
+            "M160-240q-17 0-28.5-11.5T120-280q0-17 11.5-28.5T160-320h440q17 0 28.5 11.5T640-280q0 17-11.5 28.5T600-240H160Zm596-68L612-452q-12-12-12-28t12-28l144-144q11-11 28-11t28 11q11 11 11 28t-11 28L696-480l116 116q11 11 11 28t-11 28q-11 11-28 11t-28-11ZM160-440q-17 0-28.5-11.5T120-480q0-17 11.5-28.5T160-520h320q17 0 28.5 11.5T520-480q0 17-11.5 28.5T480-440H160Zm0-200q-17 0-28.5-11.5T120-680q0-17 11.5-28.5T160-720h440q17 0 28.5 11.5T640-680q0 17-11.5 28.5T600-640H160Z",
+        )
+    }
+
+    val ChevronLeft: ImageVector by lazy {
+        materialSymbolSvg(
+            "chevron_left",
+            "m432-480 156 156q11 11 11 28t-11 28q-11 11-28 11t-28-11L348-452q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l184-184q11-11 28-11t28 11q11 11 11 28t-11 28L432-480Z",
+        )
+    }
 
     // ===== Audio / Earphones Material Symbols Rounded (delegated to AudioIcons) =====
     val Headphones: ImageVector get() = AudioIcons.Headphones
@@ -3573,58 +3682,10 @@ object AppIcons {
 
     private var _edit_square: ImageVector? = null
 
-    // ===== expand_more (rounded chevron down) =====
-    @Suppress("CheckReturnValue")
+    // ===== expand_more (unified with keyboard_arrow_down) =====
     public val ExpandMore: ImageVector
-      get() {
-        if (_expand_more != null) {
-          return _expand_more!!
-        }
-        _expand_more =
-          ImageVector.Builder(
-              name = "expand_more",
-              defaultWidth = 24.dp,
-              defaultHeight = 24.dp,
-              viewportWidth = 24f,
-              viewportHeight = 24f,
-            )
-            .apply {
-              path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1f,
-                stroke = null,
-                strokeAlpha = 1f,
-                strokeLineWidth = 1f,
-                strokeLineCap = StrokeCap.Butt,
-                strokeLineJoin = StrokeJoin.Bevel,
-                strokeLineMiter = 1f,
-                pathFillType = PathFillType.Companion.NonZero,
-              ) {
-                moveTo(12f, 14.975f)
-                quadToRelative(-0.2f, 0f, -0.375f, -0.063f)
-                reflectiveQuadTo(11.3f, 14.7f)
-                lineToRelative(-4.6f, -4.6f)
-                quadToRelative(-0.275f, -0.275f, -0.275f, -0.7f)
-                reflectiveQuadToRelative(0.275f, -0.7f)
-                quadToRelative(0.275f, -0.275f, 0.7f, -0.275f)
-                reflectiveQuadToRelative(0.7f, 0.275f)
-                lineToRelative(3.9f, 3.9f)
-                lineToRelative(3.9f, -3.9f)
-                quadToRelative(0.275f, -0.275f, 0.7f, -0.275f)
-                reflectiveQuadToRelative(0.7f, 0.275f)
-                quadToRelative(0.275f, 0.275f, 0.275f, 0.7f)
-                reflectiveQuadToRelative(-0.275f, 0.7f)
-                lineToRelative(-4.6f, 4.6f)
-                quadToRelative(-0.15f, 0.15f, -0.325f, 0.213f)
-                reflectiveQuadTo(12f, 14.975f)
-                close()
-              }
-            }
-            .build()
-        return _expand_more!!
-      }
+      get() = KeyboardArrowDown
 
-    private var _expand_more: ImageVector? = null
 
     // ===== memory =====
     @Suppress("CheckReturnValue")

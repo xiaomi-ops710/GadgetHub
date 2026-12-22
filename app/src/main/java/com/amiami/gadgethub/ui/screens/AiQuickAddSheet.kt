@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -78,6 +79,7 @@ import com.amiami.gadgethub.ui.icons.AppIcons
 import com.amiami.gadgethub.ui.icons.AudioIcons
 import com.amiami.gadgethub.ui.icons.PcIcons
 import com.amiami.gadgethub.ui.icons.WatchIcons
+import com.amiami.gadgethub.util.AiErrorFormatter
 
 private data class AiQuickExample(
     val label: String,
@@ -205,7 +207,7 @@ fun AiQuickAddSheet(
 
     val hintOptions = remember {
         listOf(
-            AiCategoryHintOption("自動判定", null, AppIcons.GeminiSparkle, "ai_quick_hint_auto"),
+            AiCategoryHintOption("自動判定", null, AppIcons.Apps, "ai_quick_hint_auto"),
             AiCategoryHintOption("スマホ・タブレット", DeviceCategory.SMARTPHONE, AppIcons.Devices, "ai_quick_hint_mobile"),
             AiCategoryHintOption("イヤホン", DeviceCategory.EARPHONES, AppIcons.Headphones, "ai_quick_hint_earphones"),
             AiCategoryHintOption("スマートウォッチ", DeviceCategory.SMARTWATCH, AppIcons.Watch, "ai_quick_hint_smartwatch"),
@@ -226,6 +228,7 @@ fun AiQuickAddSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
@@ -235,9 +238,10 @@ fun AiQuickAddSheet(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -248,23 +252,27 @@ fun AiQuickAddSheet(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = AppIcons.GeminiSparkle,
+                                imageVector = AppIcons.Tune,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
                     }
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "AIで端末を追加",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = "機種名を入れるだけでカテゴリ・スペックを自動整理",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -665,6 +673,10 @@ fun AiQuickAddSheet(
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically(),
                 ) {
+                    val rawError = errorMessage.orEmpty()
+                    val formatted = remember(rawError) { AiErrorFormatter.format(rawError) }
+                    var showTechnicalDetail by remember(rawError) { mutableStateOf(false) }
+
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = MaterialTheme.colorScheme.errorContainer,
@@ -674,7 +686,7 @@ fun AiQuickAddSheet(
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -687,18 +699,58 @@ fun AiQuickAddSheet(
                                     modifier = Modifier.size(20.dp),
                                 )
                                 Text(
-                                    text = "スペックを取得できませんでした",
+                                    text = formatted.title,
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.weight(1f),
                                 )
                             }
                             Text(
-                                text = errorMessage.orEmpty(),
+                                text = formatted.cause,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.9f),
+                                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.92f),
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = formatted.actionHint,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+
+                            if (formatted.technicalDetail.isNotBlank()) {
+                                TextButton(
+                                    onClick = { showTechnicalDetail = !showTechnicalDetail },
+                                    modifier = Modifier.testTag("ai_quick_add_error_detail_toggle"),
+                                ) {
+                                    Text(
+                                        text = if (showTechnicalDetail) "詳細を隠す" else "詳細を表示",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                    )
+                                }
+                                AnimatedVisibility(visible = showTechnicalDetail) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.35f),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text = formatted.technicalDetail,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f),
+                                            modifier = Modifier
+                                                .padding(10.dp)
+                                                .testTag("ai_quick_add_error_technical_detail"),
+                                        )
+                                    }
+                                }
+                            }
+
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
                                 FilledTonalButton(
                                     onClick = { startFetch(queryText, categoryHint, variantHintText) },
                                     modifier = Modifier.testTag("ai_quick_add_retry"),
@@ -710,6 +762,23 @@ fun AiQuickAddSheet(
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text("再試行")
+                                }
+                                if (formatted.suggestOpenAiSettings) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            onCancelAiFetch()
+                                            onOpenSettings()
+                                        },
+                                        modifier = Modifier.testTag("ai_quick_add_error_open_settings"),
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.Settings,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("AI設定を開く")
+                                    }
                                 }
                             }
                         }
@@ -1327,10 +1396,10 @@ private fun buildAiPreviewSpecCells(
     }
     else -> listOfNotNull(
         draft.soc.takeIf { it.isNotBlank() }?.let { AiPreviewSpecCell("SoC", it, AppIcons.Memory) },
-        draft.memoryStorage.takeIf { it.isNotBlank() }?.let { AiPreviewSpecCell("メモリ / 容量", it, AppIcons.Devices) },
+        draft.memoryStorage.takeIf { it.isNotBlank() }?.let { AiPreviewSpecCell("メモリ / 容量", it, AppIcons.Storage) },
         draft.displaySpec.takeIf { it.isNotBlank() }?.let { AiPreviewSpecCell("ディスプレイ", it, AppIcons.Display) },
         draft.battery.takeIf { it.isNotBlank() }?.let { AiPreviewSpecCell("バッテリー", it, AppIcons.BatteryFull) },
-        draft.cameraRear.takeIf { it.isNotBlank() }?.let { AiPreviewSpecCell("カメラ", it, AppIcons.Flare) },
+        draft.cameraRear.takeIf { it.isNotBlank() }?.let { AiPreviewSpecCell("カメラ", it, AppIcons.PhotoCamera) },
         draft.weight.takeIf { it.isNotBlank() }?.let { AiPreviewSpecCell("重量", it, AppIcons.Scale) },
         draft.felicaSupport.takeIf { it.isNotBlank() }?.let { AiPreviewSpecCell("FeliCa", it, AppIcons.Contactless) },
         draft.osRom.takeIf { it.isNotBlank() }?.let { AiPreviewSpecCell("OS", it, AppIcons.Smartphone) },

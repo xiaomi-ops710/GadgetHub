@@ -56,6 +56,7 @@ import com.amiami.gadgethub.data.toBookmarkedNewsArticle
 import com.amiami.gadgethub.data.toCompareSpecDraft
 import com.amiami.gadgethub.ui.components.DeviceImageMemoryCache
 import com.amiami.gadgethub.util.AiChatImageHelper
+import com.amiami.gadgethub.util.AiErrorFormatter
 import com.amiami.gadgethub.util.AppDeepLinkDestination
 import com.amiami.gadgethub.util.AppShortcutManager
 import com.amiami.gadgethub.util.CompareWeights
@@ -315,12 +316,13 @@ private data class AiChatLocalState(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val preferencesRepository = AppPreferencesRepository(application)
     private val repository: GadgetRepository = GadgetRepository(
         deviceDao = GadgetDatabase.getInstance(application).deviceDao(),
         newsArticleDao = GadgetDatabase.getInstance(application).newsArticleDao(),
         ownershipHistoryDao = GadgetDatabase.getInstance(application).ownershipHistoryDao(),
         aiChatDao = GadgetDatabase.getInstance(application).aiChatDao(),
-        preferencesRepository = AppPreferencesRepository(application),
+        preferencesRepository = preferencesRepository,
     )
     private val apiKeyStore = SecureApiKeyStore(application)
 
@@ -1781,7 +1783,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 result.onSuccess { draft ->
                     val latestBase = uiState.value.allDevices.firstOrNull { it.id == targetDeviceId } ?: device
                     val merged = draft.mergeIntoDevice(base = latestBase, overwriteAll = false)
+                        .copy(isAiDraft = false)
                     repository.saveDevice(merged)
+                    preferencesRepository.markAiSpecCompleted(targetDeviceId)
                     localOverrides.update {
                         it.copy(
                             isAiCompletingDetail = false,
@@ -1801,8 +1805,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             aiStatusMessage = null,
                         )
                     }
+                    val formatted = AiErrorFormatter.format(err)
                     _snackbarEvents.tryEmit(
-                        SnackbarActionEvent.Plain(err.message ?: "AI補完に失敗しました"),
+                        SnackbarActionEvent.Plain("${formatted.title}：${formatted.cause}"),
                     )
                 }
             } catch (e: CancellationException) {
@@ -1823,6 +1828,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun confirmAiDraftDevice(device: DeviceEntity) {
         viewModelScope.launch {
             repository.saveDevice(device.copy(isAiDraft = false))
+            preferencesRepository.markAiSpecCompleted(device.id)
             _snackbarEvents.tryEmit(SnackbarActionEvent.Plain("「${device.name}」の内容を確認済みにしました"))
         }
     }

@@ -466,8 +466,10 @@ enum class PcSpecIconKey {
     KEYBOARD,
     FINGERPRINT,
     COOLING,
+    SPEAKER,
     SCALE,
     BUILD,
+    PAYMENTS,
     EVENT,
 }
 
@@ -929,7 +931,7 @@ data class PcSpecs(
             normalizeUnit(cpuTdpWatts, "W").takeIf { it.isNotEmpty() }?.let { "TDP $it" },
             normalizeUnit(npuTops, "TOPS").takeIf { it.isNotEmpty() }?.let { "NPU $it" },
         ).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
-            add(PcSpecDisplayItem("cpu_perf", "クロック / TDP / NPU", it, PcSpecIconKey.SPEED))
+            add(PcSpecDisplayItem("cpu_perf", "クロック / NPU", it, PcSpecIconKey.SPEED))
         }
         formatGpuSummary().takeIf { it.isNotEmpty() }?.let {
             val withTgp = normalizeUnit(gpuTgpWatts, "W").takeIf { t -> t.isNotEmpty() }?.let { t -> "$it · TGP $t" } ?: it
@@ -945,16 +947,16 @@ data class PcSpecs(
             memoryUpgradeabilityLabel.takeIf { it.isNotEmpty() },
             DeviceDetailSpecSplitter.cleanValue(memorySlotsMemo).takeIf { it.isNotEmpty() },
         ).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
-            add(PcSpecDisplayItem("mem_upgrade", "メモリ増設・スロット", it, PcSpecIconKey.BUILD))
+            add(PcSpecDisplayItem("mem_upgrade", "メモリ増設", it, PcSpecIconKey.BUILD))
         }
         DeviceDetailSpecSplitter.cleanValue(storageSummary).takeIf { it.isNotEmpty() }?.let {
             add(PcSpecDisplayItem("storage", "ストレージ", it, PcSpecIconKey.STORAGE))
         }
         DeviceDetailSpecSplitter.cleanValue(storageInterfaceSlots).takeIf { it.isNotEmpty() }?.let {
-            add(PcSpecDisplayItem("storage_slots", "ストレージ規格・空きスロット", it, PcSpecIconKey.STORAGE))
+            add(PcSpecDisplayItem("storage_slots", "SSD規格", it, PcSpecIconKey.STORAGE))
         }
         DeviceDetailSpecSplitter.cleanValue(motherboardChipset).takeIf { it.isNotEmpty() }?.let {
-            add(PcSpecDisplayItem("motherboard", "マザーボード / チップセット", it, PcSpecIconKey.BUILD))
+            add(PcSpecDisplayItem("motherboard", "マザーボード", it, PcSpecIconKey.BUILD))
         }
         formatDisplaySummary(fallbackDisplay).takeIf { it.isNotEmpty() }?.let {
             add(PcSpecDisplayItem("display", "ディスプレイ", it, PcSpecIconKey.MONITOR))
@@ -966,13 +968,13 @@ data class PcSpecs(
             displayFinishLabel.takeIf { it.isNotEmpty() },
             displayTouch?.let { if (it) "タッチ対応" else "非タッチ" },
         ).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
-            add(PcSpecDisplayItem("display_extra", "画面詳細（輝度・色域・表面）", it, PcSpecIconKey.MONITOR))
+            add(PcSpecDisplayItem("display_extra", "画面詳細", it, PcSpecIconKey.MONITOR))
         }
         formatWirelessSummary().takeIf { it.isNotEmpty() }?.let {
-            add(PcSpecDisplayItem("wireless", "無線 / 有線通信", it, PcSpecIconKey.WIFI))
+            add(PcSpecDisplayItem("wireless", "無線 / LAN", it, PcSpecIconKey.WIFI))
         }
         DeviceDetailSpecSplitter.cleanValue(wiredLanNote).takeIf { it.isNotEmpty() }?.let {
-            add(PcSpecDisplayItem("lan_note", "有線LAN詳細", it, PcSpecIconKey.LAN))
+            add(PcSpecDisplayItem("lan_note", "有線LAN", it, PcSpecIconKey.LAN))
         }
         formatPortsSummary(maxItems = 12).takeIf { it.isNotEmpty() }?.let {
             add(PcSpecDisplayItem("ports", "主要ポート", it, PcSpecIconKey.USB))
@@ -981,7 +983,7 @@ data class PcSpecs(
             caseFormFactorLabel.takeIf { it.isNotEmpty() },
             DeviceDetailSpecSplitter.cleanValue(pcieExpansionNote).takeIf { it.isNotEmpty() },
         ).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
-            add(PcSpecDisplayItem("expansion", "フォームファクタ / PCIe拡張", it, PcSpecIconKey.CABLE))
+            add(PcSpecDisplayItem("expansion", "拡張・規格", it, PcSpecIconKey.CABLE))
         }
         listOfNotNull(
             osLabel.ifEmpty { DeviceDetailSpecSplitter.cleanValue(fallbackOs) }.takeIf { it.isNotEmpty() },
@@ -1000,13 +1002,13 @@ data class PcSpecs(
             biometricsLabel.takeIf { it.isNotEmpty() },
             DeviceDetailSpecSplitter.cleanValue(webcamResolution).takeIf { it.isNotEmpty() }?.let { "Webカメラ $it" },
         ).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
-            add(PcSpecDisplayItem("bio_cam", "生体認証 / Webカメラ", it, PcSpecIconKey.FINGERPRINT))
+            add(PcSpecDisplayItem("bio_cam", "認証 / カメラ", it, PcSpecIconKey.FINGERPRINT))
         }
         formatPowerOrBatterySummary(fallbackBattery, fallbackCharging).takeIf { it.isNotEmpty() }?.let {
             add(
                 PcSpecDisplayItem(
                     "power",
-                    if (subtypeEnum?.isDesktopClass == true || subtypeEnum?.isMiniPcClass == true) "電源ユニット / AC" else "バッテリー / 充電",
+                    if (subtypeEnum?.isDesktopClass == true || subtypeEnum?.isMiniPcClass == true) "電源 / AC" else "バッテリー",
                     it,
                     if (batteryCapacityWh.isNotBlank()) PcSpecIconKey.BATTERY else PcSpecIconKey.BOLT,
                 ),
@@ -1016,17 +1018,17 @@ data class PcSpecs(
             add(PcSpecDisplayItem("cooling", "冷却方式", it, PcSpecIconKey.COOLING))
         }
         DeviceDetailSpecSplitter.cleanValue(speakerMicMemo).takeIf { it.isNotEmpty() }?.let {
-            add(PcSpecDisplayItem("speaker_mic", "スピーカー / マイク", it, PcSpecIconKey.COMPUTER))
+            add(PcSpecDisplayItem("speaker_mic", "音声 / マイク", it, PcSpecIconKey.SPEAKER))
         }
         listOfNotNull(
             DeviceDetailSpecSplitter.cleanValue(dimensionsMm).takeIf { it.isNotEmpty() },
             formatWeightSummary(fallbackWeight).takeIf { it.isNotEmpty() },
             bodyMaterialLabel.takeIf { it.isNotEmpty() },
         ).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
-            add(PcSpecDisplayItem("physical", "サイズ / 重量 / 素材", it, PcSpecIconKey.SCALE))
+            add(PcSpecDisplayItem("physical", "サイズ・重量", it, PcSpecIconKey.SCALE))
         }
         DeviceDetailSpecSplitter.cleanValue(upgradeHistoryMemo).takeIf { it.isNotEmpty() }?.let {
-            add(PcSpecDisplayItem("upgrade_memo", "パーツ構成・換装履歴", it, PcSpecIconKey.BUILD))
+            add(PcSpecDisplayItem("upgrade_memo", "換装履歴", it, PcSpecIconKey.BUILD))
         }
         DeviceDetailSpecSplitter.cleanValue(releaseYear).takeIf { it.isNotEmpty() }?.let {
             add(PcSpecDisplayItem("release_year", "発売年", it, PcSpecIconKey.EVENT))
