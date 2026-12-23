@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -35,22 +37,30 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ScrollField
+import androidx.compose.material3.ScrollFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.rememberSliderState
+import androidx.compose.material3.SplitButtonDefaults
+import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberScrollFieldState
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -234,8 +244,9 @@ fun <T> ExpressiveConnectedButtonGroup(
 }
 
 /**
- * Material 3 Expressive FilterChip whose corner radius morphs smoothly with spring motion
- * between rounded-rectangle (unselected) and full pill (selected).
+ * Material 3 (1.5.0) Expressive FilterChip using official [FilterChipDefaults.shapes]
+ * ([androidx.compose.material3.ChipShapes]) so corner geometry morphs natively across
+ * unselected, pressed, and selected states.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -249,11 +260,6 @@ fun ExpressiveFilterChip(
 ) {
     val haptics = rememberAppHaptics()
     val interactionSource = remember { MutableInteractionSource() }
-    val cornerRadius by animateDpAsState(
-        targetValue = if (selected) 20.dp else 11.dp,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "expressive_chip_corner",
-    )
 
     FilterChip(
         selected = selected,
@@ -272,7 +278,11 @@ fun ExpressiveFilterChip(
         },
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
-        shape = RoundedCornerShape(cornerRadius),
+        shapes = FilterChipDefaults.shapes(
+            shape = RoundedCornerShape(11.dp),
+            selectedShape = CircleShape,
+            pressedShape = RoundedCornerShape(16.dp),
+        ),
         border = null,
         colors = FilterChipDefaults.filterChipColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -284,6 +294,187 @@ fun ExpressiveFilterChip(
         ),
         modifier = modifier.expressivePressScale(interactionSource, pressedScale = 0.96f),
     )
+}
+
+/**
+ * Material 3 (1.5.0) [ScrollField] numeric/option wheel picker with built-in selection haptics.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ExpressiveScrollField(
+    label: String,
+    options: List<String>,
+    selectedIndex: Int,
+    onSelectedIndexChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    if (options.isEmpty()) return
+    val clampedInitial = selectedIndex.coerceIn(0, options.lastIndex)
+    val haptics = rememberAppHaptics()
+    val scrollFieldState = rememberScrollFieldState(
+        itemCount = options.size,
+        index = clampedInitial,
+    )
+
+    LaunchedEffect(selectedIndex, options.size) {
+        val target = selectedIndex.coerceIn(0, options.lastIndex)
+        if (scrollFieldState.selectedOption != target && !scrollFieldState.isScrollInProgress) {
+            scrollFieldState.scrollToOption(target)
+        }
+    }
+
+    LaunchedEffect(scrollFieldState.selectedOption) {
+        val current = scrollFieldState.selectedOption.coerceIn(0, options.lastIndex)
+        if (current != selectedIndex) {
+            haptics.selectionTick()
+            onSelectedIndexChange(current)
+        }
+    }
+
+    ScrollField(
+        state = scrollFieldState,
+        contentDescription = label,
+        enabled = enabled,
+        colors = ScrollFieldDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            selectedContentColor = MaterialTheme.colorScheme.primary,
+        ),
+        fieldAccessibilityDescription = { index: Int ->
+            options.getOrElse(index) { index.toString() }
+        },
+        modifier = modifier,
+    ) { optionIndex, isSelected, isEnabled ->
+        val textColor = when {
+            !isEnabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+            isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = options.getOrElse(optionIndex) { optionIndex.toString() },
+                style = if (isSelected) {
+                    MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                } else {
+                    MaterialTheme.typography.bodyMedium
+                },
+                color = textColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+data class SplitActionMenuItem(
+    val label: String,
+    val icon: ImageVector? = null,
+    val testTag: String = "",
+    val onClick: () -> Unit,
+)
+
+/**
+ * Material 3 (1.5.0) [SplitButtonLayout] with primary leading action and dropdown trailing button.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ExpressiveSplitActionButton(
+    primaryLabel: String,
+    onPrimaryClick: () -> Unit,
+    menuItems: List<SplitActionMenuItem>,
+    modifier: Modifier = Modifier,
+    primaryIcon: ImageVector? = null,
+    enabled: Boolean = true,
+    primaryTestTag: String = "",
+    trailingTestTag: String = "",
+    trailingContentDescription: String = "その他の追加オプション",
+) {
+    val haptics = rememberAppHaptics()
+    var menuExpanded by remember { mutableStateOf(false) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (menuExpanded) 180f else 0f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "split_button_chevron_rotation",
+    )
+
+    Box(modifier = modifier) {
+        SplitButtonLayout(
+            modifier = Modifier.fillMaxWidth(),
+            leadingButton = {
+                SplitButtonDefaults.LeadingButton(
+                    onClick = {
+                        haptics.confirm()
+                        onPrimaryClick()
+                    },
+                    enabled = enabled,
+                    modifier = if (primaryTestTag.isNotBlank()) Modifier.testTag(primaryTestTag) else Modifier,
+                ) {
+                    if (primaryIcon != null) {
+                        Icon(
+                            imageVector = primaryIcon,
+                            contentDescription = null,
+                            modifier = Modifier.size(SplitButtonDefaults.LeadingIconSize),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(
+                        text = primaryLabel,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
+            trailingButton = {
+                SplitButtonDefaults.TrailingButton(
+                    checked = menuExpanded,
+                    onCheckedChange = { next ->
+                        haptics.selectionTick()
+                        menuExpanded = next
+                    },
+                    enabled = enabled && menuItems.isNotEmpty(),
+                    modifier = if (trailingTestTag.isNotBlank()) Modifier.testTag(trailingTestTag) else Modifier,
+                ) {
+                    Icon(
+                        imageVector = AppIcons.ExpandMore,
+                        contentDescription = trailingContentDescription,
+                        modifier = Modifier
+                            .size(SplitButtonDefaults.TrailingIconSize)
+                            .graphicsLayer { rotationZ = chevronRotation },
+                    )
+                }
+            },
+        )
+
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+        ) {
+            menuItems.forEach { item ->
+                DropdownMenuItem(
+                    text = { Text(item.label) },
+                    leadingIcon = item.icon?.let { icon ->
+                        {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        haptics.selectionTick()
+                        item.onClick()
+                    },
+                    modifier = if (item.testTag.isNotBlank()) Modifier.testTag(item.testTag) else Modifier,
+                )
+            }
+        }
+    }
 }
 
 /**

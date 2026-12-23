@@ -79,15 +79,25 @@ object GeminiChatService {
             return@withContext Result.failure(IllegalArgumentException("質問を入力してください"))
         }
 
-        suspend fun attemptWithModel(activeModel: String): Pair<Result<GeminiChatReply>, Int?> {
+        data class ChatAttemptOutcome(
+            val result: Result<GeminiChatReply>,
+            val lastHttpCode: Int?,
+            val groundingDropped: Boolean,
+        )
+
+        suspend fun attemptWithModel(
+            activeModel: String,
+            allowGrounding: Boolean,
+        ): ChatAttemptOutcome {
             var lastHttpCode: Int? = null
+            var groundingDropped = false
             return try {
                 currentCoroutineContext().ensureActive()
                 val encodedModel = URLEncoder.encode(activeModel, Charsets.UTF_8.name())
                 val endpoint = "$BASE_URL/models/$encodedModel:generateContent"
 
                 var includeThoughts = true
-                var groundingActive = useGrounding
+                var groundingActive = allowGrounding
                 var triedDropThoughts = false
                 var triedDropGrounding = false
                 val notices = mutableListOf<String>()
@@ -125,16 +135,21 @@ object GeminiChatService {
                         continue
                     }
 
-                    if (groundingActive && !triedDropGrounding && (response.statusCode == 429 || response.statusCode == 400)) {
+                    if (!triedDropGrounding && AiGroundingFallbackPolicy.shouldFallbackWithoutGrounding(
+                            usedGrounding = groundingActive,
+                            httpStatusCode = response.statusCode,
+                            errorBody = response.body,
+                        )
+                    ) {
                         triedDropGrounding = true
+                        groundingDropped = true
                         groundingActive = false
                         if (includeThoughts && !triedDropThoughts && response.statusCode == 400 && mentionsThinking) {
                             triedDropThoughts = true
                             includeThoughts = false
                         }
-                        val code = response.statusCode
-                        val tag = errDetail.status.ifBlank { "HTTP $code" }
-                        notices += "検索補完が制限（$tag）のため通常生成で回答しました"
+                        onStatusStage("検索なしで再取得しています…")
+                        notices += AiGroundingFallbackPolicy.GROUNDING_FALLBACK_NOTICE
                         continue
                     }
 
@@ -157,42 +172,67 @@ object GeminiChatService {
                 val parsed = parseChatResponseJson(response.body)
                     ?: throw IllegalStateException("AIからの応答が空でした。表現を変えるか別のモデルでお試しください。")
 
-                Result.success(
-                    parsed.copy(
-                        fallbackNotice = notices.firstOrNull(),
-                        resolvedModelId = activeModel,
+                ChatAttemptOutcome(
+                    result = Result.success(
+                        parsed.copy(
+                            sources = if (groundingActive) parsed.sources else emptyList(),
+                            fallbackNotice = notices.firstOrNull(),
+                            resolvedModelId = activeModel,
+                        ),
                     ),
-                ) to response.statusCode
+                    lastHttpCode = response.statusCode,
+                    groundingDropped = groundingDropped,
+                )
             } catch (ce: CancellationException) {
                 throw ce
             } catch (err: Throwable) {
                 val sanitized = GeminiSpecService.sanitizeErrorText(err.message.orEmpty(), cleanKey)
-                Result.failure<GeminiChatReply>(
-                    IllegalStateException(
-                        sanitized.ifBlank { "AI通信エラー（${err::class.java.simpleName}）" },
+                ChatAttemptOutcome(
+                    result = Result.failure(
+                        IllegalStateException(
+                            sanitized.ifBlank { "AI通信エラー（${err::class.java.simpleName}）" },
+                        ),
                     ),
-                ) to lastHttpCode
+                    lastHttpCode = lastHttpCode,
+                    groundingDropped = groundingDropped,
+                )
             }
         }
 
-        val (firstResult, firstStatusCode) = attemptWithModel(cleanModel)
-        if (firstResult.isSuccess) return@withContext firstResult
+        val firstOutcome = attemptWithModel(
+            activeModel = cleanModel,
+            allowGrounding = useGrounding,
+        )
+        if (firstOutcome.result.isSuccess) return@withContext firstOutcome.result
 
-        val firstErrorMsg = firstResult.exceptionOrNull()?.message.orEmpty()
+        val firstErrorMsg = firstOutcome.result.exceptionOrNull()?.message.orEmpty()
         val canFallback = GeminiModelPolicy.shouldFallbackToFlashLite(
             currentModelId = cleanModel,
             fallbackModelId = cleanFallback,
-            httpStatusCode = firstStatusCode,
+            httpStatusCode = firstOutcome.lastHttpCode,
             errorMessage = firstErrorMsg,
-            isEmptyOrUnusableResponse = firstStatusCode in 200..299,
+            isEmptyOrUnusableResponse = firstOutcome.lastHttpCode in 200..299,
         )
-        if (!canFallback) return@withContext firstResult
+        if (!canFallback) return@withContext firstOutcome.result
 
+        val allowGroundingOnFallback = AiGroundingFallbackPolicy.allowGroundingOnModelFallback(
+            initialGroundingRequested = useGrounding,
+            groundingAlreadyFailed = firstOutcome.groundingDropped,
+        )
         onStatusStage("${GeminiModelPolicy.FALLBACK_DISPLAY_NAME} に切り替えて再取得中…")
-        val (retryResult, _) = attemptWithModel(cleanFallback)
-        retryResult.map { reply ->
+        val retryOutcome = attemptWithModel(
+            activeModel = cleanFallback,
+            allowGrounding = allowGroundingOnFallback,
+        )
+        val combinedGroundingDropped = firstOutcome.groundingDropped || retryOutcome.groundingDropped
+        retryOutcome.result.map { reply ->
             reply.copy(
-                fallbackNotice = GeminiModelPolicy.formatFallbackNotice(cleanFallback),
+                sources = if (combinedGroundingDropped) emptyList() else reply.sources,
+                fallbackNotice = AiGroundingFallbackPolicy.composeFallbackNotice(
+                    groundingDropped = combinedGroundingDropped,
+                    switchedToFlashLite = true,
+                    fallbackModelId = cleanFallback,
+                ),
                 resolvedModelId = cleanFallback,
                 didFallbackToFlashLite = true,
             )

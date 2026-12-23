@@ -213,6 +213,7 @@ fun SettingsGeminiAiSection(
                     // Row 4: 最新情報を検索して補完
                     ExpressiveSettingsRow(
                         title = "最新情報を検索して補完",
+                        subtitle = "無料枠や一部モデルでは上限（HTTP 429）時に自動で検索なし取得へ切り替わります",
                         leadingIcon = AppIcons.Search,
                         iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         iconTint = MaterialTheme.colorScheme.onPrimaryContainer,

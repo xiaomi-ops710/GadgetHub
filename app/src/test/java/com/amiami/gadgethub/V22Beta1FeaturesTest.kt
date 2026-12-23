@@ -26,8 +26,8 @@ class V22Beta1FeaturesTest {
     @Test
     fun versionMetadata_isV22BetaWithPrereleaseFlag() {
         assertEquals("com.amiami.gadgethub", BuildConfig.APPLICATION_ID)
-        assertEquals("2.2-beta2", BuildConfig.VERSION_NAME)
-        assertEquals(9, BuildConfig.VERSION_CODE)
+        assertEquals("2.2-beta3", BuildConfig.VERSION_NAME)
+        assertEquals(10, BuildConfig.VERSION_CODE)
         assertTrue(AppVersionComparator.isPrereleaseVersion(BuildConfig.VERSION_NAME))
         assertFalse(AppVersionComparator.isPrereleaseVersion("2.2"))
         assertFalse(AppVersionComparator.isPrereleaseVersion("v2.1.0"))

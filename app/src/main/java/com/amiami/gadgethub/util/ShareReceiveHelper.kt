@@ -1,10 +1,15 @@
 package com.amiami.gadgethub.util
 
+import com.amiami.gadgethub.data.DeviceCategory
+import com.amiami.gadgethub.data.DeviceEntity
+import com.amiami.gadgethub.data.DeviceOwnershipStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.Inet4Address
@@ -28,14 +33,28 @@ data class SharedPageMetadata(
     val resolvedUrl: String = "",
 )
 
+enum class SharedMetadataFetchOutcome {
+    SUCCESS,
+    TIMED_OUT,
+    BLOCKED,
+    FAILED,
+    SKIPPED,
+}
+
+data class SharedMetadataFetchResult(
+    val outcome: SharedMetadataFetchOutcome,
+    val metadata: SharedPageMetadata? = null,
+)
+
 /**
  * Extracts gadget names and URLs from incoming Android Share Sheet (`ACTION_SEND`) payloads,
  * and safely fetches public web page metadata (`<title>`, `og:title`, `meta description`)
  * while blocking non-HTTP(S) schemes and private/local network addresses.
  */
 object ShareReceiveHelper {
-    private const val CONNECT_TIMEOUT_MS = 4_000
-    private const val READ_TIMEOUT_MS = 5_000
+    private const val CONNECT_TIMEOUT_MS = 3_500
+    private const val READ_TIMEOUT_MS = 4_000
+    const val OVERALL_METADATA_TIMEOUT_MS = 6_000L
     private const val MAX_REDIRECTS = 3
     private const val MAX_HTML_BYTES = 128 * 1024 // 128 KB
     private const val USER_AGENT = "GadgetHub-Android/2.2"
@@ -150,6 +169,75 @@ object ShareReceiveHelper {
             }
         }
         return parts.joinToString(" / ").take(300)
+    }
+
+    fun extractHostLabel(rawUrl: String?): String {
+        val candidate = rawUrl?.trim().orEmpty()
+        if (candidate.isEmpty()) return "共有テキスト"
+        val host = runCatching { URI(candidate).host }.getOrNull()
+            ?.trim()
+            ?.removePrefix("www.")
+            ?.removePrefix("m.")
+        return if (!host.isNullOrBlank()) host else "共有テキスト"
+    }
+
+    fun buildManualDraftDevice(
+        payload: SharedGadgetPayload,
+        metadata: SharedPageMetadata?,
+        ownershipStatus: DeviceOwnershipStatus = DeviceOwnershipStatus.OWNED,
+    ): DeviceEntity {
+        val resolvedName = refineQueryWithMetadata(payload, metadata)
+            .ifBlank { payload.suggestedQuery.trim() }
+        val memo = buildString {
+            metadata?.title?.trim()?.takeIf { it.isNotBlank() && !payload.combinedMemo.contains(it) }?.let {
+                append(it)
+                if (payload.combinedMemo.isNotBlank()) append("\n")
+            }
+            if (payload.combinedMemo.isNotBlank()) {
+                append(payload.combinedMemo)
+            }
+        }.trim().take(1_200)
+        return DeviceEntity(
+            id = 0L,
+            name = resolvedName,
+            category = DeviceCategory.SMARTPHONE.name,
+            isOwned = ownershipStatus == DeviceOwnershipStatus.OWNED,
+            ownershipStatus = ownershipStatus.name,
+            freeMemo = memo,
+        )
+    }
+
+    /**
+     * Bounded metadata fetch that NEVER hangs beyond [timeoutMs], always returning a structured
+     * [SharedMetadataFetchResult] so UI flows can cleanly fall back to shared text/URL.
+     */
+    suspend fun fetchPageMetadataWithTimeout(
+        rawUrl: String?,
+        timeoutMs: Long = OVERALL_METADATA_TIMEOUT_MS,
+        fetcher: suspend (String) -> SharedPageMetadata? = ::fetchPageMetadataSafely,
+    ): SharedMetadataFetchResult {
+        val cleanUrl = rawUrl?.trim().orEmpty()
+        if (cleanUrl.isEmpty() || !isSafePublicHttpUrl(cleanUrl)) {
+            return SharedMetadataFetchResult(SharedMetadataFetchOutcome.BLOCKED, null)
+        }
+        val safeTimeout = timeoutMs.coerceAtLeast(100L)
+        return try {
+            var completedInsideTimeout = false
+            var fetched: SharedPageMetadata? = null
+            withTimeoutOrNull(safeTimeout) {
+                fetched = fetcher(cleanUrl)
+                completedInsideTimeout = true
+            }
+            when {
+                !completedInsideTimeout -> SharedMetadataFetchResult(SharedMetadataFetchOutcome.TIMED_OUT, null)
+                fetched != null -> SharedMetadataFetchResult(SharedMetadataFetchOutcome.SUCCESS, fetched)
+                else -> SharedMetadataFetchResult(SharedMetadataFetchOutcome.FAILED, null)
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            SharedMetadataFetchResult(SharedMetadataFetchOutcome.FAILED, null)
+        }
     }
 
     /**
@@ -282,6 +370,11 @@ object ShareReceiveHelper {
         var currentUrl = rawUrl.trim()
         var redirects = 0
         var activeConnection: HttpURLConnection? = null
+        val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+            if (cause is CancellationException) {
+                runCatching { activeConnection?.disconnect() }
+            }
+        }
         try {
             while (true) {
                 currentCoroutineContext().ensureActive()
@@ -341,6 +434,7 @@ object ShareReceiveHelper {
         } catch (_: Exception) {
             null
         } finally {
+            cancelHandle?.dispose()
             runCatching { activeConnection?.disconnect() }
         }
     }

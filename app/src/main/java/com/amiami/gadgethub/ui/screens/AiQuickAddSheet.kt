@@ -149,6 +149,13 @@ fun AiQuickAddSheet(
         onStage: (String) -> Unit,
         onComplete: (Result<AiDeviceSpecDraft>) -> Unit,
     ) -> Unit,
+    onFetchAiSpecDraftWithoutGrounding: ((
+        deviceName: String,
+        targetCategory: DeviceCategory?,
+        variantHint: String,
+        onStage: (String) -> Unit,
+        onComplete: (Result<AiDeviceSpecDraft>) -> Unit,
+    ) -> Unit)? = null,
     onCancelAiFetch: () -> Unit,
     onOpenSettings: () -> Unit,
     onSaveDirect: (DeviceEntity) -> Unit,
@@ -170,6 +177,7 @@ fun AiQuickAddSheet(
     var isFetching by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf("機種名から公開スペックを取得しています…") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var lastRequestUsedGrounding by remember { mutableStateOf(geminiGroundingEnabled) }
     var draft by remember { mutableStateOf<AiDeviceSpecDraft?>(null) }
     var selectedCategory by remember { mutableStateOf(DeviceCategory.SMARTPHONE) }
     var selectedStatus by remember { mutableStateOf(DeviceOwnershipStatus.OWNED) }
@@ -179,7 +187,12 @@ fun AiQuickAddSheet(
         onDispose { onCancelAiFetch() }
     }
 
-    val startFetch: (String, DeviceCategory?, String) -> Unit = { rawQuery, hint, rawVariantHint ->
+    fun startFetch(
+        rawQuery: String,
+        hint: DeviceCategory?,
+        rawVariantHint: String,
+        forceWithoutGrounding: Boolean = false,
+    ) {
         val clean = rawQuery.trim()
         val cleanHint = rawVariantHint.trim()
         if (clean.isNotEmpty() && !isFetching) {
@@ -187,12 +200,18 @@ fun AiQuickAddSheet(
             haptics.selectionTick()
             isFetching = true
             errorMessage = null
-            statusText = if (hint == DeviceCategory.PC) {
-                "PC構成の公式スペックを取得しています…"
-            } else {
-                "スペックを取得しています…"
+            lastRequestUsedGrounding = if (forceWithoutGrounding) false else geminiGroundingEnabled
+            statusText = when {
+                forceWithoutGrounding -> "Web検索なしでスペックを取得しています…"
+                hint == DeviceCategory.PC -> "PC構成の公式スペックを取得しています…"
+                else -> "スペックを取得しています…"
             }
-            onFetchAiSpecDraft(
+            val fetcher = if (forceWithoutGrounding && onFetchAiSpecDraftWithoutGrounding != null) {
+                onFetchAiSpecDraftWithoutGrounding
+            } else {
+                onFetchAiSpecDraft
+            }
+            fetcher(
                 clean,
                 hint,
                 cleanHint,
@@ -213,7 +232,7 @@ fun AiQuickAddSheet(
         }
     }
 
-    LaunchedEffect(initialSharedPayload, hasGeminiApiKey) {
+    LaunchedEffect(initialSharedPayload) {
         val payload = initialSharedPayload ?: return@LaunchedEffect
         if (sharedAutoTriggered) return@LaunchedEffect
         sharedAutoTriggered = true
@@ -223,10 +242,13 @@ fun AiQuickAddSheet(
         val sharedUrl = payload.url
         if (!sharedUrl.isNullOrBlank() && ShareReceiveHelper.isSafePublicHttpUrl(sharedUrl)) {
             isFetchingSharedMeta = true
-            val meta = ShareReceiveHelper.fetchPageMetadataSafely(sharedUrl)
-            isFetchingSharedMeta = false
-            resolvedQuery = ShareReceiveHelper.refineQueryWithMetadata(payload, meta)
-            resolvedHint = ShareReceiveHelper.buildAiHintFromSharedPayload(payload, meta)
+            try {
+                val metaResult = ShareReceiveHelper.fetchPageMetadataWithTimeout(sharedUrl)
+                resolvedQuery = ShareReceiveHelper.refineQueryWithMetadata(payload, metaResult.metadata)
+                resolvedHint = ShareReceiveHelper.buildAiHintFromSharedPayload(payload, metaResult.metadata)
+            } finally {
+                isFetchingSharedMeta = false
+            }
         } else {
             resolvedHint = ShareReceiveHelper.buildAiHintFromSharedPayload(payload, null)
         }
@@ -238,7 +260,7 @@ fun AiQuickAddSheet(
             variantHintText = resolvedHint
         }
         if (hasGeminiApiKey && resolvedQuery.isNotBlank()) {
-            startFetch(resolvedQuery, categoryHint, resolvedHint)
+            startFetch(resolvedQuery, categoryHint, resolvedHint, false)
         }
     }
 
@@ -769,7 +791,9 @@ fun AiQuickAddSheet(
                     exit = fadeOut() + shrinkVertically(),
                 ) {
                     val rawError = errorMessage.orEmpty()
-                    val formatted = remember(rawError) { AiErrorFormatter.format(rawError) }
+                    val formatted = remember(rawError, lastRequestUsedGrounding) {
+                        AiErrorFormatter.format(rawError, usedGrounding = lastRequestUsedGrounding)
+                    }
                     var showTechnicalDetail by remember(rawError) { mutableStateOf(false) }
 
                     Surface(
@@ -846,8 +870,24 @@ fun AiQuickAddSheet(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
+                                if (formatted.suggestRetryWithoutGrounding &&
+                                    onFetchAiSpecDraftWithoutGrounding != null
+                                ) {
+                                    Button(
+                                        onClick = { startFetch(queryText, categoryHint, variantHintText, true) },
+                                        modifier = Modifier.testTag("ai_quick_add_retry_no_grounding"),
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.Refresh,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("検索なしで再試行")
+                                    }
+                                }
                                 FilledTonalButton(
-                                    onClick = { startFetch(queryText, categoryHint, variantHintText) },
+                                    onClick = { startFetch(queryText, categoryHint, variantHintText, false) },
                                     modifier = Modifier.testTag("ai_quick_add_retry"),
                                 ) {
                                     Icon(

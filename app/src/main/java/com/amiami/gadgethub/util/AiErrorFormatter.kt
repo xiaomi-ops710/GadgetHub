@@ -17,13 +17,15 @@ data class AiFormattedError(
     val suggestOpenAiSettings: Boolean,
     val httpCode: Int? = null,
     val technicalDetail: String = "",
+    val isGroundingRelated: Boolean = false,
+    val suggestRetryWithoutGrounding: Boolean = false,
 )
 
 object AiErrorFormatter {
 
     private val HTTP_CODE_REGEX = Regex("""(?i)\b(?:HTTP|status|code)\s*[:=]?\s*(\d{3})\b|\((\d{3})\)""")
 
-    fun format(throwable: Throwable): AiFormattedError {
+    fun format(throwable: Throwable, usedGrounding: Boolean = false): AiFormattedError {
         val raw = throwable.message.orEmpty().trim()
         val isNetworkException = throwable is UnknownHostException ||
             throwable is ConnectException ||
@@ -47,13 +49,18 @@ object AiErrorFormatter {
                 technicalDetail = raw.ifBlank { "SocketTimeoutException" },
             )
         }
-        return format(raw)
+        return format(raw, usedGrounding = usedGrounding)
     }
 
-    fun format(rawMessage: String?): AiFormattedError {
+    fun format(rawMessage: String?, usedGrounding: Boolean = false): AiFormattedError {
         val raw = rawMessage.orEmpty().trim()
         val upper = raw.uppercase()
         val httpCode = extractHttpCode(raw)
+        val mentionsGroundingTool = upper.contains("GOOGLE_SEARCH") ||
+            upper.contains("SEARCH_GROUNDING") ||
+            upper.contains("GROUNDING") ||
+            raw.contains("検索補完") ||
+            raw.contains("Web検索")
 
         // 1. 503 / UNAVAILABLE / High demand / Overloaded
         if (httpCode == 503 ||
@@ -80,13 +87,27 @@ object AiErrorFormatter {
             raw.contains("クォータ") ||
             raw.contains("レート上限")
         ) {
+            if (usedGrounding || mentionsGroundingTool) {
+                return AiFormattedError(
+                    title = "Web検索連携の上限に達しました（HTTP 429）",
+                    cause = "Google検索グラウンディングの無料枠またはレート上限に達しています（APIキー自体は無効ではありません）。",
+                    actionHint = "「検索なしで再試行」を試すか、AI設定で「最新情報を検索して補完」をOFFにしてください。",
+                    suggestOpenAiSettings = true,
+                    httpCode = 429,
+                    technicalDetail = raw,
+                    isGroundingRelated = true,
+                    suggestRetryWithoutGrounding = true,
+                )
+            }
             return AiFormattedError(
-                title = "利用上限に達しました（HTTP 429）",
-                cause = "APIの利用回数やレート上限（無料枠クォータ）を超過しています。",
-                actionHint = "1分ほど待ってから再試行するか、AI設定で検索グラウンディングをOFFまたは別モデルへ切り替えてください。",
+                title = "API利用上限に達しました（HTTP 429）",
+                cause = "Gemini APIの利用回数やレート上限（無料枠クォータ）を超過しています。",
+                actionHint = "1分ほど待ってから再試行するか、AI設定で別モデル（例: 3.5 Flash-Lite 等）へ切り替えてください。",
                 suggestOpenAiSettings = true,
                 httpCode = 429,
                 technicalDetail = raw,
+                isGroundingRelated = false,
+                suggestRetryWithoutGrounding = false,
             )
         }
 
@@ -99,6 +120,18 @@ object AiErrorFormatter {
             upper.contains("INVALID API KEY") ||
             raw.contains("APIキー")
         ) {
+            if (httpCode == 403 && (usedGrounding || mentionsGroundingTool)) {
+                return AiFormattedError(
+                    title = "Web検索連携が利用できません（HTTP 403）",
+                    cause = "現在のAPIキーまたは選択モデルではGoogle検索グラウンディングの利用が制限されています。",
+                    actionHint = "「検索なしで再試行」するか、AI設定で「最新情報を検索して補完」をOFFにしてください。",
+                    suggestOpenAiSettings = true,
+                    httpCode = 403,
+                    technicalDetail = raw,
+                    isGroundingRelated = true,
+                    suggestRetryWithoutGrounding = true,
+                )
+            }
             val codeSuffix = when (httpCode) {
                 401 -> "（HTTP 401）"
                 403 -> "（HTTP 403）"
@@ -136,13 +169,20 @@ object AiErrorFormatter {
             upper.contains("FAILED_PRECONDITION") ||
             upper.contains("BAD REQUEST")
         ) {
+            val isToolError = usedGrounding || mentionsGroundingTool || upper.contains("TOOL")
             return AiFormattedError(
-                title = "リクエスト設定エラー（HTTP 400）",
+                title = if (isToolError) "Web検索連携の非対応エラー（HTTP 400）" else "リクエスト設定エラー（HTTP 400）",
                 cause = "選択中のモデルが現在のオプション（Google検索グラウンディング等）や入力形式に対応していません。",
-                actionHint = "AI設定画面で検索グラウンディングをOFFにするか、モデルを変更して再試行してください。",
+                actionHint = if (isToolError) {
+                    "「検索なしで再試行」するか、AI設定で検索グラウンディングをOFFにしてください。"
+                } else {
+                    "AI設定画面で検索グラウンディングをOFFにするか、モデルを変更して再試行してください。"
+                },
                 suggestOpenAiSettings = true,
                 httpCode = 400,
                 technicalDetail = raw,
+                isGroundingRelated = isToolError,
+                suggestRetryWithoutGrounding = isToolError,
             )
         }
 

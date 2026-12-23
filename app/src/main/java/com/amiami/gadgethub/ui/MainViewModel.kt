@@ -12,6 +12,7 @@ import com.amiami.gadgethub.data.AiChatCodec
 import com.amiami.gadgethub.data.AiChatMessageEntity
 import com.amiami.gadgethub.data.AiChatThreadEntity
 import com.amiami.gadgethub.data.AiDeviceSpecDraft
+import com.amiami.gadgethub.data.AiGroundingFallbackPolicy
 import com.amiami.gadgethub.data.ApkDownloadResult
 import com.amiami.gadgethub.data.ApkInstallerHelper
 import com.amiami.gadgethub.data.AppPreferencesRepository
@@ -237,6 +238,7 @@ private data class LocalUiOverrides(
     val aiFetchingCompareSlot: Int? = null,
     val isAiAddingCompareSlot: Boolean = false,
     val isAiCompletingDetail: Boolean = false,
+    val pendingSharedPayload: SharedGadgetPayload? = null,
 )
 
 data class MainUiState(
@@ -279,6 +281,7 @@ data class MainUiState(
     val isAiAddingCompareSlot: Boolean = false,
     val isAiCompletingDetail: Boolean = false,
     val companionLinksByDeviceId: Map<Long, DeviceCompanionLinkEntity> = emptyMap(),
+    val pendingSharedPayload: SharedGadgetPayload? = null,
 )
 
 data class AiChatUiState(
@@ -366,6 +369,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var editorAiJob: Job? = null
     private val editorAiRequestId = AtomicLong(0L)
     private var isEditorAiFetchInFlight = false
+    private var lastEditorAiQueryKey: String? = null
+    private var lastEditorAiRequestTimeMs: Long = 0L
     private var aiChatJob: Job? = null
     private val aiChatRequestId = AtomicLong(0L)
 
@@ -572,6 +577,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             isAiAddingCompareSlot = overrides.isAiAddingCompareSlot,
             isAiCompletingDetail = overrides.isAiCompletingDetail,
             companionLinksByDeviceId = companionLinksByDeviceId,
+            pendingSharedPayload = overrides.pendingSharedPayload,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -752,15 +758,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _navigationEvents.tryEmit(AppNavigationEvent.OpenAppUpdateCheck)
                 }
                 is AppDeepLinkDestination.SharedContent -> {
-                    val aiEnabled = repository.settings.first().aiEnabled
-                    if (aiEnabled) {
-                        _navigationEvents.tryEmit(AppNavigationEvent.OpenSharedAiQuickAdd(destination.payload))
-                    } else {
-                        _navigationEvents.tryEmit(AppNavigationEvent.OpenSharedAiDisabledPrompt(destination.payload))
-                    }
+                    cancelEditorAiFetch()
+                    localOverrides.update { it.copy(pendingSharedPayload = destination.payload) }
                 }
             }
         }
+    }
+
+    fun clearPendingSharedPayload() {
+        cancelEditorAiFetch()
+        localOverrides.update { it.copy(pendingSharedPayload = null) }
     }
 
     fun closeDedicatedRoute() {
@@ -1708,8 +1715,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             aiStatusMessage = null,
                         )
                     }
+                    val formatted = AiErrorFormatter.format(
+                        err,
+                        usedGrounding = settings.geminiGroundingEnabled,
+                    )
                     _snackbarEvents.tryEmit(
-                        SnackbarActionEvent.Plain(err.message ?: "AIスペック取得に失敗しました"),
+                        SnackbarActionEvent.Plain("${formatted.title}：${formatted.cause}"),
                     )
                 }
             } catch (e: CancellationException) {
@@ -1858,8 +1869,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             aiStatusMessage = null,
                         )
                     }
+                    val formatted = AiErrorFormatter.format(
+                        err,
+                        usedGrounding = settings.geminiGroundingEnabled,
+                    )
                     _snackbarEvents.tryEmit(
-                        SnackbarActionEvent.Plain(err.message ?: "AIスペック取得に失敗しました（手動入力できます）"),
+                        SnackbarActionEvent.Plain("${formatted.title}：${formatted.cause}"),
                     )
                 }
             } catch (e: CancellationException) {
@@ -1947,7 +1962,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             aiStatusMessage = null,
                         )
                     }
-                    val formatted = AiErrorFormatter.format(err)
+                    val formatted = AiErrorFormatter.format(
+                        err,
+                        usedGrounding = settings.geminiGroundingEnabled,
+                    )
                     _snackbarEvents.tryEmit(
                         SnackbarActionEvent.Plain("${formatted.title}：${formatted.cause}"),
                     )
@@ -1996,6 +2014,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         targetCategory: DeviceCategory? = null,
         variantHint: String = "",
         existingConstraints: String = "",
+        overrideUseGrounding: Boolean? = null,
         onStage: (String) -> Unit,
         onComplete: (Result<AiDeviceSpecDraft>) -> Unit,
     ) {
@@ -2005,6 +2024,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val settings = uiState.value.settings
+        val effectiveGrounding = overrideUseGrounding ?: settings.geminiGroundingEnabled
+        val queryKey = "${deviceName.trim().lowercase()}|${targetCategory?.name}|${variantHint.trim().lowercase()}|$effectiveGrounding"
+        val nowMs = System.currentTimeMillis()
+        if (isEditorAiFetchInFlight &&
+            AiGroundingFallbackPolicy.isWithinDuplicateCooldown(
+                lastQueryKey = lastEditorAiQueryKey.orEmpty(),
+                newQueryKey = queryKey,
+                lastRequestElapsedMs = lastEditorAiRequestTimeMs,
+                nowElapsedMs = nowMs,
+            )
+        ) {
+            return
+        }
+        lastEditorAiQueryKey = queryKey
+        lastEditorAiRequestTimeMs = nowMs
+
         editorAiJob?.cancel()
         val requestId = editorAiRequestId.incrementAndGet()
         isEditorAiFetchInFlight = true
@@ -2014,7 +2049,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     apiKey = key,
                     modelId = settings.geminiModelId,
                     deviceName = deviceName,
-                    useGrounding = settings.geminiGroundingEnabled,
+                    useGrounding = effectiveGrounding,
                     targetCategory = targetCategory,
                     variantHint = variantHint,
                     existingConstraints = existingConstraints,

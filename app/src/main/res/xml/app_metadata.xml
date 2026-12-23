@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AppFunctionAppMetadata xmlns:appfn="http://schemas.android.com/apk/androidx.appfunctions"
+    appfn:instructions="Use GadgetHub (ガジェットハブ) to search registered gadgets across 5 categories (smartphone, tablet, earphones, smartwatch, PC), inspect non-sensitive hardware key specs, or open the Compare, News, AI Chat, Statistics, Home, or Device Detail screens. Never expect API keys, purchase prices, or private settings."
+    appfn:displayDescription="@string/app_functions_display_description" />

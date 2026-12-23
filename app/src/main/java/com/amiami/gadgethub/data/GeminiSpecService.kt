@@ -721,6 +721,12 @@ object GeminiSpecService {
         return items.joinToString(" / ")
     }
 
+    private data class SpecAttemptOutcome(
+        val result: Result<AiDeviceSpecDraft>,
+        val lastHttpCode: Int?,
+        val groundingDropped: Boolean,
+    )
+
     suspend fun fetchDeviceSpec(
         apiKey: String,
         modelId: String,
@@ -749,8 +755,10 @@ object GeminiSpecService {
             activeModel: String,
             allowGrounding: Boolean,
             stageLabel: String,
-        ): Pair<Result<AiDeviceSpecDraft>, Int?> {
+        ): SpecAttemptOutcome {
             var lastHttpCode: Int? = null
+            var groundingDropped = false
+            var finalUsedGrounding = allowGrounding
             return try {
                 currentCoroutineContext().ensureActive()
                 onStageChange(stageLabel)
@@ -776,10 +784,14 @@ object GeminiSpecService {
                 currentCoroutineContext().ensureActive()
                 var notice: String? = null
 
-                if (allowGrounding && (response.statusCode == 429 || response.statusCode == 400)) {
-                    val firstCode = response.statusCode
-                    val firstApiErr = parseApiErrorDetail(response.body, cleanKey)
-                    val shortReason = firstApiErr.status.ifBlank { "HTTP $firstCode" }
+                if (AiGroundingFallbackPolicy.shouldFallbackWithoutGrounding(
+                        usedGrounding = allowGrounding,
+                        httpStatusCode = response.statusCode,
+                        errorBody = response.body,
+                    )
+                ) {
+                    groundingDropped = true
+                    finalUsedGrounding = false
                     onStageChange("検索なしで再取得しています…")
 
                     val fallbackPayload = buildPayloadForCategory(
@@ -799,7 +811,7 @@ object GeminiSpecService {
                     lastHttpCode = response.statusCode
                     currentCoroutineContext().ensureActive()
                     if (response.statusCode in 200..299) {
-                        notice = "検索補完が制限（HTTP $firstCode / $shortReason）のため、検索なしで取得しました"
+                        notice = AiGroundingFallbackPolicy.GROUNDING_FALLBACK_NOTICE
                     }
                 }
 
@@ -817,7 +829,11 @@ object GeminiSpecService {
                 onStageChange("スペックを整理しています…")
                 val textOutput = extractCandidateText(response.body)
                     ?: throw IllegalStateException("AIからの応答が空でした。別のモデルまたは手動入力をお試しください。")
-                val groundingSources = extractGroundingSources(response.body)
+                val groundingSources = if (finalUsedGrounding) {
+                    extractGroundingSources(response.body)
+                } else {
+                    emptyList()
+                }
 
                 val draft = parseSpecDraftJson(
                     rawText = textOutput,
@@ -828,44 +844,62 @@ object GeminiSpecService {
                     fallbackNotice = notice,
                     resolvedModelId = activeModel,
                 )
-                Result.success(draft) to response.statusCode
+                SpecAttemptOutcome(
+                    result = Result.success(draft),
+                    lastHttpCode = response.statusCode,
+                    groundingDropped = groundingDropped,
+                )
             } catch (ce: CancellationException) {
                 throw ce
             } catch (err: Throwable) {
                 val sanitized = sanitizeErrorText(err.message.orEmpty(), cleanKey)
-                Result.failure<AiDeviceSpecDraft>(
-                    IllegalStateException(
-                        sanitized.ifBlank { "AI通信エラー（${err::class.java.simpleName}）" },
+                SpecAttemptOutcome(
+                    result = Result.failure(
+                        IllegalStateException(
+                            sanitized.ifBlank { "AI通信エラー（${err::class.java.simpleName}）" },
+                        ),
                     ),
-                ) to lastHttpCode
+                    lastHttpCode = lastHttpCode,
+                    groundingDropped = groundingDropped,
+                )
             }
         }
 
-        val (firstResult, firstStatusCode) = attemptWithModel(
+        val firstOutcome = attemptWithModel(
             activeModel = cleanModel,
             allowGrounding = useGrounding,
             stageLabel = if (useGrounding) "Web検索でスペックを調査中…" else "スペックを取得しています…",
         )
-        if (firstResult.isSuccess) return@withContext firstResult
+        if (firstOutcome.result.isSuccess) return@withContext firstOutcome.result
 
-        val firstErrorMsg = firstResult.exceptionOrNull()?.message.orEmpty()
+        val firstErrorMsg = firstOutcome.result.exceptionOrNull()?.message.orEmpty()
         val canFallback = GeminiModelPolicy.shouldFallbackToFlashLite(
             currentModelId = cleanModel,
             fallbackModelId = cleanFallback,
-            httpStatusCode = firstStatusCode,
+            httpStatusCode = firstOutcome.lastHttpCode,
             errorMessage = firstErrorMsg,
-            isEmptyOrUnusableResponse = firstStatusCode in 200..299,
+            isEmptyOrUnusableResponse = firstOutcome.lastHttpCode in 200..299,
         )
-        if (!canFallback) return@withContext firstResult
+        if (!canFallback) return@withContext firstOutcome.result
 
-        val (retryResult, _) = attemptWithModel(
+        val allowGroundingOnFallback = AiGroundingFallbackPolicy.allowGroundingOnModelFallback(
+            initialGroundingRequested = useGrounding,
+            groundingAlreadyFailed = firstOutcome.groundingDropped,
+        )
+        val retryOutcome = attemptWithModel(
             activeModel = cleanFallback,
-            allowGrounding = useGrounding,
+            allowGrounding = allowGroundingOnFallback,
             stageLabel = "${GeminiModelPolicy.FALLBACK_DISPLAY_NAME} に切り替えて再取得中…",
         )
-        retryResult.map { draft ->
+        val combinedGroundingDropped = firstOutcome.groundingDropped || retryOutcome.groundingDropped
+        retryOutcome.result.map { draft ->
             draft.copy(
-                fallbackNotice = GeminiModelPolicy.formatFallbackNotice(cleanFallback),
+                groundingSources = if (combinedGroundingDropped) emptyList() else draft.groundingSources,
+                fallbackNotice = AiGroundingFallbackPolicy.composeFallbackNotice(
+                    groundingDropped = combinedGroundingDropped,
+                    switchedToFlashLite = true,
+                    fallbackModelId = cleanFallback,
+                ),
                 resolvedModelId = cleanFallback,
                 didFallbackToFlashLite = true,
             )

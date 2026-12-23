@@ -86,8 +86,8 @@ import com.amiami.gadgethub.ui.screens.HomeScreen
 import com.amiami.gadgethub.ui.screens.NewsScreen
 import com.amiami.gadgethub.ui.screens.OwnershipHistoryScreen
 import com.amiami.gadgethub.ui.screens.SettingsScreen
+import com.amiami.gadgethub.ui.screens.SharedGadgetImportSheet
 import com.amiami.gadgethub.ui.screens.StatisticsScreen
-import com.amiami.gadgethub.util.SharedGadgetPayload
 import kotlinx.coroutines.launch
 
 private sealed interface ActiveSurfaceRoute {
@@ -117,8 +117,6 @@ fun GadgetHubApp(
 
     var showReturnDateDialog by remember { mutableStateOf(false) }
     var showAiQuickAddSheet by remember { mutableStateOf(false) }
-    var pendingSharedAiPayload by remember { mutableStateOf<SharedGadgetPayload?>(null) }
-    var pendingSharedDisabledPayload by remember { mutableStateOf<SharedGadgetPayload?>(null) }
     var showDeviceEditor by remember { mutableStateOf(false) }
     var editingDevice by remember { mutableStateOf<DeviceEntity?>(null) }
     var newDeviceCategory by remember { mutableStateOf(DeviceCategory.SMARTPHONE) }
@@ -191,16 +189,9 @@ fun GadgetHubApp(
                     showReturnDateDialog = true
                 }
 
-                is AppNavigationEvent.OpenSharedAiQuickAdd -> {
-                    pendingSharedDisabledPayload = null
-                    pendingSharedAiPayload = navEvent.payload
-                    showAiQuickAddSheet = true
-                }
-
-                is AppNavigationEvent.OpenSharedAiDisabledPrompt -> {
-                    pendingSharedAiPayload = null
-                    pendingSharedDisabledPayload = navEvent.payload
-                }
+                is AppNavigationEvent.OpenSharedAiQuickAdd,
+                is AppNavigationEvent.OpenSharedAiDisabledPrompt,
+                -> Unit
 
                 AppNavigationEvent.OpenAppUpdateCheck -> {
                     autoOpenUpdateSheetTrigger++
@@ -355,6 +346,7 @@ fun GadgetHubApp(
 
                         is ActiveSurfaceRoute.About -> {
                             AboutScreen(
+                                updateChannel = uiState.settings.updateChannel,
                                 onBack = viewModel::closeAbout,
                                 onNotifyMessage = viewModel::showPlainMessage,
                                 modifier = Modifier.fillMaxSize(),
@@ -821,94 +813,42 @@ fun GadgetHubApp(
         )
     }
 
-    pendingSharedDisabledPayload?.let { sharedPayload ->
-        AlertDialog(
-            onDismissRequest = { pendingSharedDisabledPayload = null },
-            icon = {
-                Icon(
-                    imageVector = AppIcons.Share,
-                    contentDescription = null,
+    uiState.pendingSharedPayload?.let { sharedPayload ->
+        SharedGadgetImportSheet(
+            payload = sharedPayload,
+            aiEnabled = uiState.settings.aiEnabled,
+            hasGeminiApiKey = uiState.hasGeminiApiKey,
+            geminiGroundingEnabled = uiState.settings.geminiGroundingEnabled,
+            onFetchAiSpecDraft = { name, cat, hint, overrideGrounding, onStage, onComplete ->
+                viewModel.fetchAiSpecDraftWithHints(
+                    deviceName = name,
+                    targetCategory = cat,
+                    variantHint = hint,
+                    existingConstraints = "",
+                    overrideUseGrounding = overrideGrounding,
+                    onStage = onStage,
+                    onComplete = onComplete,
                 )
             },
-            title = { Text("共有内容を受け取りました") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "AI機能を有効にすると、共有したページや機種名からスペックを自動解析して追加できます。このまま手動で下書き入力することもできます。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            if (sharedPayload.suggestedQuery.isNotBlank()) {
-                                Text(
-                                    text = sharedPayload.suggestedQuery,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                )
-                            }
-                            if (!sharedPayload.url.isNullOrBlank()) {
-                                Text(
-                                    text = sharedPayload.url,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 2,
-                                )
-                            }
-                        }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                haptics.confirm()
-                                pendingSharedDisabledPayload = null
-                                editingDevice = DeviceEntity(
-                                    id = 0L,
-                                    name = sharedPayload.suggestedQuery,
-                                    freeMemo = sharedPayload.combinedMemo,
-                                )
-                                newDeviceCategory = DeviceCategory.SMARTPHONE
-                                newDeviceStatus = DeviceOwnershipStatus.OWNED
-                                editorStartInAiMode = false
-                                showDeviceEditor = true
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("shared_ai_off_manual_draft_button"),
-                        ) {
-                            Text("手動で追加（下書き入力）")
-                        }
-                        FilledTonalButton(
-                            onClick = {
-                                haptics.selectionTick()
-                                pendingSharedDisabledPayload = null
-                                viewModel.openSettings()
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("shared_ai_off_open_settings_button"),
-                        ) {
-                            Text("AI設定を開く")
-                        }
-                    }
-                }
+            onCancelAiFetch = viewModel::cancelEditorAiFetch,
+            onSaveDirect = { builtDevice ->
+                viewModel.saveDevice(builtDevice)
+                viewModel.clearPendingSharedPayload()
             },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(
-                    onClick = { pendingSharedDisabledPayload = null },
-                    modifier = Modifier.testTag("shared_ai_off_dismiss_button"),
-                ) {
-                    Text("閉じる")
-                }
+            onEditBeforeSave = { builtDevice ->
+                viewModel.clearPendingSharedPayload()
+                editingDevice = builtDevice
+                newDeviceCategory = builtDevice.categoryEnum
+                newDeviceStatus = builtDevice.statusEnum
+                editorStartInAiMode = false
+                showDeviceEditor = true
+            },
+            onOpenSettings = {
+                viewModel.clearPendingSharedPayload()
+                viewModel.openSettings()
+            },
+            onDismiss = {
+                viewModel.clearPendingSharedPayload()
             },
         )
     }
@@ -917,7 +857,6 @@ fun GadgetHubApp(
         AiQuickAddSheet(
             hasGeminiApiKey = uiState.hasGeminiApiKey,
             geminiGroundingEnabled = uiState.settings.geminiGroundingEnabled,
-            initialSharedPayload = pendingSharedAiPayload,
             onFetchAiSpecDraft = { name, cat, hint, onStage, onComplete ->
                 viewModel.fetchAiSpecDraftWithHints(
                     deviceName = name,
@@ -928,23 +867,31 @@ fun GadgetHubApp(
                     onComplete = onComplete,
                 )
             },
+            onFetchAiSpecDraftWithoutGrounding = { name, cat, hint, onStage, onComplete ->
+                viewModel.fetchAiSpecDraftWithHints(
+                    deviceName = name,
+                    targetCategory = cat,
+                    variantHint = hint,
+                    existingConstraints = "",
+                    overrideUseGrounding = false,
+                    onStage = onStage,
+                    onComplete = onComplete,
+                )
+            },
             onCancelAiFetch = viewModel::cancelEditorAiFetch,
             onOpenSettings = {
                 viewModel.cancelEditorAiFetch()
                 showAiQuickAddSheet = false
-                pendingSharedAiPayload = null
                 viewModel.openSettings()
             },
             onSaveDirect = { builtDevice ->
                 viewModel.cancelEditorAiFetch()
                 viewModel.saveDevice(builtDevice)
                 showAiQuickAddSheet = false
-                pendingSharedAiPayload = null
             },
             onEditBeforeSave = { builtDevice ->
                 viewModel.cancelEditorAiFetch()
                 showAiQuickAddSheet = false
-                pendingSharedAiPayload = null
                 editingDevice = builtDevice
                 newDeviceCategory = builtDevice.categoryEnum
                 newDeviceStatus = builtDevice.statusEnum
@@ -954,7 +901,6 @@ fun GadgetHubApp(
             onDismiss = {
                 viewModel.cancelEditorAiFetch()
                 showAiQuickAddSheet = false
-                pendingSharedAiPayload = null
             },
         )
     }

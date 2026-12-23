@@ -61,6 +61,7 @@ import com.amiami.gadgethub.BuildConfig
 import com.amiami.gadgethub.R
 import com.amiami.gadgethub.data.AppUpdateService
 import com.amiami.gadgethub.data.AppVersionComparator
+import com.amiami.gadgethub.data.UpdateChannel
 import com.amiami.gadgethub.ui.components.ExpressiveSectionLabel
 import com.amiami.gadgethub.ui.components.ExpressiveSettingsRow
 import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
@@ -102,6 +103,11 @@ private val OpenSourceNotices = listOf(
         detail = "端末内データベース・設定永続化・バックグラウンド定期通知",
     ),
     OpenSourceLibraryNotice(
+        name = "AndroidX AppFunctions",
+        license = "Apache License 2.0",
+        detail = "Android 16以降のオンデバイス連携インターフェース",
+    ),
+    OpenSourceLibraryNotice(
         name = "Kotlin & Kotlinx Coroutines",
         license = "Apache License 2.0",
         detail = "言語ランタイム・非同期処理",
@@ -118,125 +124,151 @@ private val OpenSourceNotices = listOf(
     ),
 )
 
-private data class ChangelogReleaseEntry(
+data class ChangelogReleaseEntry(
     val versionTag: String,
     val title: String,
-    val isLatest: Boolean,
     val highlights: List<String>,
+    val isPrerelease: Boolean = AppVersionComparator.isPrereleaseVersion(versionTag),
+    val isLatest: Boolean = false,
 )
 
-private val AppChangelogEntries = listOf(
-    ChangelogReleaseEntry(
-        versionTag = "v2.2-beta2",
-        title = "更新チャンネル2択UI・ローカル通知3種・ライブ更新進捗・Bluetooth接続ログ対応",
-        isLatest = true,
-        highlights = listOf(
-            "更新チャンネルを「正式版 / ベータ版」の2択UIへ刷新し、ベータ版から正式版へ切り替えた際の仕様案内とまるごとZIPバックアップ導線を追加",
-            "設定に「通知」セクションを新設し、アプリ更新通知（WorkManager定期確認）・返却予定日リマインダー（30日前／7日前／前日）・イヤホン＆ウォッチ接続／低バッテリー（20%以下）通知を追加",
-            "更新APKのダウンロードおよびまるごとZIPバックアップ・復元の進行状況をステータスバー通知へ表示し、Android 16以降の Live Updates（ProgressStyle）と Android 7.0〜15 フォールバックの両方に対応",
-            "イヤホン・スマートウォッチ限定のBluetooth機器紐づけ（CompanionDeviceManager対応）を追加し、端末内ローカルの接続ログ・全体の電池残量キャッシュ・よく使う機器の統計表示に対応",
+object AboutChangelogCatalog {
+    val allEntries: List<ChangelogReleaseEntry> = listOf(
+        ChangelogReleaseEntry(
+            versionTag = "v2.2-beta3",
+            title = "共有取り込み専用UI・検索上限フォールバック・編集復帰修正・M3 1.5.0＆AppFunctions対応",
+            isPrerelease = true,
+            highlights = listOf(
+                "共有シート受信時の「共有ページの情報を確認しています…」が終わらない不具合を修正し、タイムアウト制御・スキップボタン・専用プレビュー付きの取り込みUIを新設",
+                "AI機能のGoogle検索グラウンディングで上限（HTTP 429 / RESOURCE_EXHAUSTED）や非対応エラーが出た際に検索なしで1回だけ自動フォールバックし、エラー案内と「検索なしで再試行」を追加",
+                "編集画面で破棄確認ダイアログから「編集を続ける」を選んだ際に編集画面が消えてしまう不具合を根本修正",
+                "更新履歴を現在の更新チャンネル（正式版 / ベータ版）に合わせて自動フィルタリング表示（ベータ項目にはBetaバッジを表示）",
+                "Compose Material 3 1.5.0 の最新コンポーネント（ScrollField・SplitButtonLayout・ChipShapes・接続型入力スタイル）と AndroidX AppFunctions 1.0.0 連携に対応",
+            ),
         ),
-    ),
-    ChangelogReleaseEntry(
-        versionTag = "v2.2-beta1",
-        title = "Betaチャンネル配信・共有シート追加・クイック設定タイル・予測型戻るジェスチャー対応",
-        isLatest = false,
-        highlights = listOf(
-            "設定のアプリ更新セクションに「ベータ版アップデートを受け取る」トグルを追加し、安定版／ベータ版の配布チャンネル切替と SemVer プレリリース比較（alpha / beta / rc）に対応",
-            "Chrome・Amazon・X などの共有シートからURLやテキストを受け取り、AI自動解析プレビューまたは手動下書きへスムーズに端末登録できる機能を追加",
-            "Android クイック設定パネルに「ニュース」「比較」「AIに質問」の3種類のタイルを追加し、Android 13以降では設定画面からワンタップ追加に対応",
-            "Android 14以降の予測型戻るジェスチャー（Predictive Back）に対応し、画面端スワイプに連動した滑らかな戻るプレビューと省モーション配慮を実装",
+        ChangelogReleaseEntry(
+            versionTag = "v2.2-beta2",
+            title = "更新チャンネル2択UI・ローカル通知3種・ライブ更新進捗・Bluetooth接続ログ対応",
+            isPrerelease = true,
+            highlights = listOf(
+                "更新チャンネルを「正式版 / ベータ版」の2択UIへ刷新し、ベータ版から正式版へ切り替えた際の仕様案内とまるごとZIPバックアップ導線を追加",
+                "設定に「通知」セクションを新設し、アプリ更新通知（WorkManager定期確認）・返却予定日リマインダー（30日前／7日前／前日）・イヤホン＆ウォッチ接続／低バッテリー（20%以下）通知を追加",
+                "更新APKのダウンロードおよびまるごとZIPバックアップ・復元の進行状況をステータスバー通知へ表示し、Android 16以降の Live Updates（ProgressStyle）と Android 7.0〜15 フォールバックの両方に対応",
+                "イヤホン・スマートウォッチ限定のBluetooth機器紐づけ（CompanionDeviceManager対応）を追加し、端末内ローカルの接続ログ・全体の電池残量キャッシュ・よく使う機器の統計表示に対応",
+            ),
         ),
-    ),
-    ChangelogReleaseEntry(
-        versionTag = "v2.1",
-        title = "UI・アニメーション・AIモデル管理・SNS画像書き出しの全面ブラッシュアップ",
-        isLatest = false,
-        highlights = listOf(
-            "RSS配信元の管理を専用シート（追加・編集・カテゴリ・並び替え・初期リセット）へ集約し、ニュース画面の右上にも配信元ボタンを追加",
-            "AIチャットの思考中ドットアニメーションを滑らかな60fps連続描画へ刷新し、架空のダミー思考文言を廃止して実際のAPI応答のみを表示",
-            "Geminiモデル一覧を ListModels API から動的取得・ランク付け・キャッシュする方式へ刷新し、混雑・上限・404時に自動で 3.5 Flash-Lite へ1回だけフォールバックする機能を追加",
-            "SNSシェア用画像書き出しを4スタイル（標準 / Nothing OS / ColorOS 17 / HyperOS）それぞれ専用レイアウトへ完全再現し、ColorOSカスタム背景にも対応",
-            "デバイス詳細4スタイルで切り抜き写真・イラストの背後に薄い四角い枠が出る不具合を修正",
-            "全画面のAIロゴ重複を解消し、比較画面の「AIで追加」シートをプレビュー確認・PC構成候補選択・詳細エラー案内付きのM3Eデザインへ刷新",
-            "端末追加・編集画面のAI入力を上部折りたたみバーへ整理し、「基本情報」をすっきり見やすく刷新（型番・役割・カラーは折りたたみへ整理）",
-            "スカロップ変形プルリフレッシュやクイックアクションの押下シェイプ変形など、Android 7.0+・省モーション対応のM3Eマイクロインタラクションを全画面へ導入",
+        ChangelogReleaseEntry(
+            versionTag = "v2.2-beta1",
+            title = "Betaチャンネル配信・共有シート追加・クイック設定タイル・予測型戻るジェスチャー対応",
+            isPrerelease = true,
+            highlights = listOf(
+                "設定のアプリ更新セクションに「ベータ版アップデートを受け取る」トグルを追加し、安定版／ベータ版の配布チャンネル切替と SemVer プレリリース比較（alpha / beta / rc）に対応",
+                "Chrome・Amazon・X などの共有シートからURLやテキストを受け取り、AI自動解析プレビューまたは手動下書きへスムーズに端末登録できる機能を追加",
+                "Android クイック設定パネルに「ニュース」「比較」「AIに質問」の3種類のタイルを追加し、Android 13以降では設定画面からワンタップ追加に対応",
+                "Android 14以降の予測型戻るジェスチャー（Predictive Back）に対応し、画面端スワイプに連動した滑らかな戻るプレビューと省モーション配慮を実装",
+            ),
         ),
-    ),
-    ChangelogReleaseEntry(
-        versionTag = "v2.0",
-        title = "イヤホン・スマートウォッチ・パソコン対応＆全画面アイコン・UI総仕上げ",
-        isLatest = false,
-        highlights = listOf(
-            "スマートフォン・タブレットに加えて「イヤホン／ヘッドホン」「スマートウォッチ」「パソコン（ノート・デスクトップ・ミニPC）」の3カテゴリを本格サポート",
-            "カテゴリ専用のスペック表示・比較表・AIスペック取得・カスタム端末イラスト（イヤホン・ウォッチ・PC各タイプ）を全面追加",
-            "全画面のアイコンを公式 Material Symbols Rounded（52種補完・差し替え・重複整理）へ統一し、AIスパークル装飾の重複を解消",
-            "4種のデバイス詳細スタイル（標準 / Nothing OS / ColorOS 17 / HyperOS）のトップバー・操作導線・アイコン付きスペック行・画像タップメニューを洗練",
-            "「不足項目をAIで補完」が補完後に消えない不具合をカテゴリ別の必須項目判定と補完済み記録で根本修正し、控えめなチップUIへ刷新",
-            "AI追加シートの閉じるボタン表示を修正し、HTTP 503/429/401/403/404 等の分かりやすい日本語エラーガイドとAI設定ショートカットを追加",
-            "背景切り抜きエディタを透過チェッカー初期表示・オフホワイト検出強化・白縁除去・「閉じた白い隙間も透過」・「タップして透過（Undo対応）」へ高精度化",
+        ChangelogReleaseEntry(
+            versionTag = "v2.1",
+            title = "UI・アニメーション・AIモデル管理・SNS画像書き出しの全面ブラッシュアップ",
+            isPrerelease = false,
+            highlights = listOf(
+                "RSS配信元の管理を専用シート（追加・編集・カテゴリ・並び替え・初期リセット）へ集約し、ニュース画面の右上にも配信元ボタンを追加",
+                "AIチャットの思考中ドットアニメーションを滑らかな60fps連続描画へ刷新し、架空のダミー思考文言を廃止して実際のAPI応答のみを表示",
+                "Geminiモデル一覧を ListModels API から動的取得・ランク付け・キャッシュする方式へ刷新し、混雑・上限・404時に自動で 3.5 Flash-Lite へ1回だけフォールバックする機能を追加",
+                "SNSシェア用画像書き出しを4スタイル（標準 / Nothing OS / ColorOS 17 / HyperOS）それぞれ専用レイアウトへ完全再現し、ColorOSカスタム背景にも対応",
+                "デバイス詳細4スタイルで切り抜き写真・イラストの背後に薄い四角い枠が出る不具合を修正",
+                "全画面のAIロゴ重複を解消し、比較画面の「AIで追加」シートをプレビュー確認・PC構成候補選択・詳細エラー案内付きのM3Eデザインへ刷新",
+                "端末追加・編集画面のAI入力を上部折りたたみバーへ整理し、「基本情報」をすっきり見やすく刷新（型番・役割・カラーは折りたたみへ整理）",
+                "スカロップ変形プルリフレッシュやクイックアクションの押下シェイプ変形など、Android 7.0+・省モーション対応のM3Eマイクロインタラクションを全画面へ導入",
+            ),
         ),
-    ),
-    ChangelogReleaseEntry(
-        versionTag = "v1.4",
-        title = "ウィジェット完全修正＆M3E刷新・ニュース内Web表示・M3E UI統一",
-        isLatest = false,
-        highlights = listOf(
-            "ウィジェットのサイズ変更時に中身が消える不具合・＋ボタンの見切れ・「持ってるデバイス」選択が反映されない不具合を根本修正",
-            "3種類のホーム画面ウィジェットを Material 3 Expressive 二層トーナル Bento デザインへ全面刷新し、未入力項目を自動非表示に最適化",
-            "アプリアイコン長押しショートカット（4種）とウィジェット内アイコンをすべて公式 Material Symbols Rounded に統一",
-            "ニュース記事をアプリ内でそのまま読める安全な WebView 表示を追加（リーダー表示⇔Web表示のワンタップ切替・ページ内戻る対応）",
-            "全画面の上部バーアイコンをAndroid設定風の円形背景付きボタンに統一し、一覧タブの＋ボタンを角丸四角形⇔円のモーフィングFABへ刷新",
-            "ホーム画面の右上統計ボタンを4連クイックアクションへ統合し、すっきりとしたヘッダー構成に整理",
+        ChangelogReleaseEntry(
+            versionTag = "v2.0",
+            title = "イヤホン・スマートウォッチ・パソコン対応＆全画面アイコン・UI総仕上げ",
+            isPrerelease = false,
+            highlights = listOf(
+                "スマートフォン・タブレットに加えて「イヤホン／ヘッドホン」「スマートウォッチ」「パソコン（ノート・デスクトップ・ミニPC）」の3カテゴリを本格サポート",
+                "カテゴリ専用のスペック表示・比較表・AIスペック取得・カスタム端末イラスト（イヤホン・ウォッチ・PC各タイプ）を全面追加",
+                "全画面のアイコンを公式 Material Symbols Rounded（52種補完・差し替え・重複整理）へ統一し、AIスパークル装飾の重複を解消",
+                "4種のデバイス詳細スタイル（標準 / Nothing OS / ColorOS 17 / HyperOS）のトップバー・操作導線・アイコン付きスペック行・画像タップメニューを洗練",
+                "「不足項目をAIで補完」が補完後に消えない不具合をカテゴリ別の必須項目判定と補完済み記録で根本修正し、控えめなチップUIへ刷新",
+                "AI追加シートの閉じるボタン表示を修正し、HTTP 503/429/401/403/404 等の分かりやすい日本語エラーガイドとAI設定ショートカットを追加",
+                "背景切り抜きエディタを透過チェッカー初期表示・オフホワイト検出強化・白縁除去・「閉じた白い隙間も透過」・「タップして透過（Undo対応）」へ高精度化",
+            ),
         ),
-    ),
-    ChangelogReleaseEntry(
-        versionTag = "v1.3",
-        title = "SNS画像書き出し・ウィジェット・統計・ショートカット・ZIP復元",
-        isLatest = false,
-        highlights = listOf(
-            "4種類の詳細スタイル・比較表を高解像度PNGで保存＆共有できる「SNSシェア用画像書き出し」を追加（プライバシー項目は初期OFF）",
-            "Material 3 Expressive デザインのホーム画面ウィジェットを3種追加（返却カウントダウン／端末ミニスペック／スクロール対応 所持スマホ一覧）",
-            "メーカー別ドーナツグラフ・SoC勢力図・年別購入/回収グラフ・最長相棒ランキングをまとめた「ガジェット統計ダッシュボード」を新設",
-            "アプリアイコン長押しの動的ショートカットに対応（ニュース・比較・追加・AI、AI機能OFF時は即時非表示）",
-            "端末写真・背景・チャット画像も含めて1ファイルに保存できる「まるごとZIPバックアップ＆安全な復元」を追加（APIキーは常に除外）",
+        ChangelogReleaseEntry(
+            versionTag = "v1.4",
+            title = "ウィジェット完全修正＆M3E刷新・ニュース内Web表示・M3E UI統一",
+            isPrerelease = false,
+            highlights = listOf(
+                "ウィジェットのサイズ変更時に中身が消える不具合・＋ボタンの見切れ・「持ってるデバイス」選択が反映されない不具合を根本修正",
+                "3種類のホーム画面ウィジェットを Material 3 Expressive 二層トーナル Bento デザインへ全面刷新し、未入力項目を自動非表示に最適化",
+                "アプリアイコン長押しショートカット（4種）とウィジェット内アイコンをすべて公式 Material Symbols Rounded に統一",
+                "ニュース記事をアプリ内でそのまま読める安全な WebView 表示を追加（リーダー表示⇔Web表示のワンタップ切替・ページ内戻る対応）",
+                "全画面の上部バーアイコンをAndroid設定風の円形背景付きボタンに統一し、一覧タブの＋ボタンを角丸四角形⇔円のモーフィングFABへ刷新",
+                "ホーム画面の右上統計ボタンを4連クイックアクションへ統合し、すっきりとしたヘッダー構成に整理",
+            ),
         ),
-    ),
-    ChangelogReleaseEntry(
-        versionTag = "v1.2",
-        title = "Android 7.0最適化・端末イラスト・エディタ刷新",
-        isLatest = false,
-        highlights = listOf(
-            "ランチャーアイコン（通常・モノクロ）のサイズと余白を最適化し、丸型マスクでの見切れを解消",
-            "Android 7.0（API 24）および低スペック端末向けの画像キャッシュ・描画・非同期処理を最適化",
-            "軽量ベクター描画の「端末イラストプリセット」作成・カスタマイズ機能を追加（JSONバックアップ対応）",
-            "端末追加・編集画面を Material 3 Expressive 準拠のカード構成・固定ヘッダーへ刷新",
-            "端末一覧の＋メニューを整理し、「このアプリについて」に更新履歴を追加",
+        ChangelogReleaseEntry(
+            versionTag = "v1.3",
+            title = "SNS画像書き出し・ウィジェット・統計・ショートカット・ZIP復元",
+            isPrerelease = false,
+            highlights = listOf(
+                "4種類の詳細スタイル・比較表を高解像度PNGで保存＆共有できる「SNSシェア用画像書き出し」を追加（プライバシー項目は初期OFF）",
+                "Material 3 Expressive デザインのホーム画面ウィジェットを3種追加（返却カウントダウン／端末ミニスペック／スクロール対応 所持スマホ一覧）",
+                "メーカー別ドーナツグラフ・SoC勢力図・年別購入/回収グラフ・最長相棒ランキングをまとめた「ガジェット統計ダッシュボード」を新設",
+                "アプリアイコン長押しの動的ショートカットに対応（ニュース・比較・追加・AI、AI機能OFF時は即時非表示）",
+                "端末写真・背景・チャット画像も含めて1ファイルに保存できる「まるごとZIPバックアップ＆安全な復元」を追加（APIキーは常に除外）",
+            ),
         ),
-    ),
-    ChangelogReleaseEntry(
-        versionTag = "v1.1",
-        title = "返却カウントダウン設定・About画面新設",
-        isLatest = false,
-        highlights = listOf(
-            "ホーム画面の返却予定日カウントダウン表示をON/OFF切り替え可能に改善",
-            "「このアプリについて」画面を新設し、プライバシー・免責事項・ライセンス情報を整理",
-            "リリースビルド向けのアイコン精度と自動アップデート安定性を向上",
+        ChangelogReleaseEntry(
+            versionTag = "v1.2",
+            title = "Android 7.0最適化・端末イラスト・エディタ刷新",
+            isPrerelease = false,
+            highlights = listOf(
+                "ランチャーアイコン（通常・モノクロ）のサイズと余白を最適化し、丸型マスクでの見切れを解消",
+                "Android 7.0（API 24）および低スペック端末向けの画像キャッシュ・描画・非同期処理を最適化",
+                "軽量ベクター描画の「端末イラストプリセット」作成・カスタマイズ機能を追加（JSONバックアップ対応）",
+                "端末追加・編集画面を Material 3 Expressive 準拠のカード構成・固定ヘッダーへ刷新",
+                "端末一覧の＋メニューを整理し、「このアプリについて」に更新履歴を追加",
+            ),
         ),
-    ),
-    ChangelogReleaseEntry(
-        versionTag = "v1.0",
-        title = "初回リリース",
-        isLatest = false,
-        highlights = listOf(
-            "端末管理・4種のデバイス詳細スタイル・比較・持ち物履歴・RSSニュース・AI質問/スペック補完・JSONバックアップ・GitHub Releases 自動アップデートを搭載",
+        ChangelogReleaseEntry(
+            versionTag = "v1.1",
+            title = "返却カウントダウン設定・About画面新設",
+            isPrerelease = false,
+            highlights = listOf(
+                "ホーム画面の返却予定日カウントダウン表示をON/OFF切り替え可能に改善",
+                "「このアプリについて」画面を新設し、プライバシー・免責事項・ライセンス情報を整理",
+                "リリースビルド向けのアイコン精度と自動アップデート安定性を向上",
+            ),
         ),
-    ),
-)
+        ChangelogReleaseEntry(
+            versionTag = "v1.0",
+            title = "初回リリース",
+            isPrerelease = false,
+            highlights = listOf(
+                "端末管理・4種のデバイス詳細スタイル・比較・持ち物履歴・RSSニュース・AI質問/スペック補完・JSONバックアップ・GitHub Releases 自動アップデートを搭載",
+            ),
+        ),
+    )
+
+    fun filterForChannel(channel: UpdateChannel): List<ChangelogReleaseEntry> {
+        val visible = when (channel) {
+            UpdateChannel.STABLE -> allEntries.filterNot { it.isPrerelease }
+            UpdateChannel.BETA -> allEntries
+        }
+        return visible.mapIndexed { index, entry ->
+            entry.copy(isLatest = index == 0)
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AboutScreen(
+    updateChannel: UpdateChannel = UpdateChannel.STABLE,
     onBack: () -> Unit,
     onNotifyMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -249,6 +281,9 @@ fun AboutScreen(
     val appName = stringResource(id = R.string.app_name)
     val versionDisplay = AppVersionComparator.formatDisplayVersion(BuildConfig.VERSION_NAME)
     val buildNumber = BuildConfig.VERSION_CODE
+    val visibleChangelogEntries = remember(updateChannel) {
+        AboutChangelogCatalog.filterForChannel(updateChannel)
+    }
 
     val openExternalUrl: (String) -> Unit = { url ->
         haptics.selectionTick()
@@ -323,10 +358,11 @@ fun AboutScreen(
                     )
                 }
 
-                // 1.5 更新履歴 (Changelog)
+                // 1.5 更新履歴 (Changelog - filtered by current UpdateChannel)
                 item(key = "about_changelog", contentType = "changelog") {
                     AboutChangelogSection(
-                        entries = AppChangelogEntries,
+                        entries = visibleChangelogEntries,
+                        updateChannel = updateChannel,
                         onToggleHaptic = { haptics.selectionTick() },
                     )
                 }
@@ -685,14 +721,43 @@ private fun AboutInfoSegmentCard(
 @Composable
 private fun AboutChangelogSection(
     entries: List<ChangelogReleaseEntry>,
+    updateChannel: UpdateChannel,
     onToggleHaptic: () -> Unit,
 ) {
-    var expandedVersions by remember {
+    var expandedVersions by remember(updateChannel) {
         mutableStateOf(entries.filter { it.isLatest }.map { it.versionTag }.toSet())
     }
 
     Column(modifier = Modifier.testTag("about_changelog_section")) {
-        ExpressiveSectionLabel("更新履歴")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            ExpressiveSectionLabel("更新履歴")
+            Surface(
+                shape = CircleShape,
+                color = if (updateChannel == UpdateChannel.BETA) {
+                    MaterialTheme.colorScheme.tertiaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                modifier = Modifier
+                    .padding(end = 4.dp, bottom = 6.dp)
+                    .testTag("about_changelog_channel_pill"),
+            ) {
+                Text(
+                    text = if (updateChannel == UpdateChannel.BETA) "ベータ版含む" else "正式版のみ",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = if (updateChannel == UpdateChannel.BETA) {
+                        MaterialTheme.colorScheme.onTertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                )
+            }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             entries.forEachIndexed { index, entry ->
                 val isExpanded = entry.versionTag in expandedVersions
@@ -709,7 +774,7 @@ private fun AboutChangelogSection(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("about_changelog_${entry.versionTag.replace('.', '_')}"),
+                        .testTag("about_changelog_${entry.versionTag.replace('.', '_').replace('-', '_')}"),
                 ) {
                     Column(
                         modifier = Modifier
@@ -720,7 +785,7 @@ private fun AboutChangelogSection(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Box(
                                 modifier = Modifier
@@ -746,6 +811,23 @@ private fun AboutChangelogSection(
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     },
                                 )
+                            }
+                            if (entry.isPrerelease) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                                        .testTag("about_changelog_beta_badge_${entry.versionTag.replace('.', '_').replace('-', '_')}"),
+                                ) {
+                                    Text(
+                                        text = "Beta",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                }
                             }
                             if (entry.isLatest) {
                                 Box(

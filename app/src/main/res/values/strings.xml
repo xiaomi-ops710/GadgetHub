@@ -26,4 +26,5 @@
     <string name="tile_news_label">ニュース</string>
     <string name="tile_compare_label">比較</string>
     <string name="tile_ai_label">AIに質問</string>
+    <string name="app_functions_display_description">登録済みガジェット（スマホ・タブレット・イヤホン・スマートウォッチ・パソコン）の検索、主要スペック参照、比較・ニュース・AIチャット画面への安全な遷移を提供します。</string>
 </resources>

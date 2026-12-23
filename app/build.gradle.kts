@@ -16,8 +16,8 @@ android {
     applicationId = "com.amiami.gadgethub"
     minSdk = 24
     targetSdk = 37
-    versionCode = 9
-    versionName = "2.2-beta2"
+    versionCode = 10
+    versionName = "2.2-beta3"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -87,6 +87,7 @@ dependencies {
   // implementation(platform(libs.firebase.bom))
   // implementation(libs.accompanist.permissions)
   implementation(libs.androidx.activity.compose)
+  implementation(libs.androidx.appfunctions)
   // implementation(libs.androidx.camera.camera2)
   // implementation(libs.androidx.camera.core)
   // implementation(libs.androidx.camera.lifecycle)
@@ -143,5 +144,6 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
+  "ksp"(libs.androidx.appfunctions.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
 }

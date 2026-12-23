@@ -44,18 +44,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,6 +98,7 @@ import com.amiami.gadgethub.ui.components.CompanionStatusPill
 import com.amiami.gadgethub.ui.components.DeviceIllustrationBuilderSheet
 import com.amiami.gadgethub.ui.components.ExpressiveConnectedButtonGroup
 import com.amiami.gadgethub.ui.components.ExpressiveFilterChip
+import com.amiami.gadgethub.ui.components.ExpressiveScrollField
 import com.amiami.gadgethub.ui.components.ExpressiveSuccessCheckBadge
 import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
 import com.amiami.gadgethub.ui.components.ExpressiveSwitch
@@ -121,6 +125,50 @@ private val QuickFeatureTags = listOf("#eSIM", "#おサイフ", "#防水", "#急
 private val QuickAudioFeatureTags = listOf("#LDAC", "#マルチポイント", "#ノイキャン", "#外音取り込み", "#有線対応")
 private val QuickWatchFeatureTags = listOf("#Suica対応", "#デュアルGPS", "#AOD常時表示", "#5ATM防水", "#LTE対応")
 private val QuickPcFeatureTags = listOf("#USB4", "#Thunderbolt", "#WiFi7", "#2.5GbE", "#メモリ換装済", "#静音")
+
+enum class EditorDismissAction {
+    DISMISS_IMMEDIATELY,
+    SHOW_DISCARD_CONFIRM,
+}
+
+data class EditorDismissUiState(
+    val showDiscardConfirm: Boolean = false,
+    val shouldReopenSheet: Boolean = false,
+    val dismissed: Boolean = false,
+)
+
+/**
+ * Pure state-transition guard for [DeviceEditorSheet] close/discard confirmation.
+ * Ensures swiping down or dismissing with unsaved changes blocks hiding the sheet and that
+ * tapping "編集を続ける" reliably restores visibility if the sheet state was already hidden.
+ */
+object EditorDismissGuard {
+    fun onDismissRequested(hasUnsavedChanges: Boolean): EditorDismissAction =
+        if (hasUnsavedChanges) {
+            EditorDismissAction.SHOW_DISCARD_CONFIRM
+        } else {
+            EditorDismissAction.DISMISS_IMMEDIATELY
+        }
+
+    fun allowSheetStateTransitionToHidden(
+        hasUnsavedChanges: Boolean,
+        isClosingConfirmed: Boolean,
+    ): Boolean = isClosingConfirmed || !hasUnsavedChanges
+
+    fun onContinueEditing(sheetCurrentlyVisible: Boolean): EditorDismissUiState =
+        EditorDismissUiState(
+            showDiscardConfirm = false,
+            shouldReopenSheet = !sheetCurrentlyVisible,
+            dismissed = false,
+        )
+
+    fun onConfirmDiscard(): EditorDismissUiState =
+        EditorDismissUiState(
+            showDiscardConfirm = false,
+            shouldReopenSheet = false,
+            dismissed = true,
+        )
+}
 
 @OptIn(
     ExperimentalMaterial3Api::class,
@@ -153,7 +201,6 @@ fun DeviceEditorSheet(
     onDismiss: () -> Unit,
     onSave: (DeviceEntity) -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isEditing = initialDevice != null && initialDevice.id > 0L
     var showBluetoothLinkSheet by remember { mutableStateOf(false) }
     val haptics = rememberAppHaptics()
@@ -357,18 +404,70 @@ fun DeviceEditorSheet(
         }
     }
 
+    var isClosingConfirmed by remember { mutableStateOf(false) }
+    val hasUnsavedChangesLatest by rememberUpdatedState(hasUnsavedChanges)
+    val isClosingConfirmedLatest by rememberUpdatedState(isClosingConfirmed)
+
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { targetValue ->
+            if (targetValue == SheetValue.Hidden) {
+                val allowed = EditorDismissGuard.allowSheetStateTransitionToHidden(
+                    hasUnsavedChanges = hasUnsavedChangesLatest,
+                    isClosingConfirmed = isClosingConfirmedLatest,
+                )
+                if (!allowed) {
+                    showDiscardConfirm = true
+                }
+                allowed
+            } else {
+                true
+            }
+        },
+    )
+
     val cancelAiAutoFill: () -> Unit = {
         activeAiToken += 1L
         isFetchingAi = false
         onCancelAiSpecDraft()
     }
 
+    val confirmAndDismiss: () -> Unit = {
+        val next = EditorDismissGuard.onConfirmDiscard()
+        showDiscardConfirm = next.showDiscardConfirm
+        isClosingConfirmed = next.dismissed
+        cancelAiAutoFill()
+        onDismiss()
+    }
+
+    val continueEditing: () -> Unit = {
+        haptics.selectionTick()
+        val next = EditorDismissGuard.onContinueEditing(sheetCurrentlyVisible = sheetState.isVisible)
+        showDiscardConfirm = next.showDiscardConfirm
+        if (next.shouldReopenSheet) {
+            scope.launch {
+                runCatching { sheetState.show() }
+            }
+        }
+    }
+
     val requestClose: () -> Unit = {
-        if (hasUnsavedChanges) {
-            showDiscardConfirm = true
-        } else {
-            cancelAiAutoFill()
-            onDismiss()
+        when (EditorDismissGuard.onDismissRequested(hasUnsavedChangesLatest)) {
+            EditorDismissAction.SHOW_DISCARD_CONFIRM -> {
+                showDiscardConfirm = true
+            }
+            EditorDismissAction.DISMISS_IMMEDIATELY -> {
+                confirmAndDismiss()
+            }
+        }
+    }
+
+    // Belt-and-suspenders recovery: if the discard dialog closes without confirming discard
+    // while the underlying ModalBottomSheet transitioned to Hidden (e.g., via back press/scrim),
+    // immediately restore the sheet so the edit screen stays open.
+    LaunchedEffect(showDiscardConfirm, sheetState.currentValue, isClosingConfirmed) {
+        if (!showDiscardConfirm && !isClosingConfirmed && sheetState.currentValue == SheetValue.Hidden) {
+            runCatching { sheetState.show() }
         }
     }
 
@@ -378,6 +477,7 @@ fun DeviceEditorSheet(
             nameTouched = true
             haptics.reject()
         } else {
+            isClosingConfirmed = true
             haptics.confirm()
             val isPast = ownershipStatus == DeviceOwnershipStatus.PAST
             val encodedCategorySpecs = when (category) {
@@ -1257,13 +1357,12 @@ fun DeviceEditorSheet(
                         }
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(manufacturerPresets) { preset ->
-                                FilterChip(
+                                ExpressiveFilterChip(
                                     selected = manufacturer.equals(preset, ignoreCase = true),
                                     onClick = {
-                                        haptics.selectionTick()
                                         manufacturer = if (manufacturer.equals(preset, ignoreCase = true)) "" else preset
                                     },
-                                    label = { Text(preset) },
+                                    label = preset,
                                 )
                             }
                         }
@@ -1595,12 +1694,32 @@ fun DeviceEditorSheet(
                     iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
                     iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val leadingFieldShape = RoundedCornerShape(
+                        topStart = 18.dp,
+                        bottomStart = 18.dp,
+                        topEnd = 6.dp,
+                        bottomEnd = 6.dp,
+                    )
+                    val trailingFieldShape = RoundedCornerShape(
+                        topStart = 6.dp,
+                        bottomStart = 6.dp,
+                        topEnd = 18.dp,
+                        bottomEnd = 18.dp,
+                    )
+                    var showUsageMonthsWheel by remember { mutableStateOf(false) }
+                    val usageMonthOptions = remember {
+                        listOf("自動") + (1..60).map { "${it}か月" }
+                    }
+                    val parsedMonthsIndex = (EffectiveCostCalculator.parseOptionalMonths(usageMonthsText) ?: 0)
+                        .coerceIn(0, 60)
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         OutlinedTextField(
                             value = purchasePriceText,
                             onValueChange = { purchasePriceText = it },
                             label = { Text("購入価格（円）") },
                             placeholder = { Text("例: 100000") },
+                            shape = leadingFieldShape,
                             keyboardOptions = nextNumberOptions,
                             singleLine = true,
                             modifier = Modifier
@@ -1612,6 +1731,7 @@ fun DeviceEditorSheet(
                             onValueChange = { resalePriceText = it },
                             label = { Text("売却・下取り額") },
                             placeholder = { Text("例: 50000") },
+                            shape = trailingFieldShape,
                             keyboardOptions = nextNumberOptions,
                             singleLine = true,
                             modifier = Modifier
@@ -1620,12 +1740,13 @@ fun DeviceEditorSheet(
                         )
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         OutlinedTextField(
                             value = purchaseDate,
                             onValueChange = { purchaseDate = it },
                             label = { Text("購入時期") },
                             placeholder = { Text("例: YYYY-MM") },
+                            shape = leadingFieldShape,
                             keyboardOptions = nextTextOptions,
                             singleLine = true,
                             modifier = Modifier
@@ -1645,11 +1766,44 @@ fun DeviceEditorSheet(
                                     },
                                 )
                             },
+                            shape = trailingFieldShape,
                             keyboardOptions = nextNumberOptions,
                             singleLine = true,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("editor_usage_months_input"),
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "使用月数をスクロールホイールで選択",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        ExpressiveFilterChip(
+                            selected = showUsageMonthsWheel,
+                            onClick = { showUsageMonthsWheel = !showUsageMonthsWheel },
+                            label = if (showUsageMonthsWheel) "ホイールを閉じる" else "ホイールで選ぶ",
+                            modifier = Modifier.testTag("editor_usage_months_wheel_toggle"),
+                        )
+                    }
+
+                    AnimatedVisibility(visible = showUsageMonthsWheel) {
+                        ExpressiveScrollField(
+                            label = "使用月数",
+                            options = usageMonthOptions,
+                            selectedIndex = parsedMonthsIndex,
+                            onSelectedIndexChange = { nextIdx ->
+                                usageMonthsText = if (nextIdx <= 0) "" else nextIdx.toString()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("editor_usage_months_scroll_field"),
                         )
                     }
 
@@ -2167,16 +2321,14 @@ fun DeviceEditorSheet(
 
     if (showDiscardConfirm) {
         AlertDialog(
-            onDismissRequest = { showDiscardConfirm = false },
+            onDismissRequest = continueEditing,
             title = { Text("編集内容を破棄しますか？") },
             text = { Text("保存されていない変更は失われます。") },
             confirmButton = {
                 TextButton(
                     onClick = {
                         haptics.reject()
-                        showDiscardConfirm = false
-                        cancelAiAutoFill()
-                        onDismiss()
+                        confirmAndDismiss()
                     },
                     modifier = Modifier.testTag("editor_confirm_discard_button"),
                 ) {
@@ -2184,7 +2336,10 @@ fun DeviceEditorSheet(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDiscardConfirm = false }) {
+                TextButton(
+                    onClick = continueEditing,
+                    modifier = Modifier.testTag("editor_continue_editing_button"),
+                ) {
                     Text("編集を続ける")
                 }
             },
