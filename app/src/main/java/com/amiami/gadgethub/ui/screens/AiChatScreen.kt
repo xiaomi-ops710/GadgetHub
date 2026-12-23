@@ -112,6 +112,7 @@ import com.amiami.gadgethub.ui.components.AiChatMarkdownContent
 import com.amiami.gadgethub.ui.components.ChatMessageImageRow
 import com.amiami.gadgethub.ui.components.CollapsibleThoughtSection
 import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
+import com.amiami.gadgethub.ui.components.rememberPredictiveBackModifier
 import com.amiami.gadgethub.ui.components.GeminiThinkingDots
 import com.amiami.gadgethub.ui.components.LocalNeuralGlowEnabled
 import com.amiami.gadgethub.ui.components.expressivePressScale
@@ -166,14 +167,16 @@ fun AiChatScreen(
         onDispose { onCancelGeneration() }
     }
 
-    BackHandler {
-        if (drawerState.isOpen) {
-            coroutineScope.launch { drawerState.close() }
-        } else {
+    BackHandler(enabled = drawerState.isOpen) {
+        coroutineScope.launch { drawerState.close() }
+    }
+    val predictiveBackModifier = rememberPredictiveBackModifier(
+        enabled = !drawerState.isOpen,
+        onBack = {
             onCancelGeneration()
             onBack()
-        }
-    }
+        },
+    )
 
     // Smooth auto-scroll to newest message or thinking indicator
     LaunchedEffect(chatState.messages.size, chatState.isGenerating) {
@@ -261,7 +264,9 @@ fun AiChatScreen(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .then(predictiveBackModifier),
         drawerContent = {
             AiChatHistoryDrawerSheet(
                 threads = chatState.threads,

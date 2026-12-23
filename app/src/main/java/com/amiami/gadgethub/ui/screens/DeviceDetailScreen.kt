@@ -70,6 +70,7 @@ import com.amiami.gadgethub.ui.components.DeviceCardExportSheet
 import com.amiami.gadgethub.ui.components.DeviceDetailStylePickerSheet
 import com.amiami.gadgethub.ui.components.ExpressiveSectionLabel
 import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
+import com.amiami.gadgethub.ui.components.rememberPredictiveBackModifier
 import com.amiami.gadgethub.ui.components.NeuralAiDraftChip
 import com.amiami.gadgethub.ui.components.SubtleAiCompleteChip
 import com.amiami.gadgethub.ui.components.SubtleAiCompletingRow
@@ -199,7 +200,7 @@ fun DeviceDetailScreen(
         }
     }
 
-    BackHandler(onBack = onBack)
+    val predictiveBackModifier = rememberPredictiveBackModifier(onBack = onBack)
 
     val costSummary = remember(device) {
         EffectiveCostCalculator.calculate(device)
@@ -248,7 +249,9 @@ fun DeviceDetailScreen(
     Crossfade(
         targetState = effectiveStyle,
         label = "device_detail_style_transition",
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .then(predictiveBackModifier),
     ) { style ->
         when (style) {
             DeviceDetailStyle.NOTHING_OS -> {

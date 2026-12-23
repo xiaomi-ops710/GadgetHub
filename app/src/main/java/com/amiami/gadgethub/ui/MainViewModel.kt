@@ -67,6 +67,7 @@ import com.amiami.gadgethub.util.NewsImageCache
 import com.amiami.gadgethub.util.NewsSearchFilter
 import com.amiami.gadgethub.util.PendingChatImage
 import com.amiami.gadgethub.util.ScoreAxis
+import com.amiami.gadgethub.util.SharedGadgetPayload
 import com.amiami.gadgethub.widget.GadgetWidgetUpdater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -111,6 +112,8 @@ enum class DedicatedRoute {
 sealed interface AppNavigationEvent {
     data class OpenNewDeviceEditor(val defaultCategory: DeviceCategory = DeviceCategory.SMARTPHONE) : AppNavigationEvent
     data object OpenReturnDateDialog : AppNavigationEvent
+    data class OpenSharedAiQuickAdd(val payload: SharedGadgetPayload) : AppNavigationEvent
+    data class OpenSharedAiDisabledPrompt(val payload: SharedGadgetPayload) : AppNavigationEvent
 }
 
 enum class DeviceListFilter(val label: String) {
@@ -687,6 +690,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 }
+                AppDeepLinkDestination.SettingsAiGuide -> {
+                    openSettings()
+                    _snackbarEvents.tryEmit(
+                        SnackbarActionEvent.Plain("AI機能がOFFのため設定から有効にしてください"),
+                    )
+                }
                 is AppDeepLinkDestination.DeviceDetail -> {
                     val exists = repository.getAllDevicesOnce().any { it.id == destination.deviceId }
                     if (exists) {
@@ -701,6 +710,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 AppDeepLinkDestination.ReturnSettings -> {
                     openSettings()
                     _navigationEvents.tryEmit(AppNavigationEvent.OpenReturnDateDialog)
+                }
+                is AppDeepLinkDestination.SharedContent -> {
+                    val aiEnabled = repository.settings.first().aiEnabled
+                    if (aiEnabled) {
+                        _navigationEvents.tryEmit(AppNavigationEvent.OpenSharedAiQuickAdd(destination.payload))
+                    } else {
+                        _navigationEvents.tryEmit(AppNavigationEvent.OpenSharedAiDisabledPrompt(destination.payload))
+                    }
                 }
             }
         }
@@ -2134,6 +2151,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setReceiveBetaUpdates(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setReceiveBetaUpdates(enabled)
+            _appUpdateState.update { state ->
+                if (state.status == AppUpdateCheckStatus.DOWNLOADING) {
+                    state
+                } else {
+                    state.copy(
+                        status = AppUpdateCheckStatus.IDLE,
+                        hasSilentUpdateAvailable = false,
+                        latestRelease = null,
+                        errorMessage = null,
+                    )
+                }
+            }
+            _snackbarEvents.tryEmit(
+                SnackbarActionEvent.Plain(
+                    if (enabled) {
+                        "ベータ版アップデートを受け取る設定をONにしました"
+                    } else {
+                        "安定版アップデートのみ受け取る設定に戻しました"
+                    },
+                ),
+            )
+        }
+    }
+
     fun updateReturnTarget(label: String, dateIso: String) {
         viewModelScope.launch {
             val cleanDate = dateIso.trim()
@@ -3148,7 +3192,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         appUpdateCheckJob = viewModelScope.launch {
-            val result = AppUpdateService.fetchLatestRelease()
+            val includeBeta = repository.settings.first().receiveBetaUpdates
+            val result = AppUpdateService.fetchLatestRelease(includeBeta = includeBeta)
             if (appUpdateCheckRequestId.get() != requestId) return@launch
 
             when (result) {

@@ -436,6 +436,7 @@ data class AppSettings(
     val returnTargetLabel: String = "",
     val returnTargetDateIso: String = "",
     val aiCompletedDeviceIds: Set<Long> = emptySet(),
+    val receiveBetaUpdates: Boolean = false,
 )
 
 class AppPreferencesRepository(private val context: Context) {
@@ -464,6 +465,7 @@ class AppPreferencesRepository(private val context: Context) {
         val INITIAL_SEED_DONE = booleanPreferencesKey("initial_seed_done")
         val COMPARE_SLOTS_JSON = stringPreferencesKey("compare_slots_json")
         val AI_COMPLETED_DEVICE_IDS_JSON = stringPreferencesKey("ai_completed_device_ids_json")
+        val RECEIVE_BETA_UPDATES = booleanPreferencesKey("receive_beta_updates")
     }
 
     val settingsFlow: Flow<AppSettings> = context.appPreferencesDataStore.data
@@ -495,6 +497,7 @@ class AppPreferencesRepository(private val context: Context) {
                 returnTargetLabel = prefs[Keys.RETURN_TARGET_LABEL].orEmpty(),
                 returnTargetDateIso = prefs[Keys.RETURN_TARGET_DATE].orEmpty(),
                 aiCompletedDeviceIds = AiCompletedDeviceIdsCodec.deserialize(prefs[Keys.AI_COMPLETED_DEVICE_IDS_JSON]),
+                receiveBetaUpdates = prefs[Keys.RECEIVE_BETA_UPDATES] ?: false,
             )
         }
 
@@ -643,6 +646,12 @@ class AppPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setReceiveBetaUpdates(enabled: Boolean) {
+        context.appPreferencesDataStore.edit { prefs ->
+            prefs[Keys.RECEIVE_BETA_UPDATES] = enabled
+        }
+    }
+
     suspend fun resetAppearanceDefaults() {
         context.appPreferencesDataStore.edit { prefs ->
             prefs[Keys.DYNAMIC_COLOR] = true
@@ -713,6 +722,7 @@ class AppPreferencesRepository(private val context: Context) {
                 prefs[Keys.AI_COMPLETED_DEVICE_IDS_JSON] =
                     AiCompletedDeviceIdsCodec.serialize(settings.aiCompletedDeviceIds)
             }
+            prefs[Keys.RECEIVE_BETA_UPDATES] = settings.receiveBetaUpdates
         }
     }
 }

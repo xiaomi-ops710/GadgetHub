@@ -145,6 +145,10 @@ class GadgetRepository(
         preferencesRepository.setReturnTarget(label, dateIso)
     }
 
+    suspend fun setReceiveBetaUpdates(enabled: Boolean) {
+        preferencesRepository.setReceiveBetaUpdates(enabled)
+    }
+
     suspend fun resetAppearanceDefaults() {
         preferencesRepository.resetAppearanceDefaults()
     }

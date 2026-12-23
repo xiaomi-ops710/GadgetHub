@@ -1,7 +1,6 @@
 package com.amiami.gadgethub.ui.screens
 
 import android.os.Build
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -85,9 +84,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.amiami.gadgethub.BuildConfig
 import com.amiami.gadgethub.data.AccentColorPreset
 import com.amiami.gadgethub.data.AppSettings
 import com.amiami.gadgethub.data.AppThemeMode
+import com.amiami.gadgethub.data.AppVersionComparator
 import com.amiami.gadgethub.data.BackupArchiveFormat
 import com.amiami.gadgethub.data.BackupRestoreMode
 import com.amiami.gadgethub.data.DarkBackgroundStyle
@@ -98,6 +99,8 @@ import com.amiami.gadgethub.data.GadgetZipBackupManager
 import com.amiami.gadgethub.data.GeminiConnectionTestResult
 import com.amiami.gadgethub.data.GeminiModelOption
 import com.amiami.gadgethub.data.InspectedBackupBundle
+import com.amiami.gadgethub.tile.GadgetQuickTileType
+import com.amiami.gadgethub.tile.QuickSettingsTileAdder
 import com.amiami.gadgethub.ui.AppUpdateCheckStatus
 import com.amiami.gadgethub.ui.AppUpdateUiState
 import com.amiami.gadgethub.ui.components.AppUpdateBottomSheet
@@ -108,6 +111,7 @@ import com.amiami.gadgethub.ui.components.ExpressiveSectionLabel
 import com.amiami.gadgethub.ui.components.ExpressiveSettingsRow
 import com.amiami.gadgethub.ui.components.ExpressiveSwitch
 import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
+import com.amiami.gadgethub.ui.components.rememberPredictiveBackModifier
 import com.amiami.gadgethub.ui.components.M3EThemePreviewIllustration
 import com.amiami.gadgethub.ui.components.expressivePressScale
 import com.amiami.gadgethub.ui.components.segmentedItemShape
@@ -166,6 +170,7 @@ fun SettingsScreen(
     onOpenReturnDateEditor: () -> Unit,
     onOpenAbout: () -> Unit = {},
     appUpdateState: AppUpdateUiState = AppUpdateUiState(),
+    onToggleReceiveBetaUpdates: (Boolean) -> Unit = {},
     onCheckAppUpdate: () -> Unit = {},
     onRetryAppUpdate: () -> Unit = onCheckAppUpdate,
     onCancelAppUpdateDownload: () -> Unit = {},
@@ -184,7 +189,7 @@ fun SettingsScreen(
     onNotifyMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    BackHandler(onBack = onBack)
+    val predictiveBackModifier = rememberPredictiveBackModifier(onBack = onBack)
 
     val haptics = rememberAppHaptics()
     val context = LocalContext.current
@@ -288,6 +293,7 @@ fun SettingsScreen(
     Scaffold(
         modifier = modifier
             .fillMaxSize()
+            .then(predictiveBackModifier)
             .nestedScroll(scrollBehavior.nestedScrollConnection)
             .testTag("settings_screen"),
         contentWindowInsets = WindowInsets.statusBars,
@@ -770,16 +776,93 @@ fun SettingsScreen(
                     }
                 }
 
-                // 8. アプリ・その他 (Check for updates + About app at very bottom)
+                // 8. クイック設定タイル
+                item(key = "quick_settings_tiles_group") {
+                    Column {
+                        ExpressiveSectionLabel("クイック設定に追加")
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_quick_tiles_card"),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = if (QuickSettingsTileAdder.supportsDirectAdd()) {
+                                        "通知パネルのクイック設定へワンタップでタイルを追加できます。"
+                                    } else {
+                                        "通知パネルの編集から「ニュース」「比較」「AIに質問」タイルを追加できます。"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (QuickSettingsTileAdder.supportsDirectAdd()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        GadgetQuickTileType.entries.forEach { tileType ->
+                                            val tileIcon = when (tileType) {
+                                                GadgetQuickTileType.NEWS -> AppIcons.Newspaper
+                                                GadgetQuickTileType.COMPARE -> AppIcons.CompareArrows
+                                                GadgetQuickTileType.AI_CHAT -> AppIcons.EditSquare
+                                            }
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    haptics.selectionTick()
+                                                    QuickSettingsTileAdder.requestAddTile(
+                                                        context = context,
+                                                        tileType = tileType,
+                                                        onResultMessage = onNotifyMessage,
+                                                    )
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                                shape = RoundedCornerShape(16.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("settings_add_tile_${tileType.name.lowercase()}"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = tileIcon,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(
+                                                    text = tileType.label,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 9. アプリ・その他 (Check for updates + Beta channel + About app at very bottom)
                 item(key = "app_other_group") {
                     Column {
                         ExpressiveSectionLabel("アプリ・その他")
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            val isRunningBeta = remember {
+                                AppVersionComparator.isPrereleaseVersion(BuildConfig.VERSION_NAME)
+                            }
                             val isDownloadingUpdate = appUpdateState.status == AppUpdateCheckStatus.DOWNLOADING
                             val isReadyToInstall = appUpdateState.status == AppUpdateCheckStatus.READY_TO_INSTALL ||
                                 appUpdateState.status == AppUpdateCheckStatus.NEEDS_INSTALL_PERMISSION
                             val hasNewRelease = appUpdateState.hasSilentUpdateAvailable &&
                                 appUpdateState.latestRelease != null
+                            val isCandidateBeta = appUpdateState.latestRelease?.isPrerelease == true
                             val updateSubtitle = when {
                                 isDownloadingUpdate -> {
                                     val pct = appUpdateState.progressPercent
@@ -796,6 +879,9 @@ fun SettingsScreen(
                                 }
                                 hasNewRelease -> {
                                     "新しいバージョン ${appUpdateState.latestRelease!!.displayVersion} があります（現在: ${appUpdateState.currentVersionDisplay}）"
+                                }
+                                isRunningBeta -> {
+                                    "現在のバージョン: ${appUpdateState.currentVersionDisplay} · 現在ベータ版を使用中です"
                                 }
                                 else -> {
                                     "現在のバージョン: ${appUpdateState.currentVersionDisplay}"
@@ -815,7 +901,7 @@ fun SettingsScreen(
                                 } else {
                                     MaterialTheme.colorScheme.onSecondaryContainer
                                 },
-                                shape = segmentedItemShape(index = 0, count = 2),
+                                shape = segmentedItemShape(index = 0, count = 3),
                                 onClick = {
                                     haptics.selectionTick()
                                     showAppUpdateSheet = true
@@ -852,6 +938,22 @@ fun SettingsScreen(
                                                 )
                                             }
                                         } else {
+                                            if (hasNewRelease && isCandidateBeta) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                                    modifier = Modifier.testTag("settings_app_update_beta_badge"),
+                                                ) {
+                                                    Text(
+                                                        text = "Beta",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontWeight = FontWeight.Bold,
+                                                        ),
+                                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
                                             if (hasNewRelease || isReadyToInstall) {
                                                 Box(
                                                     modifier = Modifier
@@ -874,12 +976,49 @@ fun SettingsScreen(
                             )
 
                             ExpressiveSettingsRow(
+                                title = "ベータ版アップデートを受け取る",
+                                subtitle = if (isRunningBeta) {
+                                    "現在ベータ版を使用中です · Beta / RC リリースも更新対象に含めます"
+                                } else {
+                                    "公開前のテスト版（Beta / RC）も更新対象に含めます"
+                                },
+                                leadingIcon = AppIcons.Tune,
+                                iconContainerColor = if (settings.receiveBetaUpdates) {
+                                    MaterialTheme.colorScheme.tertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                iconTint = if (settings.receiveBetaUpdates) {
+                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                shape = segmentedItemShape(index = 1, count = 3),
+                                onClick = {
+                                    val next = !settings.receiveBetaUpdates
+                                    haptics.toggle(next)
+                                    onToggleReceiveBetaUpdates(next)
+                                },
+                                trailing = {
+                                    ExpressiveSwitch(
+                                        checked = settings.receiveBetaUpdates,
+                                        onCheckedChange = { next ->
+                                            haptics.toggle(next)
+                                            onToggleReceiveBetaUpdates(next)
+                                        },
+                                        modifier = Modifier.testTag("settings_beta_updates_switch"),
+                                    )
+                                },
+                                modifier = Modifier.testTag("settings_beta_updates_row"),
+                            )
+
+                            ExpressiveSettingsRow(
                                 title = "このアプリについて",
                                 subtitle = "バージョン・GitHub・データ保存・ライセンス",
                                 leadingIcon = AppIcons.Info,
                                 iconContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                shape = segmentedItemShape(index = 1, count = 2),
+                                shape = segmentedItemShape(index = 2, count = 3),
                                 onClick = {
                                     haptics.selectionTick()
                                     onOpenAbout()

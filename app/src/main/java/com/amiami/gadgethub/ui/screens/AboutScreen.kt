@@ -2,7 +2,6 @@ package com.amiami.gadgethub.ui.screens
 
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -65,6 +64,7 @@ import com.amiami.gadgethub.data.AppVersionComparator
 import com.amiami.gadgethub.ui.components.ExpressiveSectionLabel
 import com.amiami.gadgethub.ui.components.ExpressiveSettingsRow
 import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
+import com.amiami.gadgethub.ui.components.rememberPredictiveBackModifier
 import com.amiami.gadgethub.ui.components.expressiveScallopShape
 import com.amiami.gadgethub.ui.components.segmentedItemShape
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
@@ -127,9 +127,20 @@ private data class ChangelogReleaseEntry(
 
 private val AppChangelogEntries = listOf(
     ChangelogReleaseEntry(
+        versionTag = "v2.2-beta1",
+        title = "Betaチャンネル配信・共有シート追加・クイック設定タイル・予測型戻るジェスチャー対応",
+        isLatest = true,
+        highlights = listOf(
+            "設定のアプリ更新セクションに「ベータ版アップデートを受け取る」トグルを追加し、安定版／ベータ版の配布チャンネル切替と SemVer プレリリース比較（alpha / beta / rc）に対応",
+            "Chrome・Amazon・X などの共有シートからURLやテキストを受け取り、AI自動解析プレビューまたは手動下書きへスムーズに端末登録できる機能を追加",
+            "Android クイック設定パネルに「ニュース」「比較」「AIに質問」の3種類のタイルを追加し、Android 13以降では設定画面からワンタップ追加に対応",
+            "Android 14以降の予測型戻るジェスチャー（Predictive Back）に対応し、画面端スワイプに連動した滑らかな戻るプレビューと省モーション配慮を実装",
+        ),
+    ),
+    ChangelogReleaseEntry(
         versionTag = "v2.1",
         title = "UI・アニメーション・AIモデル管理・SNS画像書き出しの全面ブラッシュアップ",
-        isLatest = true,
+        isLatest = false,
         highlights = listOf(
             "RSS配信元の管理を専用シート（追加・編集・カテゴリ・並び替え・初期リセット）へ集約し、ニュース画面の右上にも配信元ボタンを追加",
             "AIチャットの思考中ドットアニメーションを滑らかな60fps連続描画へ刷新し、架空のダミー思考文言を廃止して実際のAPI応答のみを表示",
@@ -219,7 +230,7 @@ fun AboutScreen(
     onNotifyMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    BackHandler(onBack = onBack)
+    val predictiveBackModifier = rememberPredictiveBackModifier(onBack = onBack)
 
     val context = LocalContext.current
     val haptics = rememberAppHaptics()
@@ -243,6 +254,7 @@ fun AboutScreen(
     Scaffold(
         modifier = modifier
             .fillMaxSize()
+            .then(predictiveBackModifier)
             .nestedScroll(scrollBehavior.nestedScrollConnection)
             .testTag("about_screen"),
         contentWindowInsets = WindowInsets.statusBars,

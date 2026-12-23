@@ -23,4 +23,7 @@
     <string name="widget_device_spec_picker_title">ウィジェットに表示する機種を選択</string>
     <string name="widget_owned_smartphones_name">所持スマホ一覧</string>
     <string name="widget_owned_smartphones_desc">所持中のすべてのスマートフォンをスクロール一覧で表示します。</string>
+    <string name="tile_news_label">ニュース</string>
+    <string name="tile_compare_label">比較</string>
+    <string name="tile_ai_label">AIに質問</string>
 </resources>

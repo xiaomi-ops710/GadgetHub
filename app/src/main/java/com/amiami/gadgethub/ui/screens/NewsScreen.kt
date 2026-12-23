@@ -1,6 +1,4 @@
 package com.amiami.gadgethub.ui.screens
-
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +55,7 @@ import com.amiami.gadgethub.data.RssFeedSource
 import com.amiami.gadgethub.ui.components.ExpressiveFilterChip
 import com.amiami.gadgethub.ui.components.ExpressivePullToRefreshBox
 import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
+import com.amiami.gadgethub.ui.components.rememberPredictiveBackModifier
 import com.amiami.gadgethub.ui.components.MinimalNewsRow
 import com.amiami.gadgethub.ui.components.NewsSummaryBottomSheet
 import com.amiami.gadgethub.ui.components.RssSourceManagerSheet
@@ -93,7 +92,7 @@ fun NewsScreen(
     onNotifyMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BackHandler(onBack = onBack)
+    val predictiveBackModifier = rememberPredictiveBackModifier(onBack = onBack)
 
     val haptics = rememberAppHaptics()
     val listState = rememberLazyListState()
@@ -124,6 +123,7 @@ fun NewsScreen(
     Scaffold(
         modifier = modifier
             .fillMaxSize()
+            .then(predictiveBackModifier)
             .testTag("news_dedicated_screen"),
         contentWindowInsets = WindowInsets.statusBars,
         containerColor = MaterialTheme.colorScheme.background,

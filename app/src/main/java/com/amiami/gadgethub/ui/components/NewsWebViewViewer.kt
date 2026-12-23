@@ -192,7 +192,7 @@ fun NewsInAppWebViewDialog(
             dismissOnClickOutside = false,
         ),
     ) {
-        BackHandler {
+        BackHandler(enabled = canGoBack) {
             val wv = webViewRef
             if (wv != null && wv.canGoBack()) {
                 wv.goBack()
@@ -200,10 +200,15 @@ fun NewsInAppWebViewDialog(
                 onDismiss()
             }
         }
+        val predictiveBackModifier = rememberPredictiveBackModifier(
+            enabled = !canGoBack,
+            onBack = onDismiss,
+        )
 
         Scaffold(
             modifier = Modifier
                 .fillMaxSize()
+                .then(predictiveBackModifier)
                 .testTag("news_in_app_webview_screen"),
             contentWindowInsets = WindowInsets.statusBars,
             containerColor = MaterialTheme.colorScheme.background,

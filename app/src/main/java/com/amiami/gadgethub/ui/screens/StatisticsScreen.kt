@@ -1,6 +1,4 @@
 package com.amiami.gadgethub.ui.screens
-
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -74,6 +72,7 @@ import com.amiami.gadgethub.ui.components.DeviceArtwork
 import com.amiami.gadgethub.ui.components.ExpressiveSectionLabel
 import com.amiami.gadgethub.ui.components.segmentedItemShape
 import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
+import com.amiami.gadgethub.ui.components.rememberPredictiveBackModifier
 import com.amiami.gadgethub.ui.components.rememberAnimatedIntCount
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
@@ -107,7 +106,7 @@ fun StatisticsScreen(
     onDeviceClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BackHandler(onBack = onBack)
+    val predictiveBackModifier = rememberPredictiveBackModifier(onBack = onBack)
     val context = LocalContext.current
     val haptics = rememberAppHaptics()
     val systemAnimDisabled = remember(context) { DevicePerformanceProfile.isSystemAnimatorDisabled(context) }
@@ -145,6 +144,7 @@ fun StatisticsScreen(
     Scaffold(
         modifier = modifier
             .fillMaxSize()
+            .then(predictiveBackModifier)
             .testTag("statistics_screen"),
         contentWindowInsets = WindowInsets.statusBars,
         containerColor = MaterialTheme.colorScheme.background,

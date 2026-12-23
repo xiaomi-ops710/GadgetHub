@@ -12,6 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -37,6 +38,8 @@ data class GitHubReleaseInfo(
     val htmlUrl: String,
     val publishedAt: String,
     val apkAsset: GitHubApkAsset? = null,
+    val isPrerelease: Boolean = false,
+    val isDraft: Boolean = false,
 )
 
 sealed interface AppUpdateFetchResult {
@@ -50,25 +53,34 @@ sealed interface ApkDownloadResult {
 }
 
 /**
- * Semantic / numeric array version comparator and display formatter.
+ * Semantic Version comparator and display formatter with full pre-release ordering.
  *
- * - Strips leading `v`/`V` and suffixes like `-beta.1` or `+build`.
- * - Splits by `.` and compares segments as integers with zero-padding so
- *   `v1.10 > v1.2` and `v1.0 == v1.0.0`.
- * - Formats display versions with a single leading `v` (never `vv1.0`).
+ * - Strips leading `v`/`V` and build metadata (`+build`).
+ * - Compares core numeric segments with zero-padding (`v1.10 > v1.2`, `v1.0 == v1.0.0`).
+ * - Compares pre-release suffixes (`2.2-alpha1 < 2.2-beta1 < 2.2-beta2 < 2.2-rc1 < 2.2`).
+ * - Safely falls back on malformed strings without throwing.
  */
 object AppVersionComparator {
+    private val PRERELEASE_TOKEN_REGEX = Regex("[A-Za-z]+|\\d+")
+
     fun formatDisplayVersion(raw: String): String {
         val cleaned = raw.trim().trimStart('v', 'V').trim()
         return if (cleaned.isEmpty()) "v0.0" else "v$cleaned"
+    }
+
+    fun isPrereleaseVersion(raw: String): Boolean {
+        val normalized = raw.trim().trimStart('v', 'V').substringBefore('+').trim()
+        val dashIdx = normalized.indexOf('-')
+        if (dashIdx < 0 || dashIdx >= normalized.lastIndex) return false
+        return normalized.substring(dashIdx + 1).trim().isNotEmpty()
     }
 
     fun parseVersionSegments(raw: String): List<Int> {
         val stripped = raw.trim()
             .trimStart('v', 'V')
             .trim()
-            .substringBefore('-')
             .substringBefore('+')
+            .substringBefore('-')
             .trim()
         if (stripped.isEmpty()) return listOf(0)
 
@@ -80,6 +92,63 @@ object AppVersionComparator {
         return numbers.ifEmpty { listOf(0) }
     }
 
+    internal fun parsePrereleaseTokens(raw: String): List<String> {
+        val withoutBuild = raw.trim().trimStart('v', 'V').substringBefore('+').trim()
+        val dashIdx = withoutBuild.indexOf('-')
+        if (dashIdx < 0 || dashIdx >= withoutBuild.lastIndex) return emptyList()
+        val suffix = withoutBuild.substring(dashIdx + 1).trim()
+        if (suffix.isEmpty()) return emptyList()
+        return suffix
+            .split('.', '-', '_')
+            .flatMap { segment ->
+                val trimmed = segment.trim()
+                if (trimmed.isEmpty()) {
+                    emptyList()
+                } else {
+                    val matches = PRERELEASE_TOKEN_REGEX.findAll(trimmed).map { it.value.lowercase(Locale.US) }.toList()
+                    if (matches.isEmpty()) listOf(trimmed.lowercase(Locale.US)) else matches
+                }
+            }
+    }
+
+    private fun stageRank(token: String): Int? = when (token.lowercase(Locale.US)) {
+        "dev", "snapshot" -> 0
+        "alpha", "a" -> 1
+        "beta", "b" -> 2
+        "rc", "pre" -> 3
+        else -> null
+    }
+
+    private fun comparePrereleaseTokens(tokensA: List<String>, tokensB: List<String>): Int {
+        if (tokensA.isEmpty() && tokensB.isEmpty()) return 0
+        // Stable release (no pre-release suffix) is always newer than any pre-release of the same core version
+        if (tokensA.isEmpty()) return 1
+        if (tokensB.isEmpty()) return -1
+
+        val minLen = minOf(tokensA.size, tokensB.size)
+        for (i in 0 until minLen) {
+            val a = tokensA[i]
+            val b = tokensB[i]
+            if (a == b) continue
+
+            val intA = a.toIntOrNull()
+            val intB = b.toIntOrNull()
+            if (intA != null && intB != null) {
+                return intA.compareTo(intB)
+            }
+            if (intA != null) return -1
+            if (intB != null) return 1
+
+            val rankA = stageRank(a)
+            val rankB = stageRank(b)
+            if (rankA != null && rankB != null && rankA != rankB) {
+                return rankA.compareTo(rankB)
+            }
+            return a.compareTo(b)
+        }
+        return tokensA.size.compareTo(tokensB.size)
+    }
+
     fun compare(versionA: String, versionB: String): Int {
         val segA = parseVersionSegments(versionA)
         val segB = parseVersionSegments(versionB)
@@ -89,7 +158,9 @@ object AppVersionComparator {
             val b = segB.getOrElse(i) { 0 }
             if (a != b) return a.compareTo(b)
         }
-        return 0
+        val preA = parsePrereleaseTokens(versionA)
+        val preB = parsePrereleaseTokens(versionB)
+        return comparePrereleaseTokens(preA, preB)
     }
 
     fun isNewer(candidateTag: String, currentVersion: String): Boolean {
@@ -98,13 +169,15 @@ object AppVersionComparator {
 }
 
 /**
- * Checks the latest GitHub Release for [UPDATE_REPO], downloads the release APK into
- * `cacheDir/updates/` with redirect following and size/header verification, and cleans up stale files.
+ * Checks the latest GitHub Release for [UPDATE_REPO] (supporting both Stable and Beta channels),
+ * downloads the release APK into `cacheDir/updates/` with redirect following and size/header
+ * verification, and cleans up stale files.
  */
 object AppUpdateService {
     const val UPDATE_REPO = "xiaomi-ops710/GadgetHub"
     const val LATEST_RELEASE_API_URL = "https://api.github.com/repos/$UPDATE_REPO/releases/latest"
-    const val FALLBACK_RELEASES_WEB_URL = "https://github.com/$UPDATE_REPO/releases/latest"
+    const val RELEASES_LIST_API_URL = "https://api.github.com/repos/$UPDATE_REPO/releases?per_page=20"
+    const val FALLBACK_RELEASES_WEB_URL = "https://github.com/$UPDATE_REPO/releases"
     const val UPDATES_SUBDIR = "updates"
 
     private const val ACCEPT_HEADER = "application/vnd.github+json"
@@ -140,11 +213,13 @@ object AppUpdateService {
     }
 
     suspend fun fetchLatestRelease(
-        apiUrl: String = LATEST_RELEASE_API_URL,
+        includeBeta: Boolean = false,
+        apiUrl: String? = null,
     ): AppUpdateFetchResult = withContext(Dispatchers.IO) {
+        val targetUrl = apiUrl ?: if (includeBeta) RELEASES_LIST_API_URL else LATEST_RELEASE_API_URL
         try {
             currentCoroutineContext().ensureActive()
-            val connection = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+            val connection = (URL(targetUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = API_READ_TIMEOUT_MS
@@ -164,11 +239,21 @@ object AppUpdateService {
                     val bodyText = connection.inputStream.use { input ->
                         readBoundedUtf8(input, MAX_API_RESPONSE_BYTES)
                     }
-                    val parsed = parseLatestReleaseJson(bodyText)
-                        ?: return@withContext AppUpdateFetchResult.Failure(
-                            message = "リリース情報の読み取りに失敗しました",
-                            httpCode = statusCode,
-                        )
+                    val trimmedBody = bodyText.trimStart()
+                    val parsed = if (trimmedBody.startsWith("[")) {
+                        parseReleaseListJson(bodyText, includePrereleases = includeBeta)
+                    } else {
+                        parseLatestReleaseJson(bodyText)?.takeIf { release ->
+                            !release.isDraft && (includeBeta || !release.isPrerelease)
+                        }
+                    } ?: return@withContext AppUpdateFetchResult.Failure(
+                        message = if (includeBeta) {
+                            "公開中のリリースが見つかりませんでした"
+                        } else {
+                            "安定版リリースの読み取りに失敗しました"
+                        },
+                        httpCode = statusCode,
+                    )
                     AppUpdateFetchResult.Success(parsed)
                 } else {
                     AppUpdateFetchResult.Failure(
@@ -383,49 +468,79 @@ object AppUpdateService {
     fun parseLatestReleaseJson(rawJson: String): GitHubReleaseInfo? {
         if (rawJson.isBlank()) return null
         return runCatching {
-            val root = JSONObject(rawJson)
-            val tagName = root.optString("tag_name", "").trim()
-            if (tagName.isEmpty()) return null
+            parseReleaseJsonObject(JSONObject(rawJson))
+        }.getOrNull()
+    }
 
-            val releaseName = root.optString("name", "").trim().ifBlank { tagName }
-            val body = root.optString("body", "").trim()
-            val rawHtmlUrl = root.optString("html_url", "").trim()
-            val safeHtmlUrl = if (isSafeReleaseWebUrl(rawHtmlUrl)) rawHtmlUrl else FALLBACK_RELEASES_WEB_URL
-            val publishedAt = root.optString("published_at", "").trim()
+    fun parseReleaseListJson(
+        rawJson: String,
+        includePrereleases: Boolean,
+    ): GitHubReleaseInfo? {
+        if (rawJson.isBlank()) return null
+        return runCatching {
+            val array = JSONArray(rawJson)
+            val candidates = buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val parsed = parseReleaseJsonObject(obj) ?: continue
+                    if (parsed.isDraft) continue
+                    if (!includePrereleases && parsed.isPrerelease) continue
+                    add(parsed)
+                }
+            }
+            candidates.maxWithOrNull { a, b ->
+                AppVersionComparator.compare(a.tagName, b.tagName)
+            }
+        }.getOrNull()
+    }
 
-            val assetsArray = root.optJSONArray("assets")
-            val parsedAssets = buildList {
-                if (assetsArray != null) {
-                    for (i in 0 until assetsArray.length()) {
-                        val obj = assetsArray.optJSONObject(i) ?: continue
-                        val assetName = obj.optString("name", "").trim()
-                        val downloadUrl = obj.optString("browser_download_url", "").trim()
-                        val contentType = obj.optString("content_type", "").trim()
-                        val size = obj.optLong("size", -1L)
-                        if (assetName.isNotEmpty() && downloadUrl.startsWith("https://", ignoreCase = true)) {
-                            add(
-                                GitHubApkAsset(
-                                    name = assetName,
-                                    sizeBytes = size,
-                                    downloadUrl = downloadUrl,
-                                    contentType = contentType,
-                                ),
-                            )
-                        }
+    private fun parseReleaseJsonObject(root: JSONObject): GitHubReleaseInfo? {
+        val tagName = root.optString("tag_name", "").trim()
+        if (tagName.isEmpty()) return null
+
+        val releaseName = root.optString("name", "").trim().ifBlank { tagName }
+        val body = root.optString("body", "").trim()
+        val rawHtmlUrl = root.optString("html_url", "").trim()
+        val safeHtmlUrl = if (isSafeReleaseWebUrl(rawHtmlUrl)) rawHtmlUrl else FALLBACK_RELEASES_WEB_URL
+        val publishedAt = root.optString("published_at", "").trim()
+        val isDraft = root.optBoolean("draft", false)
+        val isPrerelease = root.optBoolean("prerelease", false) ||
+            AppVersionComparator.isPrereleaseVersion(tagName)
+
+        val assetsArray = root.optJSONArray("assets")
+        val parsedAssets = buildList {
+            if (assetsArray != null) {
+                for (i in 0 until assetsArray.length()) {
+                    val obj = assetsArray.optJSONObject(i) ?: continue
+                    val assetName = obj.optString("name", "").trim()
+                    val downloadUrl = obj.optString("browser_download_url", "").trim()
+                    val contentType = obj.optString("content_type", "").trim()
+                    val size = obj.optLong("size", -1L)
+                    if (assetName.isNotEmpty() && downloadUrl.startsWith("https://", ignoreCase = true)) {
+                        add(
+                            GitHubApkAsset(
+                                name = assetName,
+                                sizeBytes = size,
+                                downloadUrl = downloadUrl,
+                                contentType = contentType,
+                            ),
+                        )
                     }
                 }
             }
+        }
 
-            GitHubReleaseInfo(
-                tagName = tagName,
-                displayVersion = AppVersionComparator.formatDisplayVersion(tagName),
-                releaseName = releaseName,
-                body = body,
-                htmlUrl = safeHtmlUrl,
-                publishedAt = publishedAt,
-                apkAsset = selectBestApkAsset(parsedAssets),
-            )
-        }.getOrNull()
+        return GitHubReleaseInfo(
+            tagName = tagName,
+            displayVersion = AppVersionComparator.formatDisplayVersion(tagName),
+            releaseName = releaseName,
+            body = body,
+            htmlUrl = safeHtmlUrl,
+            publishedAt = publishedAt,
+            apkAsset = selectBestApkAsset(parsedAssets),
+            isPrerelease = isPrerelease,
+            isDraft = isDraft,
+        )
     }
 
     fun selectBestApkAsset(assets: List<GitHubApkAsset>): GitHubApkAsset? {

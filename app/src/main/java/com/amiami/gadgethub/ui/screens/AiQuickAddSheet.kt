@@ -49,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,6 +81,8 @@ import com.amiami.gadgethub.ui.icons.AudioIcons
 import com.amiami.gadgethub.ui.icons.PcIcons
 import com.amiami.gadgethub.ui.icons.WatchIcons
 import com.amiami.gadgethub.util.AiErrorFormatter
+import com.amiami.gadgethub.util.ShareReceiveHelper
+import com.amiami.gadgethub.util.SharedGadgetPayload
 
 private data class AiQuickExample(
     val label: String,
@@ -138,6 +141,7 @@ private data class AiPreviewSpecCell(
 fun AiQuickAddSheet(
     hasGeminiApiKey: Boolean,
     geminiGroundingEnabled: Boolean = false,
+    initialSharedPayload: SharedGadgetPayload? = null,
     onFetchAiSpecDraft: (
         deviceName: String,
         targetCategory: DeviceCategory?,
@@ -157,15 +161,19 @@ fun AiQuickAddSheet(
     val keyboardController = LocalSoftwareKeyboardController.current
     val uriHandler = LocalUriHandler.current
 
-    var queryText by remember { mutableStateOf("") }
-    var variantHintText by remember { mutableStateOf("") }
+    var queryText by remember(initialSharedPayload) {
+        mutableStateOf(initialSharedPayload?.suggestedQuery.orEmpty())
+    }
+    var variantHintText by remember(initialSharedPayload) { mutableStateOf("") }
     var categoryHint by remember { mutableStateOf<DeviceCategory?>(null) }
+    var isFetchingSharedMeta by remember(initialSharedPayload) { mutableStateOf(false) }
     var isFetching by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf("機種名から公開スペックを取得しています…") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf<AiDeviceSpecDraft?>(null) }
     var selectedCategory by remember { mutableStateOf(DeviceCategory.SMARTPHONE) }
     var selectedStatus by remember { mutableStateOf(DeviceOwnershipStatus.OWNED) }
+    var sharedAutoTriggered by remember(initialSharedPayload) { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         onDispose { onCancelAiFetch() }
@@ -202,6 +210,35 @@ fun AiQuickAddSheet(
                     }
                 },
             )
+        }
+    }
+
+    LaunchedEffect(initialSharedPayload, hasGeminiApiKey) {
+        val payload = initialSharedPayload ?: return@LaunchedEffect
+        if (sharedAutoTriggered) return@LaunchedEffect
+        sharedAutoTriggered = true
+
+        var resolvedQuery = payload.suggestedQuery.trim()
+        var resolvedHint = ""
+        val sharedUrl = payload.url
+        if (!sharedUrl.isNullOrBlank() && ShareReceiveHelper.isSafePublicHttpUrl(sharedUrl)) {
+            isFetchingSharedMeta = true
+            val meta = ShareReceiveHelper.fetchPageMetadataSafely(sharedUrl)
+            isFetchingSharedMeta = false
+            resolvedQuery = ShareReceiveHelper.refineQueryWithMetadata(payload, meta)
+            resolvedHint = ShareReceiveHelper.buildAiHintFromSharedPayload(payload, meta)
+        } else {
+            resolvedHint = ShareReceiveHelper.buildAiHintFromSharedPayload(payload, null)
+        }
+
+        if (resolvedQuery.isNotBlank()) {
+            queryText = resolvedQuery
+        }
+        if (resolvedHint.isNotBlank()) {
+            variantHintText = resolvedHint
+        }
+        if (hasGeminiApiKey && resolvedQuery.isNotBlank()) {
+            startFetch(resolvedQuery, categoryHint, resolvedHint)
         }
     }
 
@@ -285,6 +322,64 @@ fun AiQuickAddSheet(
                     },
                     modifier = Modifier.testTag("ai_quick_add_close"),
                 )
+            }
+
+            if (initialSharedPayload != null) {
+                val hostLabel = remember(initialSharedPayload.url) {
+                    initialSharedPayload.url?.let { raw ->
+                        runCatching { java.net.URL(raw).host }.getOrNull()
+                    }?.takeIf { it.isNotBlank() } ?: "共有テキスト"
+                }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("ai_quick_add_shared_banner"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Share,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isFetchingSharedMeta) {
+                                    "共有ページの情報を確認しています…"
+                                } else {
+                                    "共有から取り込み（$hostLabel）"
+                                },
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val previewLine = initialSharedPayload.url ?: initialSharedPayload.suggestedQuery
+                            if (previewLine.isNotBlank()) {
+                                Text(
+                                    text = previewLine,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (isFetchingSharedMeta) {
+                            CircularWavyProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
             }
 
             if (!hasGeminiApiKey) {
@@ -1197,10 +1292,20 @@ fun AiQuickAddSheet(
                                     OutlinedButton(
                                         onClick = {
                                             haptics.selectionTick()
-                                            val built = currentDraft.toNewDeviceEntity(
+                                            val rawBuilt = currentDraft.toNewDeviceEntity(
                                                 overrideCategory = selectedCategory,
                                                 ownershipStatus = selectedStatus,
                                             )
+                                            val sharedUrl = initialSharedPayload?.url
+                                            val built = if (!sharedUrl.isNullOrBlank() && !rawBuilt.freeMemo.contains(sharedUrl)) {
+                                                rawBuilt.copy(
+                                                    freeMemo = listOf(rawBuilt.freeMemo.trim(), "参照URL: $sharedUrl")
+                                                        .filter { it.isNotBlank() }
+                                                        .joinToString("\n"),
+                                                )
+                                            } else {
+                                                rawBuilt
+                                            }
                                             onEditBeforeSave(built)
                                         },
                                         shape = RoundedCornerShape(16.dp),
@@ -1218,10 +1323,20 @@ fun AiQuickAddSheet(
                                     Button(
                                         onClick = {
                                             haptics.confirm()
-                                            val built = currentDraft.toNewDeviceEntity(
+                                            val rawBuilt = currentDraft.toNewDeviceEntity(
                                                 overrideCategory = selectedCategory,
                                                 ownershipStatus = selectedStatus,
                                             )
+                                            val sharedUrl = initialSharedPayload?.url
+                                            val built = if (!sharedUrl.isNullOrBlank() && !rawBuilt.freeMemo.contains(sharedUrl)) {
+                                                rawBuilt.copy(
+                                                    freeMemo = listOf(rawBuilt.freeMemo.trim(), "参照URL: $sharedUrl")
+                                                        .filter { it.isNotBlank() }
+                                                        .joinToString("\n"),
+                                                )
+                                            } else {
+                                                rawBuilt
+                                            }
                                             onSaveDirect(built)
                                         },
                                         shape = RoundedCornerShape(16.dp),
