@@ -32,35 +32,35 @@
 
 <table>
   <tr>
-    <td align="center" width="50%">
+    <td align="center" valign="top" width="50%">
       <img src="docs/screenshots/125-portrait.png" width="250" alt="ホーム画面" />
       <br />
       <strong>ホーム</strong>
       <br />
-      <sub>返却カウントダウン（波型バー）・4つの円形アクション<br />マイデバイス・ニュース</sub>
+      <sub>返却カウントダウン・円形アクション<br />マイデバイス・ニュース</sub>
     </td>
-    <td align="center" width="50%">
+    <td align="center" valign="top" width="50%">
       <img src="docs/screenshots/127-portrait.png" width="250" alt="一覧画面" />
       <br />
       <strong>一覧</strong>
       <br />
-      <sub>検索・ステータス／アイコン付き5カテゴリ絞り込み・モーフィングFAB</sub>
+      <sub>検索・ステータス／5カテゴリ絞り込み<br />モーフィング FAB</sub>
     </td>
   </tr>
   <tr>
-    <td align="center" width="50%">
+    <td align="center" valign="top" width="50%">
       <img src="docs/screenshots/128-portrait.png" width="250" alt="比較画面" />
       <br />
       <strong>比較</strong>
       <br />
-      <sub>最大3台の横並び比較・差分ハイライト・SNS画像書き出し</sub>
+      <sub>最大3台の横並び比較・差分ハイライト<br />SNS画像書き出し</sub>
     </td>
-    <td align="center" width="50%">
+    <td align="center" valign="top" width="50%">
       <img src="docs/screenshots/129-portrait.png" width="250" alt="AIに質問" />
       <br />
       <strong>AIに質問（任意）</strong>
       <br />
-      <sub>手持ち端末を参照した買い替え相談・思考プロセス折りたたみ表示</sub>
+      <sub>手持ち端末を参照した買い替え相談<br />思考プロセスの折りたたみ表示</sub>
     </td>
   </tr>
 </table>
@@ -127,7 +127,7 @@
 
 | カテゴリ | 主な管理スペック | カスタムイラスト |
 | :--- | :--- | :--- |
-| **スマホ / タブレット** | SoC・RAM/ROM・ディスプレイ・カメラ・バッテリー・充電・FeliCa・SIM/eSIM・重量 | 縦/横・カメラ形状（パンチホール/しずく型/Dynamic Island）・フレーム・縁の色 |
+| **スマホ・<br />タブレット** | SoC・RAM/ROM・ディスプレイ・カメラ・バッテリー・充電・FeliCa・SIM/eSIM・重量 | 縦/横・カメラ形状（パンチホール/しずく型/Dynamic Island）・フレーム・縁の色 |
 | **イヤホン** | サブタイプ・ドライバー・Bluetooth・対応コーデック・ANC/外音・再生時間・急速/Qi充電・防水・重量 | TWSスティック/ビーン・ヘッドホン・オープンイヤー・有線IEM・カラー・質感 |
 | **スマートウォッチ** | 形状/素材・画面/輝度/AOD・OS・GPS・FeliCa・センサー・Bluetooth通話・電池持ち・防水 | ラウンド/スクエア/縦長/クッション・ベゼル・クラウン・バンド素材・文字盤・色 |
 | **パソコン** | 型番/SKU・CPU/NPU/GPU・メモリ/増設・ストレージ・画面・Wi-Fi/LAN・USB4/OCuLink・OS・電源・冷却 | ノートPC・デスクトップ（ガラス/メッシュ/一体型）・ミニPC（縦置き/eGPUドック） |
