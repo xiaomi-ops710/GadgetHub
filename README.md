@@ -4,15 +4,13 @@
 
 <h1>ガジェットハブ</h1>
 
-<p><strong>スマホ・タブレット・イヤホン・スマートウォッチ・PC のスペックやメモ、<br>最大3台の比較、持ち物履歴、統計、RSSニュースまでまとめて管理できる Android アプリ</strong></p>
+<p><strong>スマホ・タブレット・イヤホン・スマートウォッチ・PC のスペックやメモ、<br />最大3台の比較、持ち物履歴、統計、RSSニュースまでまとめて管理できる Android アプリ</strong></p>
 
 <p>
-  <a href="https://github.com/xiaomi-ops710/GadgetHub/releases/latest">
-    <img src="https://img.shields.io/github/v/release/xiaomi-ops710/GadgetHub?style=for-the-badge&label=RELEASE&color=d3e3fd&labelColor=1d2a3a" alt="Latest Release" />
-  </a>
-  <img src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-a8c7fa?style=for-the-badge&logo=android&logoColor=0b1f3a&labelColor=1d2a3a" alt="Android 7.0+" />
-  <img src="https://img.shields.io/badge/Material%203-Expressive-c4d9f7?style=for-the-badge&logo=materialdesign&logoColor=0b1f3a&labelColor=1d2a3a" alt="Material 3 Expressive" />
-  <img src="https://img.shields.io/badge/Jetpack%20Compose-Kotlin-304157?style=for-the-badge&logo=jetpackcompose&logoColor=d3e3fd" alt="Jetpack Compose" />
+  <a href="https://github.com/xiaomi-ops710/GadgetHub/releases/latest"><img src="https://img.shields.io/github/v/release/xiaomi-ops710/GadgetHub?style=for-the-badge&label=RELEASE&color=d3e3fd&labelColor=1d2a3a" alt="Latest Release" /></a>
+  <img src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-a8c7fa?style=for-the-badge&logo=android&logoColor=d3e3fd&labelColor=1d2a3a" alt="Android 7.0+" />
+  <img src="https://img.shields.io/badge/Material%203-Expressive-c4d9f7?style=for-the-badge&logo=materialdesign&logoColor=d3e3fd&labelColor=1d2a3a" alt="Material 3 Expressive" />
+  <img src="https://img.shields.io/badge/Jetpack%20Compose-Kotlin-304157?style=for-the-badge&logo=jetpackcompose&logoColor=d3e3fd&labelColor=1d2a3a" alt="Jetpack Compose" />
 </p>
 
 <p>
@@ -35,14 +33,14 @@
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/125-portrait.jpg" width="250" alt="ホーム画面" />
+      <img src="docs/screenshots/125-portrait.png" width="250" alt="ホーム画面" />
       <br />
       <strong>ホーム</strong>
       <br />
-      <sub>返却カウントダウン（波型バー）・4つの円形アクション・マイデバイス・ニュース</sub>
+      <sub>返却カウントダウン（波型バー）・4つの円形アクション<br />マイデバイス・ニュース</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/127-portrait.jpg" width="250" alt="一覧画面" />
+      <img src="docs/screenshots/127-portrait.png" width="250" alt="一覧画面" />
       <br />
       <strong>一覧</strong>
       <br />
@@ -51,14 +49,14 @@
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/128-portrait.jpg" width="250" alt="比較画面" />
+      <img src="docs/screenshots/128-portrait.png" width="250" alt="比較画面" />
       <br />
       <strong>比較</strong>
       <br />
       <sub>最大3台の横並び比較・差分ハイライト・SNS画像書き出し</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/129-portrait.jpg" width="250" alt="AIに質問" />
+      <img src="docs/screenshots/129-portrait.png" width="250" alt="AIに質問" />
       <br />
       <strong>AIに質問（任意）</strong>
       <br />
@@ -141,9 +139,7 @@
 
 <div align="center">
 
-<a href="https://github.com/xiaomi-ops710/GadgetHub/releases/latest">
-  <img src="https://img.shields.io/badge/Releases%20から最新%20APK%20をダウンロード-d3e3fd?style=for-the-badge&logo=github&logoColor=0b1f3a&labelColor=1d2a3a" alt="Download APK" />
-</a>
+<a href="https://github.com/xiaomi-ops710/GadgetHub/releases/latest"><img src="https://img.shields.io/badge/Releases%20から最新%20APK%20をダウンロード-d3e3fd?style=for-the-badge&logo=github&logoColor=d3e3fd&labelColor=1d2a3a" alt="Download APK" /></a>
 
 </div>
 
@@ -155,7 +151,7 @@
 <details>
 <summary><strong>AI機能を使う場合（任意・手順を開く）</strong></summary>
 
-<br>
+<br />
 
 API キーは同梱していません。使いたい場合はアプリ起動後に以下の手順で設定してください。
 
@@ -174,7 +170,7 @@ API キーは同梱していません。使いたい場合はアプリ起動後�
 <details>
 <summary><strong>ローカル保存・バックアップ・通信範囲の詳細を開く</strong></summary>
 
-<br>
+<br />
 
 - **端末内保存**：登録した端末情報・メモ・履歴・設定・AIチャット履歴はすべて端末内に保存され、開発者サーバーへは送信されません。
 - **APIキーの保護**：入力した Gemini API キーは端末内に暗号化保存され、クラウドバックアップや端末間移行の対象外です。
