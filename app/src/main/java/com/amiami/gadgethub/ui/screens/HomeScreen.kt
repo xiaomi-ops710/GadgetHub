@@ -38,9 +38,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,6 +62,7 @@ import com.amiami.gadgethub.data.NewsArticleEntity
 import com.amiami.gadgethub.data.NewsCategories
 import com.amiami.gadgethub.ui.components.DeviceArtwork
 import com.amiami.gadgethub.ui.components.ExpressiveFilterChip
+import com.amiami.gadgethub.ui.components.ExpressivePullToRefreshBox
 import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
 import com.amiami.gadgethub.ui.components.FloatingNavScrollBottomClearance
 import com.amiami.gadgethub.ui.components.MinimalNewsRow
@@ -72,6 +70,7 @@ import com.amiami.gadgethub.ui.components.NewsSummaryBottomSheet
 import com.amiami.gadgethub.ui.components.SectionHeader
 import com.amiami.gadgethub.ui.components.SettingsGearActionButton
 import com.amiami.gadgethub.ui.components.expressivePressScale
+import com.amiami.gadgethub.ui.components.rememberExpressiveMorphShape
 import com.amiami.gadgethub.ui.components.segmentedItemShape
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
@@ -106,7 +105,6 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val pullToRefreshState = rememberPullToRefreshState()
     var selectedArticle by remember { mutableStateOf<NewsArticleEntity?>(null) }
     val motionScheme = MaterialTheme.motionScheme
     val haptics = rememberAppHaptics()
@@ -152,19 +150,11 @@ fun HomeScreen(
             )
         },
     ) { innerPadding ->
-        PullToRefreshBox(
+        ExpressivePullToRefreshBox(
             isRefreshing = isRefreshingNews,
             onRefresh = {
                 haptics.selectionTick()
                 onRefreshNews()
-            },
-            state = pullToRefreshState,
-            indicator = {
-                PullToRefreshDefaults.LoadingIndicator(
-                    state = pullToRefreshState,
-                    isRefreshing = isRefreshingNews,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
             },
             modifier = Modifier
                 .fillMaxSize()
@@ -734,6 +724,11 @@ private fun HomeQuickCircleActionsRow(
     ) {
         actions.forEach { action ->
             val interactionSource = remember { MutableInteractionSource() }
+            val morphShape = rememberExpressiveMorphShape(
+                interactionSource = interactionSource,
+                restingRadius = 27.dp,
+                pressedRadius = 15.dp,
+            )
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -744,7 +739,7 @@ private fun HomeQuickCircleActionsRow(
                 Surface(
                     onClick = action.onClick,
                     interactionSource = interactionSource,
-                    shape = CircleShape,
+                    shape = morphShape,
                     color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier

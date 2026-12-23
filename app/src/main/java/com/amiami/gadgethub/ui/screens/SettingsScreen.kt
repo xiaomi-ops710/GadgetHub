@@ -42,7 +42,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -50,6 +49,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -148,12 +148,16 @@ fun SettingsScreen(
     onSaveGeminiApiKey: (String) -> Unit,
     onClearGeminiApiKey: () -> Unit,
     onSetGeminiModelId: (String) -> Unit,
+    onToggleAiAutoFallbackPersist: (Boolean) -> Unit = {},
     onToggleGeminiGrounding: (Boolean) -> Unit,
     onFetchGeminiModels: () -> Unit,
     onTestGeminiConnection: () -> Unit,
     onToggleRssFeed: (String, Boolean) -> Unit,
-    onAddRssFeed: (String, String) -> Unit,
+    onAddRssFeed: (String, String, String) -> Unit,
+    onUpdateRssFeed: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     onRemoveRssFeed: (String) -> Unit,
+    onMoveRssFeed: (String, Boolean) -> Unit = { _, _ -> },
+    onResetDefaultRssFeeds: () -> Unit = {},
     onRefreshNews: () -> Unit,
     onClearNewsImageCache: () -> Unit,
     onAddNewsNgWord: (String) -> Unit = {},
@@ -678,6 +682,7 @@ fun SettingsScreen(
                         onSaveApiKey = onSaveGeminiApiKey,
                         onClearApiKey = onClearGeminiApiKey,
                         onSetModelId = onSetGeminiModelId,
+                        onToggleAiAutoFallbackPersist = onToggleAiAutoFallbackPersist,
                         onToggleGrounding = onToggleGeminiGrounding,
                         onFetchModels = onFetchGeminiModels,
                         onTestConnection = onTestGeminiConnection,
@@ -692,7 +697,10 @@ fun SettingsScreen(
                         isRefreshingNews = isRefreshingNews,
                         onToggleFeed = onToggleRssFeed,
                         onAddFeed = onAddRssFeed,
+                        onUpdateFeed = onUpdateRssFeed,
                         onRemoveFeed = onRemoveRssFeed,
+                        onMoveFeed = onMoveRssFeed,
+                        onResetDefaultFeeds = onResetDefaultRssFeeds,
                         onAddNgWord = onAddNewsNgWord,
                         onRemoveNgWord = onRemoveNewsNgWord,
                         onRefreshNews = onRefreshNews,
@@ -821,11 +829,10 @@ fun SettingsScreen(
                                         if (isDownloadingUpdate) {
                                             val frac = appUpdateState.progressFraction
                                             if (frac != null) {
-                                                CircularProgressIndicator(
+                                                CircularWavyProgressIndicator(
                                                     progress = { frac },
-                                                    strokeWidth = 2.5.dp,
                                                     modifier = Modifier
-                                                        .size(20.dp)
+                                                        .size(22.dp)
                                                         .testTag("settings_app_update_mini_progress"),
                                                 )
                                                 Text(
@@ -838,10 +845,9 @@ fun SettingsScreen(
                                                     modifier = Modifier.testTag("settings_app_update_mini_percent"),
                                                 )
                                             } else {
-                                                CircularProgressIndicator(
-                                                    strokeWidth = 2.5.dp,
+                                                LoadingIndicator(
                                                     modifier = Modifier
-                                                        .size(20.dp)
+                                                        .size(22.dp)
                                                         .testTag("settings_app_update_mini_progress"),
                                                 )
                                             }

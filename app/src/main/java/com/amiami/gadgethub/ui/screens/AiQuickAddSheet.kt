@@ -991,6 +991,35 @@ fun AiQuickAddSheet(
                                     }
                                 }
 
+                                if (currentDraft.didFallbackToFlashLite || !currentDraft.fallbackNotice.isNullOrBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("ai_quick_add_fallback_notice"),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = AppIcons.SwapHoriz,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Text(
+                                                text = currentDraft.fallbackNotice
+                                                    ?: "混雑または上限のため ${currentDraft.resolvedModelId.ifBlank { "3.5 Flash-Lite" }} に自動切替して取得しました",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            )
+                                        }
+                                    }
+                                }
+
                                 if (currentDraft.summaryMemo.isNotBlank()) {
                                     Text(
                                         text = currentDraft.summaryMemo,

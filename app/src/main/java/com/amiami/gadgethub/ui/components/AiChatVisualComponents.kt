@@ -3,17 +3,13 @@ package com.amiami.gadgethub.ui.components
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -72,9 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amiami.gadgethub.ui.icons.AppIcons
 import com.amiami.gadgethub.util.AiChatImageHelper
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -212,128 +206,15 @@ fun AiChatAtmosphereBackground(
     }
 }
 
-private data class ThinkingDotsFormation(
-    val dot0: Offset,
-    val dot1: Offset,
-    val dot2: Offset,
-    val addRotationDeg: Float = 0f,
-    val dotScale: Float = 1.0f,
-    val driftAmplitude: Float = 0.65f,
-    val durationMs: Int = 620,
-    val useSpringExpand: Boolean = false,
-    val holdMs: Long = 70L,
-)
-
-// Dynamic continuous 8-step choreography in dp offsets around (0, 0).
-// Every formation keeps all 3 dots separated (minimum condense radius ~2.3dp, never 0),
-// rotation adds cumulatively (+720° per full loop) without snapping back, and the rhythm
-// alternates snappy inward condenses with bouncy outward expansions (~1.2-1.4s per beat).
-private val ThinkingDotFormations = listOf(
-    // 0: Wide rising diagonal line (/)
-    ThinkingDotsFormation(
-        dot0 = Offset(-9.0f, 4.6f),
-        dot1 = Offset(0.0f, 0.0f),
-        dot2 = Offset(9.0f, -4.6f),
-        addRotationDeg = 0f,
-        dotScale = 1.0f,
-        driftAmplitude = 0.65f,
-        durationMs = 600,
-        useSpringExpand = false,
-        holdMs = 80L,
-    ),
-    // 1: Flowing horizontal wave across the canvas
-    ThinkingDotsFormation(
-        dot0 = Offset(-9.2f, 1.5f),
-        dot1 = Offset(0.0f, -2.8f),
-        dot2 = Offset(9.2f, 1.5f),
-        addRotationDeg = 0f,
-        dotScale = 1.04f,
-        driftAmplitude = 0.72f,
-        durationMs = 580,
-        useSpringExpand = false,
-        holdMs = 60L,
-    ),
-    // 2: Snappy condense into compact triangle (radius ~2.4dp; 3 distinct dots preserved)
-    ThinkingDotsFormation(
-        dot0 = Offset(-2.1f, 1.25f),
-        dot1 = Offset(0.0f, -2.4f),
-        dot2 = Offset(2.1f, 1.25f),
-        addRotationDeg = 120f,
-        dotScale = 0.78f,
-        driftAmplitude = 0.22f,
-        durationMs = 520,
-        useSpringExpand = false,
-        holdMs = 45L,
-    ),
-    // 3: Spin + big bouncy bloom into upright triangle (∴, radius ~8.8dp; total rot = 360°)
-    ThinkingDotsFormation(
-        dot0 = Offset(-7.6f, 4.4f),
-        dot1 = Offset(0.0f, -8.8f),
-        dot2 = Offset(7.6f, 4.4f),
-        addRotationDeg = 240f,
-        dotScale = 1.12f,
-        driftAmplitude = 0.68f,
-        durationMs = 740,
-        useSpringExpand = true,
-        holdMs = 85L,
-    ),
-    // 4: Second snappy condense (radius ~2.3dp)
-    ThinkingDotsFormation(
-        dot0 = Offset(-2.0f, 1.18f),
-        dot1 = Offset(0.0f, -2.3f),
-        dot2 = Offset(2.0f, 1.18f),
-        addRotationDeg = 60f,
-        dotScale = 0.78f,
-        driftAmplitude = 0.20f,
-        durationMs = 500,
-        useSpringExpand = false,
-        holdMs = 45L,
-    ),
-    // 5: Spin through inverted (▽) into big sideways triangle (▷, total rot = 570° ≡ 210°)
-    ThinkingDotsFormation(
-        dot0 = Offset(-7.7f, 4.45f),
-        dot1 = Offset(0.0f, -8.9f),
-        dot2 = Offset(7.7f, 4.45f),
-        addRotationDeg = 150f,
-        dotScale = 1.12f,
-        driftAmplitude = 0.68f,
-        durationMs = 740,
-        useSpringExpand = true,
-        holdMs = 85L,
-    ),
-    // 6: Sweep open into falling diagonal (\) while completing 720° cumulative rotation
-    ThinkingDotsFormation(
-        dot0 = Offset(-9.0f, -4.6f),
-        dot1 = Offset(0.0f, 0.0f),
-        dot2 = Offset(9.0f, 4.6f),
-        addRotationDeg = 150f,
-        dotScale = 1.02f,
-        driftAmplitude = 0.65f,
-        durationMs = 660,
-        useSpringExpand = true,
-        holdMs = 65L,
-    ),
-    // 7: Soft inverse wave gliding smoothly back to rising diagonal (/)
-    ThinkingDotsFormation(
-        dot0 = Offset(-9.2f, -1.4f),
-        dot1 = Offset(0.0f, 2.6f),
-        dot2 = Offset(9.2f, -1.4f),
-        addRotationDeg = 0f,
-        dotScale = 1.0f,
-        driftAmplitude = 0.70f,
-        durationMs = 580,
-        useSpringExpand = false,
-        holdMs = 55L,
-    ),
-)
-
 /**
- * Dynamic continuous morphing 3-dot Gemini thinking indicator drawn inside a single Canvas.
+ * Smooth 60fps continuous 3-dot Gemini thinking indicator drawn inside a single Canvas.
  *
- * - Never swaps composables or resets dot positions when formations or adjacent text change.
- * - Continuously alternates wide diagonal/wave spreads, snappy inward condenses (never collapsing
- *   to 0), and springy rotating triangular blooms with cumulative rotation and dot scale coupling.
- * - When [glowEnabled] is false, falls back to a calm low-motion horizontal pulse.
+ * Driven strictly by a single continuous [rememberInfiniteTransition] with [LinearEasing]
+ * phase (`0f..2π`) so there are zero step boundaries, zero coroutine stalls, and zero resets:
+ * - Normal mode: 3 dots orbit continuously around center at constant angular velocity while
+ *   breathing smoothly in/out along a harmonic radius wave (never collapsing to 0) with a
+ *   120° phase-staggered scale & alpha pulse.
+ * - Reduced motion / low-spec / glow OFF: calm minimal horizontal triad with a soft alpha wave.
  */
 @Composable
 fun GeminiThinkingDots(
@@ -342,92 +223,22 @@ fun GeminiThinkingDots(
     glowEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val dot0Anim = remember { Animatable(ThinkingDotFormations[0].dot0, Offset.VectorConverter) }
-    val dot1Anim = remember { Animatable(ThinkingDotFormations[0].dot1, Offset.VectorConverter) }
-    val dot2Anim = remember { Animatable(ThinkingDotFormations[0].dot2, Offset.VectorConverter) }
-    val groupRotationAnim = remember { Animatable(0f) }
-    val dotScaleAnim = remember { Animatable(1.0f) }
-    val driftAmpAnim = remember { Animatable(0.65f) }
+    val reduceMotion = rememberShouldReduceMotion()
+    val useCalmMode = reduceMotion || !glowEnabled
 
-    LaunchedEffect(active, glowEnabled) {
-        if (!active) return@LaunchedEffect
-
-        if (!glowEnabled) {
-            // Calm, minimal-movement subtle horizontal triad when glow/motion effect is OFF
-            val calmOffsetSpec = tween<Offset>(durationMillis = 520, easing = FastOutSlowInEasing)
-            val calmFloatSpec = tween<Float>(durationMillis = 520, easing = FastOutSlowInEasing)
-            coroutineScope {
-                launch { dot0Anim.animateTo(Offset(-7.2f, 0f), calmOffsetSpec) }
-                launch { dot1Anim.animateTo(Offset(0f, 0f), calmOffsetSpec) }
-                launch { dot2Anim.animateTo(Offset(7.2f, 0f), calmOffsetSpec) }
-                launch { dotScaleAnim.animateTo(0.95f, calmFloatSpec) }
-                launch { driftAmpAnim.animateTo(0f, calmFloatSpec) }
-            }
-            return@LaunchedEffect
-        }
-
-        var formationIdx = 0
-        var targetRotation = groupRotationAnim.value
-        delay(120L)
-        while (true) {
-            formationIdx = (formationIdx + 1) % ThinkingDotFormations.size
-            val next = ThinkingDotFormations[formationIdx]
-            targetRotation += next.addRotationDeg
-
-            val offsetSpec = if (next.useSpringExpand) {
-                spring<Offset>(
-                    dampingRatio = 0.72f,
-                    stiffness = Spring.StiffnessLow,
-                )
-            } else {
-                tween<Offset>(durationMillis = next.durationMs, easing = FastOutSlowInEasing)
-            }
-            val rotSpec = if (next.useSpringExpand) {
-                spring<Float>(
-                    dampingRatio = 0.78f,
-                    stiffness = Spring.StiffnessLow,
-                )
-            } else {
-                tween<Float>(durationMillis = next.durationMs, easing = FastOutSlowInEasing)
-            }
-            val scaleSpec = if (next.useSpringExpand) {
-                spring<Float>(
-                    dampingRatio = 0.72f,
-                    stiffness = Spring.StiffnessLow,
-                )
-            } else {
-                tween<Float>(durationMillis = next.durationMs, easing = FastOutSlowInEasing)
-            }
-
-            coroutineScope {
-                launch { dot0Anim.animateTo(next.dot0, offsetSpec) }
-                launch { dot1Anim.animateTo(next.dot1, offsetSpec) }
-                launch { dot2Anim.animateTo(next.dot2, offsetSpec) }
-                launch { dotScaleAnim.animateTo(next.dotScale, scaleSpec) }
-                launch { driftAmpAnim.animateTo(next.driftAmplitude, tween(next.durationMs)) }
-                if (next.addRotationDeg != 0f) {
-                    launch { groupRotationAnim.animateTo(targetRotation, rotSpec) }
-                }
-            }
-            if (next.holdMs > 0L) {
-                delay(next.holdMs)
-            }
-        }
-    }
-
-    val driftPhase by if (active) {
-        val transition = rememberInfiniteTransition(label = "gemini_dots_drift")
+    val phase by if (active) {
+        val transition = rememberInfiniteTransition(label = "gemini_dots_smooth")
         transition.animateFloat(
             initialValue = 0f,
             targetValue = (2.0 * PI).toFloat(),
             animationSpec = infiniteRepeatable(
                 animation = tween(
-                    durationMillis = if (glowEnabled) 1_650 else 1_900,
+                    durationMillis = if (useCalmMode) 1_800 else 2_200,
                     easing = LinearEasing,
                 ),
                 repeatMode = RepeatMode.Restart,
             ),
-            label = "gemini_dots_drift_phase",
+            label = "gemini_dots_phase",
         )
     } else {
         remember { mutableStateOf(0f) }
@@ -442,45 +253,45 @@ fun GeminiThinkingDots(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = size.width / 2f
             val cy = size.height / 2f
-            val baseRadius = 1.65.dp.toPx() // 3.3.dp crisp dot diameter
-            val rotRad = groupRotationAnim.value * (PI / 180.0)
-            val cosR = cos(rotRad).toFloat()
-            val sinR = sin(rotRad).toFloat()
-            val currentDriftAmp = driftAmpAnim.value
-            val formationScale = dotScaleAnim.value
+            val baseRadius = 1.95.dp.toPx()
 
-            val basePositions = arrayOf(dot0Anim.value, dot1Anim.value, dot2Anim.value)
-            for (i in 0 until 3) {
-                val p = basePositions[i]
-                // Rotate current formation around (0, 0) using cumulative angle
-                val rx = p.x * cosR - p.y * sinR
-                val ry = p.x * sinR + p.y * cosR
-
-                val phaseOffset = i * 2.094395f // 120° phase shift per dot
-                val wave = ((sin(driftPhase + phaseOffset) + 1f) * 0.5f)
-
-                val driftX = if (glowEnabled) cos(driftPhase + phaseOffset * 0.9f) * currentDriftAmp else 0f
-                val driftY = if (glowEnabled) sin(driftPhase * 1.15f + phaseOffset) * (currentDriftAmp * 1.1f) else 0f
-
-                val scale = if (glowEnabled) {
-                    (formationScale * (0.93f + 0.14f * wave)).coerceIn(0.72f, 1.22f)
-                } else {
-                    0.88f + 0.14f * wave
+            if (useCalmMode) {
+                val offsetsX = floatArrayOf(-6.8f, 0f, 6.8f)
+                for (i in 0 until 3) {
+                    val p = phase + i * 2.094395f
+                    val wave = (sin(p) + 1f) * 0.5f
+                    val alpha = if (reduceMotion) 0.72f else (0.38f + 0.56f * wave)
+                    val scale = if (reduceMotion) 0.94f else (0.86f + 0.18f * wave)
+                    drawCircle(
+                        color = dotColor.copy(alpha = alpha.coerceIn(0.35f, 1f)),
+                        radius = baseRadius * scale,
+                        center = Offset(cx + offsetsX[i].dp.toPx(), cy),
+                    )
                 }
-                val alpha = if (glowEnabled) {
-                    0.82f + 0.18f * wave
-                } else {
-                    0.42f + 0.52f * wave
-                }
+            } else {
+                // Continuous harmonic orbit + smooth breathing radius (never collapses to 0)
+                val breath = 0.5f + 0.5f * sin(phase * 2f)
+                val orbitRadiusDp = 4.6f + 2.8f * breath
+                val orbitRadiusPx = orbitRadiusDp.dp.toPx()
 
-                drawCircle(
-                    color = dotColor.copy(alpha = alpha.coerceIn(0.35f, 1f)),
-                    radius = baseRadius * scale,
-                    center = Offset(
-                        x = cx + (rx + driftX).dp.toPx(),
-                        y = cy + (ry + driftY).dp.toPx(),
-                    ),
-                )
+                for (i in 0 until 3) {
+                    val baseAngle = phase + i * 2.0943951f // 120° equilateral triad
+                    // Gentle harmonic figure-of-eight wobble in polar coordinates
+                    val localAngle = baseAngle + 0.16f * sin(phase * 2f + i * 2.0943951f)
+                    val localRadius = orbitRadiusPx * (0.94f + 0.08f * cos(phase + i * 2.0943951f))
+                    val x = cx + cos(localAngle) * localRadius
+                    val y = cy + sin(localAngle) * localRadius
+
+                    val pulse = (sin(phase * 2f - i * 2.0943951f) + 1f) * 0.5f
+                    val scale = 0.84f + 0.28f * pulse
+                    val alpha = 0.68f + 0.32f * pulse
+
+                    drawCircle(
+                        color = dotColor.copy(alpha = alpha.coerceIn(0.55f, 1f)),
+                        radius = baseRadius * scale,
+                        center = Offset(x, y),
+                    )
+                }
             }
         }
     }

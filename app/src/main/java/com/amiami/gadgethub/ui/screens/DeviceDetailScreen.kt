@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -363,9 +364,10 @@ fun DeviceDetailScreen(
                                     containerWidth = 76.dp,
                                     containerHeight = 92.dp,
                                     silhouetteHeight = 54.dp,
-                                    imagePadding = 6.dp,
+                                    imagePadding = 4.dp,
                                     shape = RoundedCornerShape(20.dp),
-                                    showContainerWhenSilhouette = true,
+                                    containerColor = Color.Transparent,
+                                    showContainerWhenSilhouette = false,
                                     decodeMaxSidePx = 768,
                                 )
                                 Surface(
@@ -1200,6 +1202,8 @@ fun DeviceDetailScreen(
         DeviceCardExportSheet(
             device = device,
             initialStyle = effectiveStyle,
+            colorOsHeroBgPath = colorOsHeroBgPath,
+            colorOsHeroBgScrimAlpha = colorOsHeroBgScrimAlpha,
             onDismiss = { showExportSheet = false },
             onStatusMessage = onNotifyMessage,
         )

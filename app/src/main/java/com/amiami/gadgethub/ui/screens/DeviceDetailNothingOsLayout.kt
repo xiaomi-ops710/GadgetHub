@@ -520,6 +520,7 @@ internal fun DeviceDetailNothingOsLayout(
                                     silhouetteHeight = 144.dp,
                                     imagePadding = 2.dp,
                                     shape = RoundedCornerShape(16.dp),
+                                    containerColor = Color.Transparent,
                                     showContainerWhenSilhouette = false,
                                     decodeMaxSidePx = 1024,
                                 )

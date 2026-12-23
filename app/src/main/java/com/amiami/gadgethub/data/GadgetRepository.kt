@@ -117,6 +117,14 @@ class GadgetRepository(
         preferencesRepository.setGeminiGroundingEnabled(enabled)
     }
 
+    suspend fun setAiAutoFallbackPersistModel(persist: Boolean) {
+        preferencesRepository.setAiAutoFallbackPersistModel(persist)
+    }
+
+    suspend fun saveCachedGeminiModels(models: List<GeminiModelOption>) {
+        preferencesRepository.saveCachedGeminiModels(models)
+    }
+
     suspend fun saveRssFeeds(feeds: List<RssFeedSource>) {
         preferencesRepository.saveRssFeeds(feeds)
     }

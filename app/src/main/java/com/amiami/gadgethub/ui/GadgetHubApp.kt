@@ -287,11 +287,15 @@ fun GadgetHubApp(
                                 onClearGeminiApiKey = viewModel::clearGeminiApiKey,
                                 onSetGeminiModelId = viewModel::setGeminiModelId,
                                 onToggleGeminiGrounding = viewModel::setGeminiGroundingEnabled,
+                                onToggleAiAutoFallbackPersist = viewModel::setAiAutoFallbackPersistModel,
                                 onFetchGeminiModels = viewModel::fetchAvailableGeminiModels,
                                 onTestGeminiConnection = viewModel::testGeminiConnection,
                                 onToggleRssFeed = viewModel::toggleRssFeed,
                                 onAddRssFeed = viewModel::addRssFeed,
+                                onUpdateRssFeed = viewModel::updateRssFeed,
                                 onRemoveRssFeed = viewModel::removeRssFeed,
+                                onMoveRssFeed = viewModel::moveRssFeed,
+                                onResetDefaultRssFeeds = viewModel::resetDefaultRssFeeds,
                                 onRefreshNews = { viewModel.refreshNews(manual = true) },
                                 onClearNewsImageCache = viewModel::clearNewsImageCache,
                                 onAddNewsNgWord = viewModel::addNewsNgWord,
@@ -341,6 +345,7 @@ fun GadgetHubApp(
                                 allArticles = uiState.allNews,
                                 bookmarkedArticles = uiState.bookmarkedNewsArticles,
                                 bookmarkedUrls = uiState.bookmarkedNewsUrls,
+                                rssFeeds = uiState.settings.rssFeeds,
                                 searchQuery = uiState.newsSearchQuery,
                                 selectedCategory = uiState.selectedNewsCategory,
                                 selectedSource = uiState.newsSelectedSource,
@@ -353,6 +358,12 @@ fun GadgetHubApp(
                                 onResetFilters = viewModel::resetNewsSearchFilters,
                                 onRefreshNews = { viewModel.refreshNews(manual = true) },
                                 onToggleBookmark = viewModel::toggleNewsBookmark,
+                                onToggleRssFeed = viewModel::toggleRssFeed,
+                                onAddRssFeed = viewModel::addRssFeed,
+                                onUpdateRssFeed = viewModel::updateRssFeed,
+                                onRemoveRssFeed = viewModel::removeRssFeed,
+                                onMoveRssFeed = viewModel::moveRssFeed,
+                                onResetDefaultRssFeeds = viewModel::resetDefaultRssFeeds,
                                 onNotifyMessage = viewModel::showPlainMessage,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -362,6 +373,7 @@ fun GadgetHubApp(
                             AiChatScreen(
                                 chatState = aiChatState,
                                 hasGeminiApiKey = uiState.hasGeminiApiKey,
+                                useGrounding = uiState.settings.geminiGroundingEnabled,
                                 ownedDeviceCount = uiState.allDevices.count { !it.isArchived },
                                 onBack = viewModel::closeDedicatedRoute,
                                 onOpenSettings = viewModel::openSettings,
@@ -507,13 +519,28 @@ fun GadgetHubApp(
                                         weights = uiState.compareWeights,
                                         aiEnabled = uiState.settings.aiEnabled,
                                         hasGeminiApiKey = uiState.hasGeminiApiKey,
+                                        geminiGroundingEnabled = uiState.settings.geminiGroundingEnabled,
                                         aiFetchingSlot = uiState.aiFetchingCompareSlot,
                                         isAiAddingSlot = uiState.isAiAddingCompareSlot,
                                         aiStatusMessage = uiState.aiStatusMessage,
                                         bottomContentPadding = scrollBottomPadding,
                                         onAddDeviceFromList = viewModel::addDeviceToCompare,
                                         onAddDeviceWithAi = viewModel::fetchAiSpecAndAddCompareSlot,
-                                        onCancelCompareAddAi = viewModel::cancelCompareAddAiFetch,
+                                        onFetchAiSpecDraft = { name, cat, hint, onStage, onComplete ->
+                                            viewModel.fetchAiSpecDraftWithHints(
+                                                deviceName = name,
+                                                targetCategory = cat,
+                                                variantHint = hint,
+                                                existingConstraints = "",
+                                                onStage = onStage,
+                                                onComplete = onComplete,
+                                            )
+                                        },
+                                        onAddSlotFromAiDraft = viewModel::addCompareSlotFromAiDraft,
+                                        onCancelCompareAddAi = {
+                                            viewModel.cancelCompareAddAiFetch()
+                                            viewModel.cancelEditorAiFetch()
+                                        },
                                         onRemoveSlot = viewModel::removeCompareSlot,
                                         onSelectSlotMode = viewModel::setCompareSlotMode,
                                         onSelectDeviceForSlot = viewModel::selectOwnedDeviceForSlot,
@@ -800,11 +827,11 @@ fun GadgetHubApp(
             startInAiMode = editorStartInAiMode,
             aiEnabled = uiState.settings.aiEnabled,
             hasGeminiApiKey = uiState.hasGeminiApiKey,
-            onFetchAiSpecDraft = { name, cat, constraints, onStage, onComplete ->
+            onFetchAiSpecDraft = { name, cat, variantHint, constraints, onStage, onComplete ->
                 viewModel.fetchAiSpecDraftWithHints(
                     deviceName = name,
                     targetCategory = cat,
-                    variantHint = "",
+                    variantHint = variantHint,
                     existingConstraints = constraints,
                     onStage = onStage,
                     onComplete = onComplete,

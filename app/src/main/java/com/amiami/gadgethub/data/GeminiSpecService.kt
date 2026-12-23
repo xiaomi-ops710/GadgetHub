@@ -19,6 +19,7 @@ data class GeminiModelOption(
     val id: String,
     val displayName: String,
     val description: String = "",
+    val tier: GeminiModelTier = GeminiModelPolicy.classifyTier(id, displayName),
 )
 
 data class GeminiConnectionTestResult(
@@ -74,6 +75,8 @@ data class AiDeviceSpecDraft(
     val candidates: List<AiPcCandidate> = emptyList(),
     val groundingSources: List<AiGroundingSource> = emptyList(),
     val fallbackNotice: String? = null,
+    val resolvedModelId: String = "",
+    val didFallbackToFlashLite: Boolean = false,
 ) {
     fun toCompareSpecDraft(): CompareSpecDraft = CompareSpecDraft(
         name = name,
@@ -558,11 +561,7 @@ object GeminiSpecService {
     private const val READ_TIMEOUT_MS = 30_000
     private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
-    val suggestedModelHints = listOf(
-        "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-2.5-pro",
-    )
+    val suggestedModelHints: List<String> = GeminiModelPolicy.offlineFallbackPresets.map { it.id }
 
     suspend fun listAvailableModels(apiKey: String): Result<List<GeminiModelOption>> =
         withContext(Dispatchers.IO) {
@@ -730,10 +729,14 @@ object GeminiSpecService {
         targetCategory: DeviceCategory? = null,
         variantHint: String = "",
         existingConstraints: String = "",
+        fallbackModelId: String = GeminiModelPolicy.DEFAULT_FALLBACK_MODEL_ID,
         onStageChange: (String) -> Unit = {},
     ): Result<AiDeviceSpecDraft> = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim()
-        val cleanModel = modelId.trim().removePrefix("models/").ifBlank { "gemini-2.5-flash" }
+        val cleanModel = modelId.trim().removePrefix("models/")
+            .ifBlank { GeminiModelPolicy.DEFAULT_FALLBACK_MODEL_ID }
+        val cleanFallback = fallbackModelId.trim().removePrefix("models/")
+            .ifBlank { GeminiModelPolicy.DEFAULT_FALLBACK_MODEL_ID }
         val targetDevice = deviceName.trim()
         if (cleanKey.isEmpty()) {
             return@withContext Result.failure(IllegalStateException("設定画面でGemini APIキーを入力してください"))
@@ -742,100 +745,136 @@ object GeminiSpecService {
             return@withContext Result.failure(IllegalArgumentException("機種名を入力してください"))
         }
 
-        try {
-            currentCoroutineContext().ensureActive()
-            onStageChange("スペックを取得しています…")
+        suspend fun attemptWithModel(
+            activeModel: String,
+            allowGrounding: Boolean,
+            stageLabel: String,
+        ): Pair<Result<AiDeviceSpecDraft>, Int?> {
+            var lastHttpCode: Int? = null
+            return try {
+                currentCoroutineContext().ensureActive()
+                onStageChange(stageLabel)
 
-            val encodedModel = URLEncoder.encode(cleanModel, Charsets.UTF_8.name())
-            val endpoint = "$BASE_URL/models/$encodedModel:generateContent"
+                val encodedModel = URLEncoder.encode(activeModel, Charsets.UTF_8.name())
+                val endpoint = "$BASE_URL/models/$encodedModel:generateContent"
 
-            // Avoid combining google_search with responseMimeType=application/json on initial call,
-            // since Gemini REST v1beta frequently rejects that combo with HTTP 400 (wasting RPM quota).
-            val firstPayload = buildPayloadForCategory(
-                targetCategory = targetCategory,
-                deviceName = targetDevice,
-                variantHint = variantHint.trim(),
-                existingConstraints = existingConstraints.trim(),
-                useGrounding = useGrounding,
-                enforceJsonMimeType = !useGrounding,
-            )
-            var response = executeHttp(
-                url = endpoint,
-                method = "POST",
-                apiKey = cleanKey,
-                jsonBody = firstPayload.toString(),
-            )
-            currentCoroutineContext().ensureActive()
-            var fallbackNotice: String? = null
-
-            // Single safe fallback: if google_search returns 429 (grounding quota) or 400 (unsupported),
-            // retry ONCE without google_search (never loops or retries more than once).
-            if (useGrounding && (response.statusCode == 429 || response.statusCode == 400)) {
-                val firstCode = response.statusCode
-                val firstApiErr = parseApiErrorDetail(response.body, cleanKey)
-                val shortReason = firstApiErr.status.ifBlank { "HTTP $firstCode" }
-                onStageChange("検索なしで再取得しています…")
-
-                val fallbackPayload = buildPayloadForCategory(
+                val firstPayload = buildPayloadForCategory(
                     targetCategory = targetCategory,
                     deviceName = targetDevice,
                     variantHint = variantHint.trim(),
                     existingConstraints = existingConstraints.trim(),
-                    useGrounding = false,
-                    enforceJsonMimeType = true,
+                    useGrounding = allowGrounding,
+                    enforceJsonMimeType = !allowGrounding,
                 )
-                response = executeHttp(
+                var response = executeHttp(
                     url = endpoint,
                     method = "POST",
                     apiKey = cleanKey,
-                    jsonBody = fallbackPayload.toString(),
+                    jsonBody = firstPayload.toString(),
                 )
+                lastHttpCode = response.statusCode
                 currentCoroutineContext().ensureActive()
-                if (response.statusCode in 200..299) {
-                    fallbackNotice = "検索補完が制限（HTTP $firstCode / $shortReason）のため、検索なしで取得しました"
+                var notice: String? = null
+
+                if (allowGrounding && (response.statusCode == 429 || response.statusCode == 400)) {
+                    val firstCode = response.statusCode
+                    val firstApiErr = parseApiErrorDetail(response.body, cleanKey)
+                    val shortReason = firstApiErr.status.ifBlank { "HTTP $firstCode" }
+                    onStageChange("検索なしで再取得しています…")
+
+                    val fallbackPayload = buildPayloadForCategory(
+                        targetCategory = targetCategory,
+                        deviceName = targetDevice,
+                        variantHint = variantHint.trim(),
+                        existingConstraints = existingConstraints.trim(),
+                        useGrounding = false,
+                        enforceJsonMimeType = true,
+                    )
+                    response = executeHttp(
+                        url = endpoint,
+                        method = "POST",
+                        apiKey = cleanKey,
+                        jsonBody = fallbackPayload.toString(),
+                    )
+                    lastHttpCode = response.statusCode
+                    currentCoroutineContext().ensureActive()
+                    if (response.statusCode in 200..299) {
+                        notice = "検索補完が制限（HTTP $firstCode / $shortReason）のため、検索なしで取得しました"
+                    }
                 }
-            }
 
-            if (response.statusCode !in 200..299) {
-                throw IllegalStateException(
-                    formatHttpError(
-                        statusCode = response.statusCode,
-                        responseBody = response.body,
-                        target = cleanModel,
-                        apiKeyToMask = cleanKey,
-                    ),
-                )
-            }
+                if (response.statusCode !in 200..299) {
+                    throw IllegalStateException(
+                        formatHttpError(
+                            statusCode = response.statusCode,
+                            responseBody = response.body,
+                            target = activeModel,
+                            apiKeyToMask = cleanKey,
+                        ),
+                    )
+                }
 
-            onStageChange("スペックを整理しています…")
-            val textOutput = extractCandidateText(response.body)
-                ?: throw IllegalStateException("AIからの応答が空でした。別のモデルまたは手動入力をお試しください。")
-            val groundingSources = extractGroundingSources(response.body)
+                onStageChange("スペックを整理しています…")
+                val textOutput = extractCandidateText(response.body)
+                    ?: throw IllegalStateException("AIからの応答が空でした。別のモデルまたは手動入力をお試しください。")
+                val groundingSources = extractGroundingSources(response.body)
 
-            Result.success(
-                parseSpecDraftJson(
+                val draft = parseSpecDraftJson(
                     rawText = textOutput,
                     fallbackName = targetDevice,
                     expectedCategory = targetCategory,
                 ).copy(
                     groundingSources = groundingSources,
-                    fallbackNotice = fallbackNotice,
-                ),
-            )
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (err: Throwable) {
-            val sanitized = sanitizeErrorText(err.message.orEmpty(), cleanKey)
-            Result.failure(
-                IllegalStateException(
-                    sanitized.ifBlank { "AI通信エラー（${err::class.java.simpleName}）" },
-                ),
+                    fallbackNotice = notice,
+                    resolvedModelId = activeModel,
+                )
+                Result.success(draft) to response.statusCode
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                val sanitized = sanitizeErrorText(err.message.orEmpty(), cleanKey)
+                Result.failure<AiDeviceSpecDraft>(
+                    IllegalStateException(
+                        sanitized.ifBlank { "AI通信エラー（${err::class.java.simpleName}）" },
+                    ),
+                ) to lastHttpCode
+            }
+        }
+
+        val (firstResult, firstStatusCode) = attemptWithModel(
+            activeModel = cleanModel,
+            allowGrounding = useGrounding,
+            stageLabel = if (useGrounding) "Web検索でスペックを調査中…" else "スペックを取得しています…",
+        )
+        if (firstResult.isSuccess) return@withContext firstResult
+
+        val firstErrorMsg = firstResult.exceptionOrNull()?.message.orEmpty()
+        val canFallback = GeminiModelPolicy.shouldFallbackToFlashLite(
+            currentModelId = cleanModel,
+            fallbackModelId = cleanFallback,
+            httpStatusCode = firstStatusCode,
+            errorMessage = firstErrorMsg,
+            isEmptyOrUnusableResponse = firstStatusCode in 200..299,
+        )
+        if (!canFallback) return@withContext firstResult
+
+        val (retryResult, _) = attemptWithModel(
+            activeModel = cleanFallback,
+            allowGrounding = useGrounding,
+            stageLabel = "${GeminiModelPolicy.FALLBACK_DISPLAY_NAME} に切り替えて再取得中…",
+        )
+        retryResult.map { draft ->
+            draft.copy(
+                fallbackNotice = GeminiModelPolicy.formatFallbackNotice(cleanFallback),
+                resolvedModelId = cleanFallback,
+                didFallbackToFlashLite = true,
             )
         }
     }
 
     /**
      * Pure JSON parser for `GET /v1beta/models` response (unit-testable).
+     * Filters strictly to `generateContent`-capable models and ranks current models via [GeminiModelPolicy].
      */
     fun parseAvailableModelsJson(rawJson: String): List<GeminiModelOption> {
         if (rawJson.isBlank()) return emptyList()
@@ -860,13 +899,15 @@ object GeminiSpecService {
             if (id.isBlank() || !id.contains("gemini", ignoreCase = true)) continue
             val displayName = item.optString("displayName").trim().ifBlank { id }
             val description = item.optString("description").trim()
-            list += GeminiModelOption(id = id, displayName = displayName, description = description)
+            list += GeminiModelOption(
+                id = id,
+                displayName = displayName,
+                description = description,
+                tier = GeminiModelPolicy.classifyTier(id, displayName),
+            )
         }
 
-        return list.sortedWith(
-            compareByDescending<GeminiModelOption> { it.id.contains("flash", ignoreCase = true) }
-                .thenByDescending { it.id },
-        )
+        return GeminiModelPolicy.filterAndRankDiscoveredModels(list)
     }
 
     /**

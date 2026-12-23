@@ -70,7 +70,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.LinearWavyProgressIndicator
 import com.amiami.gadgethub.data.AiDeviceSpecDraft
+import com.amiami.gadgethub.data.AiPcCandidate
 import com.amiami.gadgethub.data.AudioSpecs
 import com.amiami.gadgethub.data.CategorySpecsCodec
 import com.amiami.gadgethub.data.DeviceCategory
@@ -86,16 +92,15 @@ import com.amiami.gadgethub.data.WatchSpecs
 import com.amiami.gadgethub.ui.components.DeviceIllustrationBuilderSheet
 import com.amiami.gadgethub.ui.components.ExpressiveConnectedButtonGroup
 import com.amiami.gadgethub.ui.components.ExpressiveFilterChip
+import com.amiami.gadgethub.ui.components.ExpressiveSuccessCheckBadge
 import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
 import com.amiami.gadgethub.ui.components.ExpressiveSwitch
 import com.amiami.gadgethub.ui.components.NeuralAiDraftChip
-import com.amiami.gadgethub.ui.components.NeuralGlowButton
-import com.amiami.gadgethub.ui.components.NeuralPromptBar
-import com.amiami.gadgethub.ui.components.NeuralThinkingIndicator
 import com.amiami.gadgethub.ui.components.deviceCategoryIcon
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
 import com.amiami.gadgethub.ui.theme.DefaultDeviceColorSwatches
+import com.amiami.gadgethub.util.AiErrorFormatter
 import com.amiami.gadgethub.util.DeviceImageProcessor
 import com.amiami.gadgethub.util.EffectiveCostCalculator
 import kotlinx.coroutines.launch
@@ -130,10 +135,11 @@ fun DeviceEditorSheet(
     onFetchAiSpecDraft: (
         deviceName: String,
         targetCategory: DeviceCategory,
+        variantHint: String,
         existingConstraints: String,
         onStage: (String) -> Unit,
         onComplete: (Result<AiDeviceSpecDraft>) -> Unit,
-    ) -> Unit = { _, _, _, _, cb -> cb(Result.failure(IllegalStateException("未設定"))) },
+    ) -> Unit = { _, _, _, _, _, cb -> cb(Result.failure(IllegalStateException("未設定"))) },
     onCancelAiSpecDraft: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onDuplicate: ((DeviceEntity) -> Unit)? = null,
@@ -235,6 +241,12 @@ fun DeviceEditorSheet(
     val isMobileCategory = category == DeviceCategory.SMARTPHONE || category == DeviceCategory.TABLET
 
     var aiFillMode by remember { mutableStateOf(EditorAiFillMode.BLANKS_ONLY) }
+    var aiBarExpanded by remember(initialDevice, startInAiMode) { mutableStateOf(startInAiMode) }
+    var aiSearchQuery by remember(initialDevice) { mutableStateOf(initialDevice?.name.orEmpty()) }
+    var aiVariantHint by remember(initialDevice) { mutableStateOf("") }
+    var aiPcCandidates by remember(initialDevice) { mutableStateOf<List<AiPcCandidate>>(emptyList()) }
+    var aiSucceededRecently by remember { mutableStateOf(false) }
+    var showExtraBasicInfo by remember(initialDevice) { mutableStateOf(false) }
     var isFetchingAi by remember { mutableStateOf(false) }
     var activeAiToken by remember { mutableLongStateOf(0L) }
     var aiStageText by remember { mutableStateOf("スペックを取得しています…") }
@@ -467,8 +479,9 @@ fun DeviceEditorSheet(
         }
     }
 
-    val runAiAutoFill: () -> Unit = {
-        val query = name.trim()
+    val runAiAutoFill: (String?, String?) -> Unit = { overrideQuery, overrideVariant ->
+        val query = (overrideQuery ?: aiSearchQuery.ifBlank { name }).trim()
+        val variantHint = (overrideVariant ?: aiVariantHint).trim()
         if (!aiEnabled) {
             // AI disabled globally
         } else if (!hasGeminiApiKey) {
@@ -477,6 +490,8 @@ fun DeviceEditorSheet(
             val token = activeAiToken + 1L
             activeAiToken = token
             isFetchingAi = true
+            aiSucceededRecently = false
+            aiPcCandidates = emptyList()
             aiStageText = "スペックを取得しています…"
             aiFeedbackText = null
             aiFeedbackIsError = false
@@ -488,6 +503,7 @@ fun DeviceEditorSheet(
             onFetchAiSpecDraft(
                 query,
                 category,
+                variantHint,
                 existingConstraints,
                 { stage ->
                     if (activeAiToken == token) {
@@ -506,8 +522,9 @@ fun DeviceEditorSheet(
                             val isUnfilled = curTrim.isEmpty() || curTrim == "未確認" || curTrim == "要確認"
                             return if (overwrite || isUnfilled) trimmed else current
                         }
-                        if (draft.name.isNotBlank() && (overwrite || startInAiMode)) {
+                        if (draft.name.isNotBlank() && (overwrite || name.isBlank() || startInAiMode)) {
                             name = draft.name.trim()
+                            aiSearchQuery = draft.name.trim()
                         }
                         manufacturer = pick(manufacturer, draft.manufacturer)
                         referencePrice = pick(referencePrice, draft.referencePrice)
@@ -592,14 +609,22 @@ fun DeviceEditorSheet(
                         }
                         isAiDraft = true
                         aiFeedbackIsError = false
-                        aiFeedbackText = if (draft.fallbackNotice != null) {
-                            "AI下書きを反映しました（${draft.fallbackNotice}）"
-                        } else {
-                            "AI下書きを反映しました。必要に応じて修正して保存してください。"
+                        aiSucceededRecently = true
+                        val hasCandidates = draft.needsDisambiguation && draft.candidates.isNotEmpty()
+                        aiPcCandidates = if (hasCandidates) draft.candidates else emptyList()
+                        aiFeedbackText = when {
+                            !draft.fallbackNotice.isNullOrBlank() -> "スペックを反映しました（${draft.fallbackNotice}）"
+                            draft.didFallbackToFlashLite -> "3.5 Flash-Lite でスペックを反映しました"
+                            else -> "スペックを反映しました。必要に応じて調整して保存してください"
+                        }
+                        // Auto-collapse bar on clean fill unless PC candidate disambiguation is needed
+                        if (!hasCandidates) {
+                            aiBarExpanded = false
                         }
                         haptics.confirm()
                     }.onFailure { err ->
                         aiFeedbackIsError = true
+                        aiSucceededRecently = false
                         aiFeedbackText = err.message ?: "AI自動入力に失敗しました"
                         haptics.reject()
                     }
@@ -695,6 +720,352 @@ fun DeviceEditorSheet(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                // Compact collapsible AI spec fill bar at top (strictly 1 AI logo in entire editor)
+                if (aiEnabled) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = if (aiBarExpanded) {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (aiBarExpanded) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            },
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("editor_ai_bar"),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        haptics.selectionTick()
+                                        if (!aiBarExpanded && aiSearchQuery.isBlank() && name.isNotBlank()) {
+                                            aiSearchQuery = name
+                                        }
+                                        aiBarExpanded = !aiBarExpanded
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                                    .testTag("editor_ai_bar_toggle"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = AppIcons.GeminiSparkle,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = "AIでスペック補完",
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        ExpressiveSuccessCheckBadge(
+                                            visible = aiSucceededRecently && !aiBarExpanded,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                    Text(
+                                        text = when {
+                                            isFetchingAi -> aiStageText
+                                            !aiFeedbackText.isNullOrBlank() && !aiFeedbackIsError -> aiFeedbackText!!
+                                            !hasGeminiApiKey -> "設定でAPIキーを入力すると自動補完できます"
+                                            else -> "機種名からスペックを自動入力・空欄補完"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (!aiFeedbackText.isNullOrBlank() && !aiFeedbackIsError) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = AppIcons.ExpandMore,
+                                    contentDescription = if (aiBarExpanded) "折りたたむ" else "展開する",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .graphicsLayer { rotationZ = if (aiBarExpanded) 180f else 0f },
+                                )
+                            }
+
+                            AnimatedVisibility(
+                                visible = aiBarExpanded,
+                                enter = fadeIn(motionScheme.defaultEffectsSpec()) +
+                                    expandVertically(motionScheme.defaultSpatialSpec()),
+                                exit = fadeOut(motionScheme.fastEffectsSpec()) +
+                                    shrinkVertically(motionScheme.fastSpatialSpec()),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    if (!hasGeminiApiKey) {
+                                        FilledTonalButton(
+                                            onClick = onOpenSettings,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("editor_ai_open_settings"),
+                                        ) {
+                                            Icon(
+                                                imageVector = AppIcons.Settings,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("設定でAPIキーを入力")
+                                        }
+                                    } else {
+                                        OutlinedTextField(
+                                            value = aiSearchQuery,
+                                            onValueChange = { aiSearchQuery = it },
+                                            label = { Text("検索する機種名") },
+                                            placeholder = {
+                                                Text(
+                                                    when {
+                                                        isEarphones -> "例: AirPods Pro 2 / WF-1000XM5"
+                                                        isSmartwatch -> "例: Apple Watch Series 10 / Garmin Fenix 8"
+                                                        isPc -> "例: ThinkPad X1 Carbon Gen 12 / MacBook Air 13 M4"
+                                                        else -> "例: Pixel 9 Pro / Galaxy S25"
+                                                    },
+                                                )
+                                            },
+                                            singleLine = true,
+                                            enabled = !isFetchingAi,
+                                            shape = RoundedCornerShape(14.dp),
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = AppIcons.Search,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            },
+                                            trailingIcon = {
+                                                if (aiSearchQuery.isNotEmpty() && !isFetchingAi) {
+                                                    IconButton(onClick = { aiSearchQuery = "" }) {
+                                                        Icon(
+                                                            imageVector = AppIcons.Close,
+                                                            contentDescription = "クリア",
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                            keyboardActions = KeyboardActions(
+                                                onSearch = { runAiAutoFill(null, null) },
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("editor_ai_query_input"),
+                                        )
+
+                                        if (isPc) {
+                                            OutlinedTextField(
+                                                value = aiVariantHint,
+                                                onValueChange = { aiVariantHint = it },
+                                                label = { Text("構成・型番ヒント（任意）") },
+                                                placeholder = { Text("例: Core Ultra 7 / 32GB / 1TB") },
+                                                singleLine = true,
+                                                enabled = !isFetchingAi,
+                                                shape = RoundedCornerShape(14.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("editor_ai_variant_hint"),
+                                            )
+                                        }
+
+                                        ExpressiveConnectedButtonGroup(
+                                            options = EditorAiFillMode.entries,
+                                            selectedOption = aiFillMode,
+                                            labelProvider = { it.label },
+                                            onSelect = { aiFillMode = it },
+                                            optionTestTag = { "editor_ai_mode_${it.name.lowercase()}" },
+                                            compact = true,
+                                        )
+
+                                        if (isFetchingAi) {
+                                            Surface(
+                                                shape = RoundedCornerShape(16.dp),
+                                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("editor_ai_aurora"),
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                    ) {
+                                                        CircularWavyProgressIndicator(
+                                                            modifier = Modifier.size(24.dp),
+                                                        )
+                                                        Text(
+                                                            text = aiStageText,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            modifier = Modifier.weight(1f),
+                                                        )
+                                                        TextButton(
+                                                            onClick = cancelAiAutoFill,
+                                                            modifier = Modifier.testTag("editor_ai_cancel"),
+                                                        ) {
+                                                            Text("中止")
+                                                        }
+                                                    }
+                                                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                                }
+                                            }
+                                        } else {
+                                            Button(
+                                                onClick = { runAiAutoFill(null, null) },
+                                                enabled = aiSearchQuery.ifBlank { name }.isNotBlank(),
+                                                shape = RoundedCornerShape(14.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(48.dp)
+                                                    .testTag("editor_ai_fill_button"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = AppIcons.Search,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Text("スペックを取得して反映", fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+
+                                        if (aiPcCandidates.isNotEmpty() && !isFetchingAi) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(
+                                                    text = "構成候補から絞り込む",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                                aiPcCandidates.take(4).forEachIndexed { idx, candidate ->
+                                                    Surface(
+                                                        onClick = {
+                                                            val nextHint = candidate.skuHint.ifBlank {
+                                                                listOf(candidate.cpu, candidate.ramStorage, candidate.year)
+                                                                    .filter { it.isNotBlank() }
+                                                                    .joinToString(" / ")
+                                                            }
+                                                            aiSearchQuery = candidate.label
+                                                            aiVariantHint = nextHint
+                                                            runAiAutoFill(candidate.label, nextHint)
+                                                        },
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .testTag("editor_ai_pc_candidate_$idx"),
+                                                    ) {
+                                                        Column(
+                                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                        ) {
+                                                            Text(
+                                                                text = candidate.label,
+                                                                style = MaterialTheme.typography.labelLarge,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                            )
+                                                            val sub = listOf(candidate.cpu, candidate.ramStorage, candidate.year)
+                                                                .filter { it.isNotBlank() }
+                                                                .joinToString(" · ")
+                                                            if (sub.isNotBlank()) {
+                                                                Text(
+                                                                    text = sub,
+                                                                    style = MaterialTheme.typography.bodySmall,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if (aiFeedbackIsError && !aiFeedbackText.isNullOrBlank() && !isFetchingAi) {
+                                            val formatted = remember(aiFeedbackText) {
+                                                AiErrorFormatter.format(aiFeedbackText.orEmpty())
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = MaterialTheme.colorScheme.errorContainer,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    Text(
+                                                        text = formatted.title,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                                    )
+                                                    Text(
+                                                        text = formatted.cause,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.9f),
+                                                    )
+                                                    if (formatted.suggestOpenAiSettings) {
+                                                        TextButton(onClick = onOpenSettings) {
+                                                            Text(
+                                                                text = "AI設定を開く",
+                                                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Top Visual Preview & Photo / Vector Illustration Picker
                 EditorArtworkHeroCard(
                     imagePath = imagePath,
@@ -720,7 +1091,7 @@ fun DeviceEditorSheet(
 
                 // Directly above 基本情報:
                 // - Phone/Tablet 2-way M3E toggle when editing Smartphone or Tablet (preserves common fields)
-                // - Clean tonal category badge when editing Earphones or Smartwatch
+                // - Clean tonal category badge when editing Earphones, Smartwatch, or PC
                 if (isMobileCategory) {
                     ExpressiveConnectedButtonGroup(
                         options = listOf(DeviceCategory.SMARTPHONE, DeviceCategory.TABLET),
@@ -782,124 +1153,113 @@ fun DeviceEditorSheet(
                     }
                 }
 
-                // Section 1: 基本情報
+                // Section 1: Simplified 基本情報 (Name, Manufacturer, Ownership Status)
                 EditorSectionCard(
                     title = "基本情報",
-                    subtitle = "機種名・ステータス・カラー",
+                    subtitle = "機種名・メーカー・所有ステータス",
                     icon = deviceCategoryIcon(category),
                     iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                 ) {
-                    // Name + unobtrusive AI Auto-fill
-                    if (aiEnabled) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = {
+                            nameTouched = true
+                            name = it
+                            if (!aiBarExpanded) aiSearchQuery = it
+                        },
+                        label = { Text("端末名（必須）") },
+                        placeholder = {
                             Text(
-                                text = if (startInAiMode) "機種名を入力してAIでスペック取得" else "端末名（必須）",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            NeuralPromptBar(
-                                value = name,
-                                onValueChange = {
-                                    nameTouched = true
-                                    name = it
-                                },
-                                placeholder = when {
+                                when {
                                     isEarphones -> "例: AirPods Pro 2 / WF-1000XM5"
                                     isSmartwatch -> "例: Apple Watch Series 10 / Garmin Fenix 8"
                                     isPc -> "例: ThinkPad X1 Carbon Gen 12 / MacBook Air 13 M4"
                                     else -> "例: Pixel 9 Pro / Galaxy S25"
                                 },
-                                onSubmit = runAiAutoFill,
-                                isLoading = isFetchingAi,
-                                isConfigured = hasGeminiApiKey,
-                                inputTestTag = "editor_name_input",
-                                submitTestTag = "editor_name_ai_submit",
                             )
-                            if (nameTouched && name.isBlank()) {
-                                Text(
-                                    text = "端末名を入力すると保存できます",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                )
-                            }
-                            if (isFetchingAi) {
-                                NeuralThinkingIndicator(
-                                    statusText = aiStageText,
-                                    compact = true,
-                                    onCancel = cancelAiAutoFill,
-                                    cancelTestTag = "editor_ai_cancel",
-                                    modifier = Modifier.testTag("editor_ai_aurora"),
-                                )
-                            } else {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        },
+                        isError = nameTouched && name.isBlank(),
+                        supportingText = if (nameTouched && name.isBlank()) {
+                            { Text("端末名を入力すると保存できます") }
+                        } else {
+                            null
+                        },
+                        trailingIcon = {
+                            if (name.isNotEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        nameTouched = true
+                                        name = ""
+                                    },
+                                    modifier = Modifier.testTag("editor_name_clear"),
                                 ) {
-                                    NeuralGlowButton(
-                                        text = "AIでスペック補完",
-                                        onClick = runAiAutoFill,
-                                        isLoading = false,
-                                        isConfigured = hasGeminiApiKey,
-                                        unconfiguredLabel = "設定でAPIキーを入力",
-                                        enabled = !hasGeminiApiKey || name.isNotBlank(),
-                                        compact = true,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("editor_ai_fill_button"),
-                                    )
-                                    if (isAiDraft) {
-                                        NeuralAiDraftChip(
-                                            label = "AI下書き",
-                                            onClick = { isAiDraft = false },
-                                        )
-                                    }
-                                }
-                                if (hasGeminiApiKey) {
-                                    ExpressiveConnectedButtonGroup(
-                                        options = EditorAiFillMode.entries,
-                                        selectedOption = aiFillMode,
-                                        labelProvider = { it.label },
-                                        onSelect = { aiFillMode = it },
-                                        optionTestTag = { "editor_ai_mode_${it.name.lowercase()}" },
-                                        compact = true,
-                                    )
-                                }
-                                aiFeedbackText?.let { msg ->
-                                    Text(
-                                        text = msg,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (aiFeedbackIsError) {
-                                            MaterialTheme.colorScheme.error
-                                        } else {
-                                            MaterialTheme.colorScheme.primary
-                                        },
+                                    Icon(
+                                        imageVector = AppIcons.Close,
+                                        contentDescription = "端末名をクリア",
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                             }
-                        }
-                    } else {
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        keyboardOptions = nextTextOptions,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("editor_name_input"),
+                    )
+
+                    if (isAiDraft) {
+                        NeuralAiDraftChip(
+                            label = "AI下書き · タップで確定",
+                            onClick = { isAiDraft = false },
+                        )
+                    }
+
+                    // Manufacturer with quick suggestions
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedTextField(
-                            value = name,
-                            onValueChange = {
-                                nameTouched = true
-                                name = it
-                            },
-                            label = { Text("端末名（必須）") },
-                            placeholder = { Text("例: 機種名を入力") },
-                            isError = nameTouched && name.isBlank(),
-                            supportingText = if (nameTouched && name.isBlank()) {
-                                { Text("端末名を入力してください") }
-                            } else {
-                                null
+                            value = manufacturer,
+                            onValueChange = { manufacturer = it },
+                            label = { Text("メーカー") },
+                            placeholder = {
+                                Text(
+                                    when {
+                                        isEarphones -> "例: Sony / Apple / Sennheiser"
+                                        isSmartwatch -> "例: Apple / Garmin / Samsung"
+                                        isPc -> "例: Lenovo / Apple / ASUS / GMKtec"
+                                        else -> "例: Google / Xiaomi / Samsung"
+                                    },
+                                )
                             },
                             singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
                             keyboardOptions = nextTextOptions,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("editor_name_input"),
+                                .testTag("editor_manufacturer_input"),
                         )
+                        val manufacturerPresets = remember(category) {
+                            when (category) {
+                                DeviceCategory.EARPHONES -> listOf("Apple", "Sony", "Sennheiser", "BOSE", "Technics")
+                                DeviceCategory.SMARTWATCH -> listOf("Apple", "Garmin", "Google", "Samsung", "Xiaomi")
+                                DeviceCategory.PC -> listOf("Apple", "Lenovo", "ASUS", "Dell", "HP", "GMKtec")
+                                else -> listOf("Google", "Xiaomi", "Samsung", "Apple", "OPPO", "Sony")
+                            }
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(manufacturerPresets) { preset ->
+                                FilterChip(
+                                    selected = manufacturer.equals(preset, ignoreCase = true),
+                                    onClick = {
+                                        haptics.selectionTick()
+                                        manufacturer = if (manufacturer.equals(preset, ignoreCase = true)) "" else preset
+                                    },
+                                    label = { Text(preset) },
+                                )
+                            }
+                        }
                     }
 
                     // Ownership status selector
@@ -985,140 +1345,205 @@ fun DeviceEditorSheet(
                             }
                         }
                     }
+                }
 
-                    // Manufacturer & Model number
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = manufacturer,
-                            onValueChange = { manufacturer = it },
-                            label = { Text("メーカー") },
-                            placeholder = {
-                                Text(
-                                    when {
-                                        isEarphones -> "例: Sony / Apple / Sennheiser"
-                                        isSmartwatch -> "例: Apple / Garmin / Samsung"
-                                        isPc -> "例: Lenovo / Apple / ASUS / GMKtec"
-                                        else -> "例: Google / Xiaomi"
-                                    },
-                                )
-                            },
-                            singleLine = true,
-                            keyboardOptions = nextTextOptions,
+                // Section 1B: Collapsible その他の基本情報 (Model number, Role, Color Swatch)
+                val extraBasicSummary = remember(colorName, role, modelNumber) {
+                    listOfNotNull(
+                        "カラー: $colorName",
+                        role.trim().takeIf { it.isNotBlank() }?.let { "役割: $it" },
+                        modelNumber.trim().takeIf { it.isNotBlank() }?.let { "型番: $it" },
+                    ).joinToString(" · ")
+                }
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("editor_extra_basic_section"),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .testTag("editor_manufacturer_input"),
-                        )
-                        OutlinedTextField(
-                            value = modelNumber,
-                            onValueChange = { modelNumber = it },
-                            label = { Text("型番 / コードネーム") },
-                            placeholder = {
-                                Text(
-                                    when {
-                                        isEarphones -> "例: YY2963"
-                                        isSmartwatch -> "例: MWWP3J/A"
-                                        isPc -> "例: 21KC003LJP"
-                                        else -> "例: A3102"
-                                    },
-                                )
-                            },
-                            singleLine = true,
-                            keyboardOptions = nextTextOptions,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-
-                    // Role with quick suggestions
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedTextField(
-                            value = role,
-                            onValueChange = { role = it },
-                            label = { Text("役割・用途") },
-                            placeholder = {
-                                Text(
-                                    when {
-                                        isEarphones -> "例: 通勤用 / 自宅リスニング"
-                                        isSmartwatch -> "例: 普段使い / ランニング・睡眠計測"
-                                        isPc -> "例: 仕事・開発 / ゲーム・動画編集 / 自宅サーバー"
-                                        else -> "例: メイン / サブ・検証"
-                                    },
-                                )
-                            },
-                            singleLine = true,
-                            keyboardOptions = nextTextOptions,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                .fillMaxWidth()
+                                .clickable {
+                                    haptics.selectionTick()
+                                    showExtraBasicInfo = !showExtraBasicInfo
+                                }
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .testTag("editor_extra_basic_toggle"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            val rolePresets = when {
-                                isEarphones -> QuickAudioRoleSuggestions
-                                isSmartwatch -> QuickWatchRoleSuggestions
-                                isPc -> QuickPcRoleSuggestions
-                                else -> QuickRoleSuggestions
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = AppIcons.Tune,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
-                            rolePresets.forEach { presetRole ->
-                                FilterChip(
-                                    selected = role.trim() == presetRole,
-                                    onClick = {
-                                        haptics.selectionTick()
-                                        role = if (role.trim() == presetRole) "" else presetRole
-                                    },
-                                    label = { Text(presetRole) },
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = "その他の基本情報",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = extraBasicSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            Icon(
+                                imageVector = AppIcons.ExpandMore,
+                                contentDescription = if (showExtraBasicInfo) "折りたたむ" else "展開する",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .graphicsLayer { rotationZ = if (showExtraBasicInfo) 180f else 0f },
+                            )
                         }
-                    }
 
-                    // Representative color swatch picker
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "代表カラー: $colorName",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            items(
-                                items = DefaultDeviceColorSwatches,
-                                key = { it.name },
-                                contentType = { "color_swatch" },
-                            ) { swatch ->
-                                val selected = swatch.colorHex == colorHex
-                                Box(
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(swatch.colorHex))
-                                        .border(
-                                            width = if (selected) 2.5.dp else 1.dp,
-                                            color = if (selected) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.outlineVariant
+                        AnimatedVisibility(
+                            visible = showExtraBasicInfo,
+                            enter = fadeIn(motionScheme.defaultEffectsSpec()) +
+                                expandVertically(motionScheme.defaultSpatialSpec()),
+                            exit = fadeOut(motionScheme.fastEffectsSpec()) +
+                                shrinkVertically(motionScheme.fastSpatialSpec()),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                OutlinedTextField(
+                                    value = modelNumber,
+                                    onValueChange = { modelNumber = it },
+                                    label = { Text("型番 / コードネーム") },
+                                    placeholder = {
+                                        Text(
+                                            when {
+                                                isEarphones -> "例: YY2963"
+                                                isSmartwatch -> "例: MWWP3J/A"
+                                                isPc -> "例: 21KC003LJP"
+                                                else -> "例: A3102"
                                             },
-                                            shape = CircleShape,
                                         )
-                                        .clickable {
-                                            haptics.selectionTick()
-                                            colorName = swatch.name
-                                            colorHex = swatch.colorHex
+                                    },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    keyboardOptions = nextTextOptions,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+
+                                // Role with quick suggestions
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedTextField(
+                                        value = role,
+                                        onValueChange = { role = it },
+                                        label = { Text("役割・用途") },
+                                        placeholder = {
+                                            Text(
+                                                when {
+                                                    isEarphones -> "例: 通勤用 / 自宅リスニング"
+                                                    isSmartwatch -> "例: 普段使い / ランニング・睡眠計測"
+                                                    isPc -> "例: 仕事・開発 / ゲーム・動画編集 / 自宅サーバー"
+                                                    else -> "例: メイン / サブ・検証"
+                                                },
+                                            )
+                                        },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(14.dp),
+                                        keyboardOptions = nextTextOptions,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        val rolePresets = when {
+                                            isEarphones -> QuickAudioRoleSuggestions
+                                            isSmartwatch -> QuickWatchRoleSuggestions
+                                            isPc -> QuickPcRoleSuggestions
+                                            else -> QuickRoleSuggestions
                                         }
-                                        .semantics { contentDescription = "カラー ${swatch.name}" },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (selected) {
-                                        Icon(
-                                            imageVector = AppIcons.Check,
-                                            contentDescription = null,
-                                            tint = if (swatch.colorHex == 0xFFD9DFE6L || swatch.colorHex == 0xFFE3E7EEL) {
-                                                Color.Black
-                                            } else {
-                                                Color.White
-                                            },
-                                            modifier = Modifier.size(16.dp),
-                                        )
+                                        rolePresets.forEach { presetRole ->
+                                            FilterChip(
+                                                selected = role.trim() == presetRole,
+                                                onClick = {
+                                                    haptics.selectionTick()
+                                                    role = if (role.trim() == presetRole) "" else presetRole
+                                                },
+                                                label = { Text(presetRole) },
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Representative color swatch picker
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "代表カラー: $colorName",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        items(
+                                            items = DefaultDeviceColorSwatches,
+                                            key = { it.name },
+                                            contentType = { "color_swatch" },
+                                        ) { swatch ->
+                                            val selected = swatch.colorHex == colorHex
+                                            Box(
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .size(34.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(swatch.colorHex))
+                                                    .border(
+                                                        width = if (selected) 2.5.dp else 1.dp,
+                                                        color = if (selected) {
+                                                            MaterialTheme.colorScheme.primary
+                                                        } else {
+                                                            MaterialTheme.colorScheme.outlineVariant
+                                                        },
+                                                        shape = CircleShape,
+                                                    )
+                                                    .clickable {
+                                                        haptics.selectionTick()
+                                                        colorName = swatch.name
+                                                        colorHex = swatch.colorHex
+                                                    }
+                                                    .semantics { contentDescription = "カラー ${swatch.name}" },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                if (selected) {
+                                                    Icon(
+                                                        imageVector = AppIcons.Check,
+                                                        contentDescription = null,
+                                                        tint = if (swatch.colorHex == 0xFFD9DFE6L || swatch.colorHex == 0xFFE3E7EEL) {
+                                                            Color.Black
+                                                        } else {
+                                                            Color.White
+                                                        },
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

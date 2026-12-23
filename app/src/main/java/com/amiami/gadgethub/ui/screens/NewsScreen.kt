@@ -1,6 +1,7 @@
 package com.amiami.gadgethub.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,14 +31,12 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -53,10 +53,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.amiami.gadgethub.data.NewsArticleEntity
 import com.amiami.gadgethub.data.NewsCategories
+import com.amiami.gadgethub.data.RssFeedSource
 import com.amiami.gadgethub.ui.components.ExpressiveFilterChip
+import com.amiami.gadgethub.ui.components.ExpressivePullToRefreshBox
 import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
 import com.amiami.gadgethub.ui.components.MinimalNewsRow
 import com.amiami.gadgethub.ui.components.NewsSummaryBottomSheet
+import com.amiami.gadgethub.ui.components.RssSourceManagerSheet
 import com.amiami.gadgethub.ui.components.segmentedItemShape
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
@@ -68,6 +71,7 @@ fun NewsScreen(
     allArticles: List<NewsArticleEntity>,
     bookmarkedArticles: List<NewsArticleEntity> = emptyList(),
     bookmarkedUrls: Set<String> = emptySet(),
+    rssFeeds: List<RssFeedSource> = emptyList(),
     searchQuery: String,
     selectedCategory: String,
     selectedSource: String?,
@@ -80,16 +84,22 @@ fun NewsScreen(
     onResetFilters: () -> Unit,
     onRefreshNews: () -> Unit,
     onToggleBookmark: (NewsArticleEntity) -> Unit = {},
+    onToggleRssFeed: (String, Boolean) -> Unit = { _, _ -> },
+    onAddRssFeed: (String, String, String) -> Unit = { _, _, _ -> },
+    onUpdateRssFeed: (String, String, String, String) -> Unit = { _, _, _, _ -> },
+    onRemoveRssFeed: (String) -> Unit = {},
+    onMoveRssFeed: (String, Boolean) -> Unit = { _, _ -> },
+    onResetDefaultRssFeeds: () -> Unit = {},
     onNotifyMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
 
     val haptics = rememberAppHaptics()
-    val pullToRefreshState = rememberPullToRefreshState()
     val listState = rememberLazyListState()
     var selectedArticle by remember { mutableStateOf<NewsArticleEntity?>(null) }
     var showBookmarksOnly by remember { mutableStateOf(false) }
+    var showRssSourceSheet by remember { mutableStateOf(false) }
 
     val baseArticles = if (showBookmarksOnly) bookmarkedArticles else allArticles
 
@@ -135,6 +145,13 @@ fun NewsScreen(
                     )
                 },
                 actions = {
+                    // RSS source manager button immediately to the left of Refresh
+                    ExpressiveTopBarIconButton(
+                        icon = AppIcons.RssFeed,
+                        contentDescription = "RSSソース管理",
+                        onClick = { showRssSourceSheet = true },
+                        modifier = Modifier.testTag("news_rss_sources_action"),
+                    )
                     ExpressiveTopBarIconButton(
                         icon = AppIcons.Refresh,
                         contentDescription = "最新ニュースを取得",
@@ -159,19 +176,10 @@ fun NewsScreen(
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter,
         ) {
-            PullToRefreshBox(
+            ExpressivePullToRefreshBox(
                 isRefreshing = isRefreshingNews,
                 onRefresh = {
-                    haptics.selectionTick()
                     onRefreshNews()
-                },
-                state = pullToRefreshState,
-                indicator = {
-                    PullToRefreshDefaults.LoadingIndicator(
-                        state = pullToRefreshState,
-                        isRefreshing = isRefreshingNews,
-                        modifier = Modifier.align(Alignment.TopCenter),
-                    )
                 },
                 modifier = Modifier
                     .fillMaxSize()
@@ -359,6 +367,24 @@ fun NewsScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.secondaryContainer),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = if (showBookmarksOnly) {
+                                                AppIcons.Bookmark
+                                            } else {
+                                                AppIcons.RssFeed
+                                            },
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.size(26.dp),
+                                        )
+                                    }
                                     Text(
                                         text = when {
                                             showBookmarksOnly && bookmarkedArticles.isEmpty() ->
@@ -369,42 +395,72 @@ fun NewsScreen(
                                             else -> "記事がありません"
                                         },
                                         style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.Medium,
+                                            fontWeight = FontWeight.SemiBold,
                                         ),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    Text(
+                                        text = when {
+                                            showBookmarksOnly && bookmarkedArticles.isEmpty() ->
+                                                "気になる記事のブックマークをタップするとここにまとまります"
+                                            hasActiveFilter -> "条件をリセットしてすべての記事を表示できます"
+                                            else -> "右上のRSSソースから購読サイトを追加・調整できます"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center,
                                     )
-                                    if (hasActiveFilter) {
-                                        FilledTonalButton(
-                                            onClick = {
-                                                haptics.selectionTick()
-                                                showBookmarksOnly = false
-                                                onResetFilters()
-                                            },
-                                            modifier = Modifier.testTag("news_reset_search_button"),
-                                        ) {
-                                            Icon(
-                                                imageVector = AppIcons.RestartAlt,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(if (showBookmarksOnly) "すべての記事を見る" else "検索をリセット")
-                                        }
-                                    } else if (!isRefreshingNews) {
-                                        FilledTonalButton(
-                                            onClick = {
-                                                haptics.selectionTick()
-                                                onRefreshNews()
-                                            },
-                                        ) {
-                                            Icon(
-                                                imageVector = AppIcons.Refresh,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("再試行")
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (hasActiveFilter) {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    haptics.selectionTick()
+                                                    showBookmarksOnly = false
+                                                    onResetFilters()
+                                                },
+                                                modifier = Modifier.testTag("news_reset_search_button"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = AppIcons.RestartAlt,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(if (showBookmarksOnly) "すべての記事を見る" else "条件をリセット")
+                                            }
+                                        } else if (!isRefreshingNews) {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    haptics.selectionTick()
+                                                    onRefreshNews()
+                                                },
+                                            ) {
+                                                Icon(
+                                                    imageVector = AppIcons.Refresh,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("再試行")
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    haptics.selectionTick()
+                                                    showRssSourceSheet = true
+                                                },
+                                            ) {
+                                                Icon(
+                                                    imageVector = AppIcons.RssFeed,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("RSS設定")
+                                            }
                                         }
                                     }
                                 }
@@ -412,9 +468,12 @@ fun NewsScreen(
                         }
                     } else {
                         item(key = "news_result_count", contentType = "result_count") {
+                            val enabledFeeds = rssFeeds.count { it.enabled }
                             Text(
                                 text = if (showBookmarksOnly) {
                                     "保存済み ${filteredArticles.size}件"
+                                } else if (rssFeeds.isNotEmpty()) {
+                                    "${filteredArticles.size}件の記事 · 有効ソース ${enabledFeeds}/${rssFeeds.size}"
                                 } else {
                                     "${filteredArticles.size}件の記事"
                                 },
@@ -436,7 +495,8 @@ fun NewsScreen(
                                 color = MaterialTheme.colorScheme.surfaceContainer,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
+                                    .padding(horizontal = 16.dp)
+                                    .animateItem(),
                             ) {
                                 MinimalNewsRow(
                                     article = article,
@@ -453,6 +513,19 @@ fun NewsScreen(
                 }
             }
         }
+    }
+
+    if (showRssSourceSheet) {
+        RssSourceManagerSheet(
+            feeds = rssFeeds,
+            onToggleFeed = onToggleRssFeed,
+            onAddFeed = onAddRssFeed,
+            onUpdateFeed = onUpdateRssFeed,
+            onRemoveFeed = onRemoveRssFeed,
+            onMoveFeed = onMoveRssFeed,
+            onResetDefaultFeeds = onResetDefaultRssFeeds,
+            onDismiss = { showRssSourceSheet = false },
+        )
     }
 
     selectedArticle?.let { article ->

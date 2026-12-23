@@ -74,6 +74,7 @@ import com.amiami.gadgethub.ui.components.DeviceArtwork
 import com.amiami.gadgethub.ui.components.ExpressiveSectionLabel
 import com.amiami.gadgethub.ui.components.segmentedItemShape
 import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
+import com.amiami.gadgethub.ui.components.rememberAnimatedIntCount
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
 import com.amiami.gadgethub.util.CompanionRankingItem
@@ -307,6 +308,7 @@ fun StatisticsScreen(
 
 @Composable
 private fun StatsSummaryHeroCard(data: GadgetStatisticsSnapshot) {
+    val animatedTotal = rememberAnimatedIntCount(targetValue = data.totalDeviceCount)
     Surface(
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -333,7 +335,7 @@ private fun StatsSummaryHeroCard(data: GadgetStatisticsSnapshot) {
                     )
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
-                            text = "${data.totalDeviceCount}",
+                            text = "$animatedTotal",
                             style = MaterialTheme.typography.displayMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontFeatureSettings = "tnum",

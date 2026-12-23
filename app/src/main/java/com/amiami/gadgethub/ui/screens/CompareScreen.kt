@@ -78,6 +78,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.amiami.gadgethub.data.AiDeviceSpecDraft
 import com.amiami.gadgethub.data.CompareSpecDraft
 import com.amiami.gadgethub.data.DeviceCategory
 import com.amiami.gadgethub.data.DeviceEntity
@@ -349,12 +350,23 @@ fun CompareScreen(
     weights: CompareWeights,
     aiEnabled: Boolean,
     hasGeminiApiKey: Boolean,
+    geminiGroundingEnabled: Boolean = false,
     aiFetchingSlot: Int?,
     isAiAddingSlot: Boolean,
     aiStatusMessage: String?,
     bottomContentPadding: Dp = FloatingNavScrollBottomClearance,
     onAddDeviceFromList: (DeviceEntity) -> Unit,
     onAddDeviceWithAi: (String, () -> Unit) -> Unit,
+    onFetchAiSpecDraft: (
+        deviceName: String,
+        targetCategory: DeviceCategory?,
+        variantHint: String,
+        onStage: (String) -> Unit,
+        onComplete: (Result<AiDeviceSpecDraft>) -> Unit,
+    ) -> Unit = { _, _, _, _, onComplete ->
+        onComplete(Result.failure(IllegalStateException("AI取得ハンドラーが未設定です")))
+    },
+    onAddSlotFromAiDraft: (AiDeviceSpecDraft) -> Unit = {},
     onCancelCompareAddAi: () -> Unit = {},
     onRemoveSlot: (Int) -> Unit,
     onSelectSlotMode: (Int, CompareSlotMode) -> Unit,
@@ -1611,46 +1623,51 @@ fun CompareScreen(
 
     // Add device flow sheet ("一覧から追加" / "AIで追加")
     addSheetStep?.let { step ->
+        val inferredCategoryHint = remember(slots) {
+            val distinctCats = slots.map { it.spec.category }.distinct()
+            when {
+                distinctCats.size == 1 -> distinctCats.first()
+                distinctCats.isNotEmpty() && distinctCats.all {
+                    it == DeviceCategory.SMARTPHONE || it == DeviceCategory.TABLET
+                } -> DeviceCategory.SMARTPHONE
+                else -> null
+            }
+        }
         CompareAddDeviceSheet(
             step = step,
             nextSlotNumber = slots.size + 1,
+            initialCategoryHint = inferredCategoryHint,
             devices = selectableDevices,
             alreadyAddedIds = slots.mapNotNull { it.selectedDeviceId }.toSet(),
             aiEnabled = aiEnabled,
             hasGeminiApiKey = hasGeminiApiKey,
-            isAiAdding = isAiAddingSlot,
-            aiStatusMessage = aiStatusMessage,
+            geminiGroundingEnabled = geminiGroundingEnabled,
             onStepChange = { nextStep ->
-                if (isAiAddingSlot) onCancelCompareAddAi()
+                onCancelCompareAddAi()
                 addSheetStep = nextStep
             },
             onSelectDevice = { device ->
                 onAddDeviceFromList(device)
                 addSheetStep = null
             },
-            onFetchAiAndAdd = { query ->
-                if (hasGeminiApiKey) {
-                    onAddDeviceWithAi(query) {
-                        addSheetStep = null
-                    }
-                } else {
-                    addSheetStep = null
-                    onOpenSettings()
-                }
+            onFetchAiSpecDraft = onFetchAiSpecDraft,
+            onAddDraftToCompare = { fetchedDraft ->
+                onAddSlotFromAiDraft(fetchedDraft)
+                addSheetStep = null
             },
             onCancelAiAdd = onCancelCompareAddAi,
             onOpenAddDevice = {
-                if (isAiAddingSlot) onCancelCompareAddAi()
+                onCancelCompareAddAi()
                 addSheetStep = null
                 onOpenAddDevice()
             },
             onOpenSettings = {
-                if (isAiAddingSlot) onCancelCompareAddAi()
+                onCancelCompareAddAi()
                 addSheetStep = null
                 onOpenSettings()
             },
             onDismiss = {
-                if (isAiAddingSlot) onCancelCompareAddAi()
+                onCancelCompareAddAi()
                 addSheetStep = null
             },
         )
@@ -1928,15 +1945,22 @@ private fun CompareHeaderCard(
 private fun CompareAddDeviceSheet(
     step: CompareAddSheetStep,
     nextSlotNumber: Int,
+    initialCategoryHint: DeviceCategory?,
     devices: List<DeviceEntity>,
     alreadyAddedIds: Set<Long>,
     aiEnabled: Boolean,
     hasGeminiApiKey: Boolean,
-    isAiAdding: Boolean,
-    aiStatusMessage: String?,
+    geminiGroundingEnabled: Boolean,
     onStepChange: (CompareAddSheetStep) -> Unit,
     onSelectDevice: (DeviceEntity) -> Unit,
-    onFetchAiAndAdd: (String) -> Unit,
+    onFetchAiSpecDraft: (
+        deviceName: String,
+        targetCategory: DeviceCategory?,
+        variantHint: String,
+        onStage: (String) -> Unit,
+        onComplete: (Result<AiDeviceSpecDraft>) -> Unit,
+    ) -> Unit,
+    onAddDraftToCompare: (AiDeviceSpecDraft) -> Unit,
     onCancelAiAdd: () -> Unit = {},
     onOpenAddDevice: () -> Unit = {},
     onOpenSettings: () -> Unit,
@@ -1944,11 +1968,11 @@ private fun CompareAddDeviceSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val haptics = rememberAppHaptics()
-    var aiQuery by remember { mutableStateOf("") }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(
@@ -2145,68 +2169,17 @@ private fun CompareAddDeviceSheet(
                 }
 
                 CompareAddSheetStep.FROM_AI -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "AIで追加",
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                        TextButton(
-                            onClick = {
-                                haptics.selectionTick()
-                                if (isAiAdding) onCancelAiAdd()
-                                onStepChange(CompareAddSheetStep.CHOOSE)
-                            },
-                        ) {
-                            Text("戻る")
-                        }
-                    }
-
-                    NeuralPromptBar(
-                        value = aiQuery,
-                        onValueChange = { aiQuery = it },
-                        placeholder = "機種名を入力（例: 比較したい機種名）",
-                        onSubmit = {
-                            if (aiQuery.isNotBlank() && !isAiAdding) {
-                                onFetchAiAndAdd(aiQuery)
-                            }
-                        },
-                        isLoading = isAiAdding,
-                        isConfigured = hasGeminiApiKey,
-                        inputTestTag = "compare_add_ai_input",
-                        submitTestTag = "compare_add_ai_submit",
+                    CompareAiAddContent(
+                        initialCategoryHint = initialCategoryHint,
+                        hasGeminiApiKey = hasGeminiApiKey,
+                        geminiGroundingEnabled = geminiGroundingEnabled,
+                        onFetchAiSpecDraft = onFetchAiSpecDraft,
+                        onCancelAiFetch = onCancelAiAdd,
+                        onAddDraftToCompare = onAddDraftToCompare,
+                        onBackToChoose = { onStepChange(CompareAddSheetStep.CHOOSE) },
+                        onOpenSettings = onOpenSettings,
+                        onClose = onDismiss,
                     )
-
-                    if (isAiAdding) {
-                        NeuralThinkingIndicator(
-                            statusText = aiStatusMessage ?: "スペックを取得しています…",
-                            compact = true,
-                            onCancel = onCancelAiAdd,
-                            cancelTestTag = "compare_add_ai_cancel",
-                            modifier = Modifier.testTag("compare_add_ai_aurora"),
-                        )
-                    } else {
-                        NeuralGlowButton(
-                            text = "AIでスペック取得して追加",
-                            onClick = {
-                                if (hasGeminiApiKey) {
-                                    onFetchAiAndAdd(aiQuery)
-                                } else {
-                                    onOpenSettings()
-                                }
-                            },
-                            isLoading = false,
-                            isConfigured = hasGeminiApiKey,
-                            unconfiguredLabel = "設定でAPIキーを入力",
-                            enabled = !hasGeminiApiKey || aiQuery.isNotBlank(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("compare_add_ai_button"),
-                        )
-                    }
                 }
             }
         }
@@ -2433,6 +2406,7 @@ private fun CompareSlotPickerSheet(
                             },
                             isLoading = isAiFetching,
                             isConfigured = hasGeminiApiKey,
+                            showLeadingSparkle = false,
                             inputTestTag = "slot_${slot.slotIndex}_model_input",
                             submitTestTag = "slot_${slot.slotIndex}_apply_model_button",
                         )

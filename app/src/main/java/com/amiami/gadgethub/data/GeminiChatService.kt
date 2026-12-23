@@ -29,6 +29,8 @@ data class GeminiChatReply(
     val thoughtText: String = "",
     val sources: List<AiChatSourceLink> = emptyList(),
     val fallbackNotice: String? = null,
+    val resolvedModelId: String = "",
+    val didFallbackToFlashLite: Boolean = false,
 )
 
 /**
@@ -38,6 +40,7 @@ data class GeminiChatReply(
  * - Connects in 15s / reads in 45s with immediate cancellation disconnect
  * - Requests `thinkingConfig.includeThoughts = true` and falls back ONCE without it on HTTP 400
  * - Supports `google_search` grounding with a single bounded fallback on HTTP 429/400 (no infinite retries)
+ * - Performs a single bounded fallback to `3.5 Flash-Lite` when the active model fails or returns empty
  */
 object GeminiChatService {
     private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
@@ -61,10 +64,14 @@ object GeminiChatService {
         turns: List<GeminiChatTurn>,
         useGrounding: Boolean,
         ownedDevicesContext: String = "",
+        fallbackModelId: String = GeminiModelPolicy.DEFAULT_FALLBACK_MODEL_ID,
         onStatusStage: (String) -> Unit = {},
     ): Result<GeminiChatReply> = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim()
-        val cleanModel = modelId.trim().removePrefix("models/").ifBlank { "gemini-2.5-flash" }
+        val cleanModel = modelId.trim().removePrefix("models/")
+            .ifBlank { GeminiModelPolicy.DEFAULT_FALLBACK_MODEL_ID }
+        val cleanFallback = fallbackModelId.trim().removePrefix("models/")
+            .ifBlank { GeminiModelPolicy.DEFAULT_FALLBACK_MODEL_ID }
         if (cleanKey.isEmpty()) {
             return@withContext Result.failure(IllegalStateException("設定画面でGemini APIキーを入力してください"))
         }
@@ -72,100 +79,122 @@ object GeminiChatService {
             return@withContext Result.failure(IllegalArgumentException("質問を入力してください"))
         }
 
-        try {
-            currentCoroutineContext().ensureActive()
-            val encodedModel = URLEncoder.encode(cleanModel, Charsets.UTF_8.name())
-            val endpoint = "$BASE_URL/models/$encodedModel:generateContent"
-
-            var includeThoughts = true
-            var groundingActive = useGrounding
-            var triedDropThoughts = false
-            var triedDropGrounding = false
-            val notices = mutableListOf<String>()
-
-            var response: HttpResponse
-            while (true) {
+        suspend fun attemptWithModel(activeModel: String): Pair<Result<GeminiChatReply>, Int?> {
+            var lastHttpCode: Int? = null
+            return try {
                 currentCoroutineContext().ensureActive()
-                val payload = buildChatRequestJson(
-                    turns = turns.takeLast(MAX_HISTORY_TURNS),
-                    useGrounding = groundingActive,
-                    includeThoughts = includeThoughts,
-                    ownedDevicesContext = ownedDevicesContext,
-                )
-                response = executeHttp(
-                    url = endpoint,
-                    apiKey = cleanKey,
-                    jsonBody = payload.toString(),
-                )
-                currentCoroutineContext().ensureActive()
+                val encodedModel = URLEncoder.encode(activeModel, Charsets.UTF_8.name())
+                val endpoint = "$BASE_URL/models/$encodedModel:generateContent"
 
-                if (response.statusCode in 200..299) {
-                    break
-                }
+                var includeThoughts = true
+                var groundingActive = useGrounding
+                var triedDropThoughts = false
+                var triedDropGrounding = false
+                val notices = mutableListOf<String>()
 
-                val errDetail = GeminiSpecService.parseApiErrorDetail(response.body, cleanKey)
-                val lowerMsg = errDetail.message.lowercase()
-                val mentionsThinking = lowerMsg.contains("thinking") || lowerMsg.contains("includethoughts")
+                var response: HttpResponse
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val payload = buildChatRequestJson(
+                        turns = turns.takeLast(MAX_HISTORY_TURNS),
+                        useGrounding = groundingActive,
+                        includeThoughts = includeThoughts,
+                        ownedDevicesContext = ownedDevicesContext,
+                    )
+                    response = executeHttp(
+                        url = endpoint,
+                        apiKey = cleanKey,
+                        jsonBody = payload.toString(),
+                    )
+                    lastHttpCode = response.statusCode
+                    currentCoroutineContext().ensureActive()
 
-                // Bounded 1-time fallback for thinkingConfig HTTP 400
-                if (includeThoughts && !triedDropThoughts && response.statusCode == 400 &&
-                    (mentionsThinking || !groundingActive)
-                ) {
-                    triedDropThoughts = true
-                    includeThoughts = false
-                    onStatusStage("モデルに合わせて再取得中…")
-                    continue
-                }
+                    if (response.statusCode in 200..299) {
+                        break
+                    }
 
-                // Bounded 1-time fallback for google_search HTTP 429 or HTTP 400
-                if (groundingActive && !triedDropGrounding && (response.statusCode == 429 || response.statusCode == 400)) {
-                    triedDropGrounding = true
-                    groundingActive = false
-                    if (includeThoughts && !triedDropThoughts && response.statusCode == 400 && mentionsThinking) {
+                    val errDetail = GeminiSpecService.parseApiErrorDetail(response.body, cleanKey)
+                    val lowerMsg = errDetail.message.lowercase()
+                    val mentionsThinking = lowerMsg.contains("thinking") || lowerMsg.contains("includethoughts")
+
+                    if (includeThoughts && !triedDropThoughts && response.statusCode == 400 &&
+                        (mentionsThinking || !groundingActive)
+                    ) {
                         triedDropThoughts = true
                         includeThoughts = false
+                        continue
                     }
-                    val code = response.statusCode
-                    val tag = errDetail.status.ifBlank { "HTTP $code" }
-                    notices += "検索補完が制限（$tag）のため通常生成で回答しました"
-                    onStatusStage("検索なしで回答をまとめています…")
-                    continue
+
+                    if (groundingActive && !triedDropGrounding && (response.statusCode == 429 || response.statusCode == 400)) {
+                        triedDropGrounding = true
+                        groundingActive = false
+                        if (includeThoughts && !triedDropThoughts && response.statusCode == 400 && mentionsThinking) {
+                            triedDropThoughts = true
+                            includeThoughts = false
+                        }
+                        val code = response.statusCode
+                        val tag = errDetail.status.ifBlank { "HTTP $code" }
+                        notices += "検索補完が制限（$tag）のため通常生成で回答しました"
+                        continue
+                    }
+
+                    if (includeThoughts && !triedDropThoughts && response.statusCode == 400) {
+                        triedDropThoughts = true
+                        includeThoughts = false
+                        continue
+                    }
+
+                    throw IllegalStateException(
+                        GeminiSpecService.formatHttpError(
+                            statusCode = response.statusCode,
+                            responseBody = response.body,
+                            target = activeModel,
+                            apiKeyToMask = cleanKey,
+                        ),
+                    )
                 }
 
-                // If grounding was already dropped and HTTP 400 persists while includeThoughts is still on, drop it once
-                if (includeThoughts && !triedDropThoughts && response.statusCode == 400) {
-                    triedDropThoughts = true
-                    includeThoughts = false
-                    onStatusStage("回答をまとめています…")
-                    continue
-                }
+                val parsed = parseChatResponseJson(response.body)
+                    ?: throw IllegalStateException("AIからの応答が空でした。表現を変えるか別のモデルでお試しください。")
 
-                throw IllegalStateException(
-                    GeminiSpecService.formatHttpError(
-                        statusCode = response.statusCode,
-                        responseBody = response.body,
-                        target = cleanModel,
-                        apiKeyToMask = cleanKey,
+                Result.success(
+                    parsed.copy(
+                        fallbackNotice = notices.firstOrNull(),
+                        resolvedModelId = activeModel,
                     ),
-                )
+                ) to response.statusCode
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                val sanitized = GeminiSpecService.sanitizeErrorText(err.message.orEmpty(), cleanKey)
+                Result.failure<GeminiChatReply>(
+                    IllegalStateException(
+                        sanitized.ifBlank { "AI通信エラー（${err::class.java.simpleName}）" },
+                    ),
+                ) to lastHttpCode
             }
+        }
 
-            val parsed = parseChatResponseJson(response.body)
-                ?: throw IllegalStateException("AIからの応答が空でした。表現を変えるか別のモデルでお試しください。")
+        val (firstResult, firstStatusCode) = attemptWithModel(cleanModel)
+        if (firstResult.isSuccess) return@withContext firstResult
 
-            Result.success(
-                parsed.copy(
-                    fallbackNotice = notices.firstOrNull(),
-                ),
-            )
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (err: Throwable) {
-            val sanitized = GeminiSpecService.sanitizeErrorText(err.message.orEmpty(), cleanKey)
-            Result.failure(
-                IllegalStateException(
-                    sanitized.ifBlank { "AI通信エラー（${err::class.java.simpleName}）" },
-                ),
+        val firstErrorMsg = firstResult.exceptionOrNull()?.message.orEmpty()
+        val canFallback = GeminiModelPolicy.shouldFallbackToFlashLite(
+            currentModelId = cleanModel,
+            fallbackModelId = cleanFallback,
+            httpStatusCode = firstStatusCode,
+            errorMessage = firstErrorMsg,
+            isEmptyOrUnusableResponse = firstStatusCode in 200..299,
+        )
+        if (!canFallback) return@withContext firstResult
+
+        onStatusStage("${GeminiModelPolicy.FALLBACK_DISPLAY_NAME} に切り替えて再取得中…")
+        val (retryResult, _) = attemptWithModel(cleanFallback)
+        retryResult.map { reply ->
+            reply.copy(
+                fallbackNotice = GeminiModelPolicy.formatFallbackNotice(cleanFallback),
+                resolvedModelId = cleanFallback,
+                didFallbackToFlashLite = true,
             )
         }
     }

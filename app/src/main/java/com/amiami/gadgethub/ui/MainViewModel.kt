@@ -25,6 +25,7 @@ import com.amiami.gadgethub.data.BackupRestoreMode
 import com.amiami.gadgethub.data.CategorySpecsCodec
 import com.amiami.gadgethub.data.CompareSpecDraft
 import com.amiami.gadgethub.data.DarkBackgroundStyle
+import com.amiami.gadgethub.data.DefaultRssFeeds
 import com.amiami.gadgethub.data.DeviceCategory
 import com.amiami.gadgethub.data.DeviceDetailStyle
 import com.amiami.gadgethub.data.DeviceEntity
@@ -39,6 +40,7 @@ import com.amiami.gadgethub.data.GeminiChatService
 import com.amiami.gadgethub.data.GeminiChatTurn
 import com.amiami.gadgethub.data.GeminiConnectionTestResult
 import com.amiami.gadgethub.data.GeminiModelOption
+import com.amiami.gadgethub.data.GeminiModelPolicy
 import com.amiami.gadgethub.data.GeminiSpecService
 import com.amiami.gadgethub.data.GitHubApkAsset
 import com.amiami.gadgethub.data.GitHubReleaseInfo
@@ -540,7 +542,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             hasGeminiApiKey = overrides.hasGeminiApiKey,
             isRefreshingNews = overrides.isRefreshingNews,
             newsErrorMessage = overrides.newsErrorMessage,
-            availableGeminiModels = overrides.availableGeminiModels,
+            availableGeminiModels = overrides.availableGeminiModels.ifEmpty { settings.cachedGeminiModels },
             isLoadingGeminiModels = overrides.isLoadingGeminiModels,
             geminiConnectionTest = overrides.geminiConnectionTest,
             isTestingGeminiConnection = overrides.isTestingGeminiConnection,
@@ -1379,6 +1381,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 availableGeminiModels = emptyList(),
             )
         }
+        viewModelScope.launch {
+            repository.saveCachedGeminiModels(emptyList())
+        }
         _snackbarEvents.tryEmit(SnackbarActionEvent.Plain("Gemini APIキーを削除しました"))
     }
 
@@ -1398,6 +1403,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setAiAutoFallbackPersistModel(persist: Boolean) {
+        viewModelScope.launch {
+            repository.setAiAutoFallbackPersistModel(persist)
+        }
+    }
+
+    private fun resolveFlashLiteFallbackModelId(): String {
+        val known = localOverrides.value.availableGeminiModels
+            .ifEmpty { uiState.value.settings.cachedGeminiModels }
+        return GeminiModelPolicy.resolveFlashLiteFallbackModelId(known)
+    }
+
+    private fun persistFallbackModelIfEnabled(
+        didFallback: Boolean,
+        resolvedModelId: String,
+        persistEnabled: Boolean,
+    ) {
+        if (didFallback && persistEnabled && resolvedModelId.isNotBlank()) {
+            viewModelScope.launch {
+                repository.setGeminiModelId(resolvedModelId)
+            }
+        }
+    }
+
     fun fetchAvailableGeminiModels() {
         if (localOverrides.value.isLoadingGeminiModels) return
         val key = apiKeyStore.getApiKey()
@@ -1409,6 +1438,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             localOverrides.update { it.copy(isLoadingGeminiModels = true) }
             val result = GeminiSpecService.listAvailableModels(key)
             result.onSuccess { models ->
+                repository.saveCachedGeminiModels(models)
                 localOverrides.update {
                     it.copy(
                         isLoadingGeminiModels = false,
@@ -1564,6 +1594,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     deviceName = query,
                     useGrounding = settings.geminiGroundingEnabled,
                     targetCategory = inferredCategory,
+                    fallbackModelId = resolveFlashLiteFallbackModelId(),
                     onStageChange = { stage ->
                         if (compareAddAiRequestId.get() == requestId) {
                             localOverrides.update { it.copy(aiStatusMessage = stage) }
@@ -1572,6 +1603,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 if (compareAddAiRequestId.get() != requestId) return@launch
                 result.onSuccess { draft ->
+                    persistFallbackModelIfEnabled(
+                        didFallback = draft.didFallbackToFlashLite,
+                        resolvedModelId = draft.resolvedModelId,
+                        persistEnabled = settings.aiAutoFallbackPersistModel,
+                    )
                     var added = false
                     localOverrides.update { current ->
                         val currentSlots = current.comparisonSlots
@@ -1630,6 +1666,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun addCompareSlotFromAiDraft(draft: AiDeviceSpecDraft) {
+        if (localOverrides.value.comparisonSlots.size >= 3) return
+        var added = false
+        localOverrides.update { current ->
+            val currentSlots = current.comparisonSlots
+            val nextSlots = if (currentSlots.size < 3) {
+                added = true
+                currentSlots + CompareSlotState(
+                    slotIndex = currentSlots.size,
+                    mode = CompareSlotMode.MODEL_INPUT,
+                    selectedDeviceId = null,
+                    modelInputText = draft.name,
+                    spec = draft.toCompareSpecDraft(),
+                    source = CompareDraftSource.AI_DRAFT,
+                )
+            } else {
+                currentSlots
+            }
+            current.copy(
+                comparisonSlots = nextSlots.mapIndexed { idx, slot -> slot.copy(slotIndex = idx) },
+            )
+        }
+        if (added) {
+            persistCurrentCompareSlots()
+            val message = if (draft.fallbackNotice != null) {
+                "「${draft.name}」を比較に追加（${draft.fallbackNotice}）"
+            } else {
+                "「${draft.name}」を比較に追加しました"
+            }
+            _snackbarEvents.tryEmit(SnackbarActionEvent.Plain(message))
+        }
+    }
+
     fun fetchAiSpecForCompareSlot(slotIndex: Int, rawName: String) {
         val query = rawName.trim()
         if (query.isEmpty()) return
@@ -1669,6 +1738,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     deviceName = query,
                     useGrounding = settings.geminiGroundingEnabled,
                     targetCategory = inferredCategory,
+                    fallbackModelId = resolveFlashLiteFallbackModelId(),
                     onStageChange = { stage ->
                         if (compareSlotAiRequestId.get() == requestId) {
                             localOverrides.update { it.copy(aiStatusMessage = stage) }
@@ -1677,6 +1747,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 if (compareSlotAiRequestId.get() != requestId) return@launch
                 result.onSuccess { draft ->
+                    persistFallbackModelIfEnabled(
+                        didFallback = draft.didFallbackToFlashLite,
+                        resolvedModelId = draft.resolvedModelId,
+                        persistEnabled = settings.aiAutoFallbackPersistModel,
+                    )
                     var applied = false
                     localOverrides.update { current ->
                         if (slotIndex !in current.comparisonSlots.indices) {
@@ -1773,6 +1848,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     useGrounding = settings.geminiGroundingEnabled,
                     targetCategory = device.categoryEnum,
                     existingConstraints = existingConstraints,
+                    fallbackModelId = resolveFlashLiteFallbackModelId(),
                     onStageChange = { stage ->
                         if (detailAiRequestId.get() == requestId) {
                             localOverrides.update { it.copy(aiStatusMessage = stage) }
@@ -1781,6 +1857,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 if (detailAiRequestId.get() != requestId) return@launch
                 result.onSuccess { draft ->
+                    persistFallbackModelIfEnabled(
+                        didFallback = draft.didFallbackToFlashLite,
+                        resolvedModelId = draft.resolvedModelId,
+                        persistEnabled = settings.aiAutoFallbackPersistModel,
+                    )
                     val latestBase = uiState.value.allDevices.firstOrNull { it.id == targetDeviceId } ?: device
                     val merged = draft.mergeIntoDevice(base = latestBase, overwriteAll = false)
                         .copy(isAiDraft = false)
@@ -1876,6 +1957,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     targetCategory = targetCategory,
                     variantHint = variantHint,
                     existingConstraints = existingConstraints,
+                    fallbackModelId = resolveFlashLiteFallbackModelId(),
                     onStageChange = { stage ->
                         if (editorAiRequestId.get() == requestId) {
                             onStage(stage)
@@ -1883,6 +1965,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     },
                 )
                 if (editorAiRequestId.get() == requestId) {
+                    result.onSuccess { draft ->
+                        persistFallbackModelIfEnabled(
+                            didFallback = draft.didFallbackToFlashLite,
+                            resolvedModelId = draft.resolvedModelId,
+                            persistEnabled = settings.aiAutoFallbackPersistModel,
+                        )
+                        if (draft.didFallbackToFlashLite) {
+                            draft.fallbackNotice?.let { notice ->
+                                _snackbarEvents.tryEmit(SnackbarActionEvent.Plain(notice))
+                            }
+                        }
+                    }
                     onComplete(result)
                 }
             } catch (e: CancellationException) {
@@ -1941,10 +2035,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (feed.id == feedId) feed.copy(enabled = enabled) else feed
             }
             repository.saveRssFeeds(updated)
+            refreshNews(manual = false)
         }
     }
 
-    fun addRssFeed(name: String, url: String) {
+    fun addRssFeed(name: String, url: String, category: String = "") {
         viewModelScope.launch {
             val current = uiState.value.settings.rssFeeds
             val newFeed = RssFeedSource(
@@ -1952,9 +2047,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 name = name.trim(),
                 url = url.trim(),
                 enabled = true,
+                category = category.trim(),
             )
             repository.saveRssFeeds(current + newFeed)
             _snackbarEvents.tryEmit(SnackbarActionEvent.Plain("RSS「${newFeed.name}」を追加しました"))
+            refreshNews(manual = false)
+        }
+    }
+
+    fun updateRssFeed(feedId: String, name: String, url: String, category: String) {
+        viewModelScope.launch {
+            val trimmedName = name.trim()
+            val trimmedUrl = url.trim()
+            val trimmedCategory = category.trim()
+            if (trimmedName.isEmpty() || trimmedUrl.isEmpty()) return@launch
+            val updated = uiState.value.settings.rssFeeds.map { feed ->
+                if (feed.id == feedId) {
+                    feed.copy(name = trimmedName, url = trimmedUrl, category = trimmedCategory)
+                } else {
+                    feed
+                }
+            }
+            repository.saveRssFeeds(updated)
+            _snackbarEvents.tryEmit(SnackbarActionEvent.Plain("RSS「$trimmedName」を更新しました"))
             refreshNews(manual = false)
         }
     }
@@ -1968,6 +2083,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             removed?.let {
                 _snackbarEvents.tryEmit(SnackbarActionEvent.Plain("RSS「${it.name}」を削除しました"))
             }
+            refreshNews(manual = false)
+        }
+    }
+
+    fun moveRssFeed(feedId: String, moveUp: Boolean) {
+        viewModelScope.launch {
+            val current = uiState.value.settings.rssFeeds.toMutableList()
+            val idx = current.indexOfFirst { it.id == feedId }
+            if (idx < 0) return@launch
+            val targetIdx = if (moveUp) idx - 1 else idx + 1
+            if (targetIdx !in current.indices) return@launch
+            val moved = current.removeAt(idx)
+            current.add(targetIdx, moved)
+            repository.saveRssFeeds(current)
+        }
+    }
+
+    fun resetDefaultRssFeeds() {
+        viewModelScope.launch {
+            repository.saveRssFeeds(DefaultRssFeeds.initial)
+            _snackbarEvents.tryEmit(SnackbarActionEvent.Plain("RSSソースを初期設定に戻しました"))
+            refreshNews(manual = false)
         }
     }
 
@@ -2782,6 +2919,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     turns = turns,
                     useGrounding = settings.geminiGroundingEnabled,
                     ownedDevicesContext = ownedContext,
+                    fallbackModelId = resolveFlashLiteFallbackModelId(),
                     onStatusStage = { stage ->
                         if (aiChatRequestId.get() == requestId) {
                             aiChatLocalState.update { it.copy(statusStageText = stage) }
@@ -2792,6 +2930,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (aiChatRequestId.get() != requestId) return@launch
 
                 result.onSuccess { reply ->
+                    persistFallbackModelIfEnabled(
+                        didFallback = reply.didFallbackToFlashLite,
+                        resolvedModelId = reply.resolvedModelId,
+                        persistEnabled = settings.aiAutoFallbackPersistModel,
+                    )
                     repository.appendAiChatMessage(
                         AiChatMessageEntity(
                             threadId = threadId,
@@ -2874,6 +3017,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     turns = turns,
                     useGrounding = settings.geminiGroundingEnabled,
                     ownedDevicesContext = ownedContext,
+                    fallbackModelId = resolveFlashLiteFallbackModelId(),
                     onStatusStage = { stage ->
                         if (aiChatRequestId.get() == requestId) {
                             aiChatLocalState.update { it.copy(statusStageText = stage) }
@@ -2884,6 +3028,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (aiChatRequestId.get() != requestId) return@launch
 
                 result.onSuccess { reply ->
+                    persistFallbackModelIfEnabled(
+                        didFallback = reply.didFallbackToFlashLite,
+                        resolvedModelId = reply.resolvedModelId,
+                        persistEnabled = settings.aiAutoFallbackPersistModel,
+                    )
                     repository.appendAiChatMessage(
                         AiChatMessageEntity(
                             threadId = threadId,

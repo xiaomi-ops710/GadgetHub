@@ -73,6 +73,8 @@ import kotlinx.coroutines.launch
 fun DeviceCardExportSheet(
     device: DeviceEntity,
     initialStyle: DeviceDetailStyle,
+    colorOsHeroBgPath: String = "",
+    colorOsHeroBgScrimAlpha: Float = 0.34f,
     onDismiss: () -> Unit,
     onStatusMessage: (String) -> Unit,
 ) {
@@ -90,7 +92,7 @@ fun DeviceCardExportSheet(
     var isRendering by remember { mutableStateOf(true) }
     var isActionBusy by remember { mutableStateOf(false) }
 
-    LaunchedEffect(device, selectedStyle, aspectRatio, includeCost, includeMemo, isDarkSurface) {
+    LaunchedEffect(device, selectedStyle, aspectRatio, includeCost, includeMemo, isDarkSurface, colorOsHeroBgPath, colorOsHeroBgScrimAlpha) {
         isRendering = true
         val rendered = ShareImageExporter.renderDeviceCardBitmap(
             device = device,
@@ -100,6 +102,8 @@ fun DeviceCardExportSheet(
                 includeCost = includeCost,
                 includeMemo = includeMemo,
                 isDarkTheme = isDarkSurface,
+                colorOsHeroBgPath = colorOsHeroBgPath,
+                colorOsHeroBgScrimAlpha = colorOsHeroBgScrimAlpha,
             ),
         )
         val old = previewBitmap

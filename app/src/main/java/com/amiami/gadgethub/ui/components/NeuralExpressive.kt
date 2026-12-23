@@ -461,6 +461,7 @@ fun NeuralPromptBar(
     isLoading: Boolean = false,
     isConfigured: Boolean = true,
     enabled: Boolean = true,
+    showLeadingSparkle: Boolean = true,
     inputTestTag: String = "neural_prompt_input",
     submitTestTag: String = "neural_prompt_submit",
 ) {
@@ -547,12 +548,21 @@ fun NeuralPromptBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            NeuralSparkleIcon(
-                size = 20.dp,
-                animated = false,
-                muted = isLoading || (!isActive && !isConfigured),
-                tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
-            )
+            if (showLeadingSparkle) {
+                NeuralSparkleIcon(
+                    size = 20.dp,
+                    animated = false,
+                    muted = isLoading || (!isActive && !isConfigured),
+                    tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
+                )
+            } else {
+                Icon(
+                    imageVector = AppIcons.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
 
             Box(
                 modifier = Modifier

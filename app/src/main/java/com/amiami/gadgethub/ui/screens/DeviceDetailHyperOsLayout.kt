@@ -643,6 +643,7 @@ internal fun DeviceDetailHyperOsLayout(
                                         silhouetteHeight = 36.dp,
                                         imagePadding = 0.dp,
                                         shape = RoundedCornerShape(10.dp),
+                                        containerColor = Color.Transparent,
                                         showContainerWhenSilhouette = false,
                                         decodeMaxSidePx = 480,
                                     )

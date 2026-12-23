@@ -63,6 +63,7 @@ data class RssFeedSource(
     val name: String,
     val url: String,
     val enabled: Boolean = true,
+    val category: String = "",
 )
 
 object DefaultRssFeeds {
@@ -72,12 +73,14 @@ object DefaultRssFeeds {
             name = "ケータイ Watch",
             url = "https://k-tai.watch.impress.co.jp/data/rss/1.0/ktw/feed.rdf",
             enabled = true,
+            category = "スマホ",
         ),
         RssFeedSource(
             id = "itmedia_mobile",
             name = "ITmedia Mobile",
             url = "https://rss.itmedia.co.jp/rss/2.0/mobile.xml",
             enabled = true,
+            category = "スマホ",
         ),
     )
 
@@ -90,6 +93,9 @@ object DefaultRssFeeds {
                     put("name", feed.name)
                     put("url", feed.url)
                     put("enabled", feed.enabled)
+                    if (feed.category.isNotBlank()) {
+                        put("category", feed.category.trim())
+                    }
                 },
             )
         }
@@ -108,10 +114,11 @@ object DefaultRssFeeds {
                 val name = obj.optString("name").trim().takeUnless { it.equals("null", ignoreCase = true) }.orEmpty()
                 val url = obj.optString("url").trim().takeUnless { it.equals("null", ignoreCase = true) }.orEmpty()
                 val enabled = obj.optBoolean("enabled", true)
+                val category = obj.optString("category").trim().takeUnless { it.equals("null", ignoreCase = true) }.orEmpty()
                 val validScheme = url.startsWith("https://", ignoreCase = true) ||
                     url.startsWith("http://", ignoreCase = true)
                 if (name.isNotBlank() && validScheme) {
-                    result += RssFeedSource(id = id, name = name, url = url, enabled = enabled)
+                    result += RssFeedSource(id = id, name = name, url = url, enabled = enabled, category = category)
                 }
             }
             if (result.isEmpty()) initial else result
@@ -418,8 +425,10 @@ data class AppSettings(
     val expressiveMotionEnabled: Boolean = true,
     val aiEnabled: Boolean = false,
     val neuralGlowEnabled: Boolean = true,
-    val geminiModelId: String = "gemini-2.5-flash",
+    val geminiModelId: String = GeminiModelPolicy.DEFAULT_FALLBACK_MODEL_ID,
     val geminiGroundingEnabled: Boolean = false,
+    val aiAutoFallbackPersistModel: Boolean = false,
+    val cachedGeminiModels: List<GeminiModelOption> = emptyList(),
     val rssFeeds: List<RssFeedSource> = DefaultRssFeeds.initial,
     val newsNgWords: List<String> = emptyList(),
     val bookmarkedNews: List<BookmarkedNewsArticle> = emptyList(),
@@ -444,6 +453,8 @@ class AppPreferencesRepository(private val context: Context) {
         val NEURAL_GLOW_ENABLED = booleanPreferencesKey("neural_glow_enabled")
         val GEMINI_MODEL_ID = stringPreferencesKey("gemini_model_id")
         val GEMINI_GROUNDING_ENABLED = booleanPreferencesKey("gemini_grounding_enabled")
+        val AI_AUTO_FALLBACK_PERSIST = booleanPreferencesKey("ai_auto_fallback_persist")
+        val CACHED_GEMINI_MODELS_JSON = stringPreferencesKey("cached_gemini_models_json")
         val RSS_FEEDS_JSON = stringPreferencesKey("rss_feeds_json")
         val NEWS_NG_WORDS_JSON = stringPreferencesKey("news_ng_words_json")
         val BOOKMARKED_NEWS_JSON = stringPreferencesKey("bookmarked_news_json")
@@ -472,8 +483,11 @@ class AppPreferencesRepository(private val context: Context) {
                 expressiveMotionEnabled = prefs[Keys.EXPRESSIVE_MOTION_ENABLED] ?: true,
                 aiEnabled = prefs[Keys.AI_ENABLED] ?: false,
                 neuralGlowEnabled = prefs[Keys.NEURAL_GLOW_ENABLED] ?: true,
-                geminiModelId = prefs[Keys.GEMINI_MODEL_ID]?.ifBlank { "gemini-2.5-flash" } ?: "gemini-2.5-flash",
+                geminiModelId = prefs[Keys.GEMINI_MODEL_ID]?.ifBlank { GeminiModelPolicy.DEFAULT_FALLBACK_MODEL_ID }
+                    ?: GeminiModelPolicy.DEFAULT_FALLBACK_MODEL_ID,
                 geminiGroundingEnabled = prefs[Keys.GEMINI_GROUNDING_ENABLED] ?: false,
+                aiAutoFallbackPersistModel = prefs[Keys.AI_AUTO_FALLBACK_PERSIST] ?: false,
+                cachedGeminiModels = GeminiModelOptionCodec.deserialize(prefs[Keys.CACHED_GEMINI_MODELS_JSON]),
                 rssFeeds = DefaultRssFeeds.deserialize(prefs[Keys.RSS_FEEDS_JSON]),
                 newsNgWords = NewsNgWordsCodec.deserialize(prefs[Keys.NEWS_NG_WORDS_JSON]),
                 bookmarkedNews = BookmarkedNewsCodec.deserialize(prefs[Keys.BOOKMARKED_NEWS_JSON]),
@@ -586,6 +600,18 @@ class AppPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setAiAutoFallbackPersistModel(persist: Boolean) {
+        context.appPreferencesDataStore.edit { prefs ->
+            prefs[Keys.AI_AUTO_FALLBACK_PERSIST] = persist
+        }
+    }
+
+    suspend fun saveCachedGeminiModels(models: List<GeminiModelOption>) {
+        context.appPreferencesDataStore.edit { prefs ->
+            prefs[Keys.CACHED_GEMINI_MODELS_JSON] = GeminiModelOptionCodec.serialize(models)
+        }
+    }
+
     suspend fun saveRssFeeds(feeds: List<RssFeedSource>) {
         context.appPreferencesDataStore.edit { prefs ->
             prefs[Keys.RSS_FEEDS_JSON] = DefaultRssFeeds.serialize(feeds)
@@ -674,8 +700,9 @@ class AppPreferencesRepository(private val context: Context) {
             prefs[Keys.EXPRESSIVE_MOTION_ENABLED] = settings.expressiveMotionEnabled
             prefs[Keys.AI_ENABLED] = settings.aiEnabled
             prefs[Keys.NEURAL_GLOW_ENABLED] = settings.neuralGlowEnabled
-            prefs[Keys.GEMINI_MODEL_ID] = settings.geminiModelId.ifBlank { "gemini-2.5-flash" }
+            prefs[Keys.GEMINI_MODEL_ID] = settings.geminiModelId.ifBlank { GeminiModelPolicy.DEFAULT_FALLBACK_MODEL_ID }
             prefs[Keys.GEMINI_GROUNDING_ENABLED] = settings.geminiGroundingEnabled
+            prefs[Keys.AI_AUTO_FALLBACK_PERSIST] = settings.aiAutoFallbackPersistModel
             prefs[Keys.RSS_FEEDS_JSON] = DefaultRssFeeds.serialize(settings.rssFeeds)
             prefs[Keys.NEWS_NG_WORDS_JSON] = NewsNgWordsCodec.serialize(settings.newsNgWords)
             prefs[Keys.BOOKMARKED_NEWS_JSON] = BookmarkedNewsCodec.serialize(settings.bookmarkedNews)

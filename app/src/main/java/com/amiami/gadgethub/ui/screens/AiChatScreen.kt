@@ -132,6 +132,7 @@ fun AiChatScreen(
     chatState: AiChatUiState,
     hasGeminiApiKey: Boolean,
     ownedDeviceCount: Int,
+    useGrounding: Boolean = false,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectThread: (Long) -> Unit,
@@ -394,7 +395,8 @@ fun AiChatScreen(
                                         isDark = isDark,
                                         glowEnabled = glowEnabled,
                                         explicitStage = chatState.statusStageText,
-                                        includeOwnedDevices = chatState.includeOwnedDevicesContext,
+                                        includeOwnedDevices = chatState.includeOwnedDevicesContext && ownedDeviceCount > 0,
+                                        useGrounding = useGrounding,
                                     )
                                 }
                             }
@@ -735,25 +737,15 @@ private fun AiThinkingStatusRow(
     glowEnabled: Boolean,
     explicitStage: String?,
     includeOwnedDevices: Boolean,
+    useGrounding: Boolean,
 ) {
-    val stages = remember(includeOwnedDevices) {
-        buildList {
-            add("質問を整理中…")
-            if (includeOwnedDevices) add("手持ち端末の情報を確認中…")
-            add("スペックや仕様を確認中…")
-            add("回答をまとめています…")
-        }
+    // Honest static label reflecting only real active request options (zero dummy looping stages)
+    val statusText = when {
+        !explicitStage.isNullOrBlank() -> explicitStage
+        useGrounding -> "Web検索で調査中…"
+        includeOwnedDevices -> "手持ち端末を参照中…"
+        else -> "考え中…"
     }
-    var stageIdx by remember(stages) { mutableIntStateOf(0) }
-    LaunchedEffect(stages) {
-        stageIdx = 0
-        while (true) {
-            delay(3_000L)
-            stageIdx = (stageIdx + 1) % stages.size
-        }
-    }
-
-    val statusText = explicitStage?.takeIf { it.isNotBlank() } ?: stages[stageIdx]
     val dotColor = if (isDark) Color(0xFFF6F8FC) else Color(0xFF1F242D)
     val textColor = if (isDark) Color(0xFFDDE3EE) else MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -765,7 +757,6 @@ private fun AiThinkingStatusRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Fixed-width 28.dp slot completely isolated from AnimatedContent so text changes never reset/shift dots
         Box(
             modifier = Modifier.width(28.dp),
             contentAlignment = Alignment.Center,
@@ -780,17 +771,8 @@ private fun AiThinkingStatusRow(
         AnimatedContent(
             targetState = statusText,
             transitionSpec = {
-                (slideInHorizontally(
-                    animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
-                    initialOffsetX = { width -> -(width / 6).coerceAtMost(36) },
-                ) + fadeIn(
-                    animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
-                )) togetherWith (slideOutHorizontally(
-                    animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
-                    targetOffsetX = { width -> (width / 10).coerceAtMost(24) },
-                ) + fadeOut(
-                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                ))
+                fadeIn(tween(durationMillis = 220, easing = FastOutSlowInEasing)) togetherWith
+                    fadeOut(tween(durationMillis = 160, easing = FastOutSlowInEasing))
             },
             label = "ai_thinking_status_text",
             modifier = Modifier

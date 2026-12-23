@@ -16,12 +16,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,13 +36,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,15 +61,16 @@ import androidx.compose.ui.unit.dp
 import com.amiami.gadgethub.data.AppSettings
 import com.amiami.gadgethub.data.GeminiConnectionTestResult
 import com.amiami.gadgethub.data.GeminiModelOption
-import com.amiami.gadgethub.data.GeminiSpecService
+import com.amiami.gadgethub.data.GeminiModelPolicy
+import com.amiami.gadgethub.data.GeminiModelTier
 import com.amiami.gadgethub.data.RssFeedSource
 import com.amiami.gadgethub.ui.components.ExpressiveSectionLabel
 import com.amiami.gadgethub.ui.components.ExpressiveSettingsRow
 import com.amiami.gadgethub.ui.components.ExpressiveSwitch
+import com.amiami.gadgethub.ui.components.RssSourceManagerSheet
 import com.amiami.gadgethub.ui.components.segmentedItemShape
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
-import com.amiami.gadgethub.util.ExternalUrlGuard
 
 /**
  * Settings screen section: AI連携
@@ -77,10 +78,11 @@ import com.amiami.gadgethub.util.ExternalUrlGuard
  * Clean Android 16 / Pixel Settings Expressive Segmented List:
  * 1. AI機能を使う (master switch; hides sub-rows & app-wide AI actions when OFF)
  * 2. APIキー (1-line status; tap opens clean modal sheet)
- * 3. モデル (1-line current model ID; tap opens model input + live list sheet)
- * 4. 最新情報を検索して補完 (Google Search Grounding switch)
- * 5. ボタンの発光演出 (Neural Expressive glow switch)
- * 6. 接続テスト (standard list row with compact inline result text)
+ * 3. モデル (1-line current model ID; tap opens dynamic ListModels sheet)
+ * 4. 失敗時は設定モデルも切替 (toggle: OFF = temporary 3.5 Flash-Lite fallback, ON = persist switched model)
+ * 5. 最新情報を検索して補完 (Google Search Grounding switch)
+ * 6. ボタンの発光演出 (Neural Expressive glow switch)
+ * 7. 接続テスト (standard list row with compact inline result text)
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -96,6 +98,7 @@ fun SettingsGeminiAiSection(
     onSaveApiKey: (String) -> Unit,
     onClearApiKey: () -> Unit,
     onSetModelId: (String) -> Unit,
+    onToggleAiAutoFallbackPersist: (Boolean) -> Unit = {},
     onToggleGrounding: (Boolean) -> Unit,
     onFetchModels: () -> Unit,
     onTestConnection: () -> Unit,
@@ -104,12 +107,13 @@ fun SettingsGeminiAiSection(
     val motion = MaterialTheme.motionScheme
     var showApiKeySheet by remember { mutableStateOf(false) }
     var showModelSheet by remember { mutableStateOf(false) }
+    val expandedRowCount = 7
 
     Column {
         ExpressiveSectionLabel("AI連携")
 
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            // Row 0: Master AI toggle (always visible)
+            // Row 0: Master AI toggle (only 1 AI logo in Settings)
             ExpressiveSettingsRow(
                 title = "AI機能を使う",
                 subtitle = if (settings.aiEnabled) null else "AIボタンと設定を非表示",
@@ -126,7 +130,7 @@ fun SettingsGeminiAiSection(
                 },
                 shape = segmentedItemShape(
                     index = 0,
-                    count = if (settings.aiEnabled) 6 else 1,
+                    count = if (settings.aiEnabled) expandedRowCount else 1,
                 ),
                 onClick = {
                     val next = !settings.aiEnabled
@@ -156,7 +160,7 @@ fun SettingsGeminiAiSection(
                         leadingIcon = AppIcons.Key,
                         iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        shape = segmentedItemShape(index = 1, count = 6),
+                        shape = segmentedItemShape(index = 1, count = expandedRowCount),
                         onClick = {
                             haptics.selectionTick()
                             showApiKeySheet = true
@@ -167,11 +171,11 @@ fun SettingsGeminiAiSection(
                     // Row 2: モデル
                     ExpressiveSettingsRow(
                         title = "モデル",
-                        subtitle = settings.geminiModelId.ifBlank { "gemini-2.5-flash" },
+                        subtitle = settings.geminiModelId.ifBlank { GeminiModelPolicy.DEFAULT_FALLBACK_MODEL_ID },
                         leadingIcon = AppIcons.Memory,
                         iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        shape = segmentedItemShape(index = 2, count = 6),
+                        shape = segmentedItemShape(index = 2, count = expandedRowCount),
                         onClick = {
                             haptics.selectionTick()
                             showModelSheet = true
@@ -179,13 +183,40 @@ fun SettingsGeminiAiSection(
                         modifier = Modifier.testTag("settings_model_row"),
                     )
 
-                    // Row 3: 最新情報を検索して補完
+                    // Row 3: 自動フォールバック時の設定モデル切替
+                    ExpressiveSettingsRow(
+                        title = "代替時に設定モデルも変更",
+                        subtitle = if (settings.aiAutoFallbackPersistModel) {
+                            "3.5 Flash-Liteへ自動切替後、設定も更新"
+                        } else {
+                            "応答失敗時のみ一時的に3.5 Flash-Liteを使用"
+                        },
+                        leadingIcon = AppIcons.SwapHoriz,
+                        iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        shape = segmentedItemShape(index = 3, count = expandedRowCount),
+                        onClick = {
+                            val next = !settings.aiAutoFallbackPersistModel
+                            haptics.toggle(next)
+                            onToggleAiAutoFallbackPersist(next)
+                        },
+                        trailing = {
+                            ExpressiveSwitch(
+                                checked = settings.aiAutoFallbackPersistModel,
+                                onCheckedChange = onToggleAiAutoFallbackPersist,
+                                modifier = Modifier.testTag("settings_ai_fallback_persist_switch"),
+                            )
+                        },
+                        modifier = Modifier.testTag("settings_ai_fallback_persist_row"),
+                    )
+
+                    // Row 4: 最新情報を検索して補完
                     ExpressiveSettingsRow(
                         title = "最新情報を検索して補完",
                         leadingIcon = AppIcons.Search,
                         iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        shape = segmentedItemShape(index = 3, count = 6),
+                        shape = segmentedItemShape(index = 4, count = expandedRowCount),
                         onClick = {
                             val next = !settings.geminiGroundingEnabled
                             haptics.toggle(next)
@@ -200,13 +231,13 @@ fun SettingsGeminiAiSection(
                         },
                     )
 
-                    // Row 4: ボタンの発光演出
+                    // Row 5: ボタンの発光演出
                     ExpressiveSettingsRow(
                         title = "ボタンの発光演出",
                         leadingIcon = AppIcons.Flare,
                         iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        shape = segmentedItemShape(index = 4, count = 6),
+                        shape = segmentedItemShape(index = 5, count = expandedRowCount),
                         onClick = {
                             val next = !settings.neuralGlowEnabled
                             haptics.toggle(next)
@@ -221,9 +252,9 @@ fun SettingsGeminiAiSection(
                         },
                     )
 
-                    // Row 5: 接続テスト (standard clean list item + compact inline status)
+                    // Row 6: 接続テスト
                     Surface(
-                        shape = segmentedItemShape(index = 5, count = 6),
+                        shape = segmentedItemShape(index = 6, count = expandedRowCount),
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -363,6 +394,7 @@ private fun GeminiApiKeyBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -464,23 +496,84 @@ private fun GeminiModelBottomSheet(
 ) {
     val haptics = rememberAppHaptics()
     var modelDraft by remember(currentModelId) { mutableStateOf(currentModelId) }
+    var autoFetchRequested by remember { mutableStateOf(false) }
+
+    // Automatically fetch live models from ListModels API when sheet opens and cache is empty
+    LaunchedEffect(hasApiKey, availableModels.isEmpty()) {
+        if (hasApiKey && availableModels.isEmpty() && !isLoadingModels && !autoFetchRequested) {
+            autoFetchRequested = true
+            onFetchModels()
+        }
+    }
+
+    val displayedModels = remember(availableModels) {
+        if (availableModels.isNotEmpty()) {
+            availableModels
+        } else {
+            GeminiModelPolicy.offlineFallbackPresets
+        }
+    }
+    val showingLiveModels = availableModels.isNotEmpty()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.testTag("settings_gemini_model_sheet"),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = "Geminiモデル",
-                style = MaterialTheme.typography.headlineSmall,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Geminiモデル",
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    )
+                    Text(
+                        text = if (showingLiveModels) {
+                            "APIキーで利用可能な最新モデル（${displayedModels.size}件）"
+                        } else if (hasApiKey) {
+                            "最新の推奨プリセット（更新ボタンで一覧を取得）"
+                        } else {
+                            "APIキー設定後に利用可能なモデルを自動取得できます"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        haptics.selectionTick()
+                        onFetchModels()
+                    },
+                    enabled = hasApiKey && !isLoadingModels,
+                    modifier = Modifier.testTag("settings_fetch_models_button"),
+                ) {
+                    if (isLoadingModels) {
+                        LoadingIndicator(modifier = Modifier.size(22.dp))
+                    } else {
+                        Icon(
+                            imageVector = AppIcons.Refresh,
+                            contentDescription = "モデル一覧を再取得",
+                            tint = if (hasApiKey) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                            },
+                        )
+                    }
+                }
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -490,7 +583,7 @@ private fun GeminiModelBottomSheet(
                 OutlinedTextField(
                     value = modelDraft,
                     onValueChange = { modelDraft = it },
-                    placeholder = { Text("例: gemini-2.5-flash") },
+                    placeholder = { Text("例: ${GeminiModelPolicy.DEFAULT_FALLBACK_MODEL_ID}") },
                     singleLine = true,
                     modifier = Modifier
                         .weight(1f)
@@ -508,54 +601,33 @@ private fun GeminiModelBottomSheet(
                 }
             }
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(GeminiSpecService.suggestedModelHints, key = { it }) { hint ->
-                    SuggestionChip(
-                        onClick = {
-                            haptics.selectionTick()
-                            onSelectModelId(hint)
-                        },
-                        label = { Text(hint) },
-                    )
-                }
-            }
-
-            FilledTonalButton(
-                onClick = {
-                    haptics.selectionTick()
-                    onFetchModels()
-                },
-                enabled = hasApiKey && !isLoadingModels,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("settings_fetch_models_button"),
-            ) {
-                Text(if (isLoadingModels) "モデル一覧を取得中..." else "モデル一覧を取得")
-            }
-
-            if (isLoadingModels) {
+            if (isLoadingModels && availableModels.isEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 12.dp),
+                        .padding(vertical = 20.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    LoadingIndicator(modifier = Modifier.size(24.dp))
+                    LoadingIndicator(modifier = Modifier.size(26.dp))
                     Spacer(Modifier.width(10.dp))
-                    Text("取得中...", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        text = "利用可能なモデルを取得しています…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-            } else if (availableModels.isNotEmpty()) {
+            } else {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 280.dp),
+                        .heightIn(max = 320.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    items(availableModels, key = { it.id }) { model ->
+                    itemsIndexed(displayedModels, key = { _, m -> m.id }) { index, model ->
                         val selected = model.id == currentModelId
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = segmentedItemShape(index, displayedModels.size),
                             color = if (selected) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
@@ -566,27 +638,49 @@ private fun GeminiModelBottomSheet(
                                 .clickable {
                                     haptics.confirm()
                                     onSelectModelId(model.id)
-                                },
+                                }
+                                .testTag("settings_model_option_${model.id}"),
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = model.id,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                        ),
-                                    )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = model.id,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        GeminiTierBadge(tier = model.tier, selected = selected)
+                                    }
                                     if (model.displayName.isNotBlank() && model.displayName != model.id) {
                                         Text(
                                             text = model.displayName,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -605,12 +699,71 @@ private fun GeminiModelBottomSheet(
                     }
                 }
             }
+
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "混雑や一時エラー時は自動で 3.5 Flash-Lite へフォールバックします（401/403やオフライン時は再試行しません）。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                )
+            }
         }
     }
 }
 
+@Composable
+private fun GeminiTierBadge(
+    tier: GeminiModelTier,
+    selected: Boolean,
+) {
+    val container = when (tier) {
+        GeminiModelTier.FAST_LITE -> if (selected) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+        } else {
+            MaterialTheme.colorScheme.tertiaryContainer
+        }
+        GeminiModelTier.STANDARD -> if (selected) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+        } else {
+            MaterialTheme.colorScheme.secondaryContainer
+        }
+        GeminiModelTier.HIGH_PERF -> if (selected) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+        } else {
+            MaterialTheme.colorScheme.primaryContainer
+        }
+    }
+    val content = when (tier) {
+        GeminiModelTier.FAST_LITE -> if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onTertiaryContainer
+        GeminiModelTier.STANDARD -> if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer
+        GeminiModelTier.HIGH_PERF -> if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onPrimaryContainer
+    }
+    Surface(
+        shape = CircleShape,
+        color = container,
+    ) {
+        Text(
+            text = tier.label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = content,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+        )
+    }
+}
+
 /**
- * Settings screen section: ニュースソース（RSS）
+ * Settings screen section: ニュース（RSS）
+ *
+ * Consolidated clean M3E Segmented List:
+ * 1. RSSソース (1 compact summary row opening the shared RssSourceManagerSheet)
+ * 2. NGワード除外
+ * 3. 今すぐ更新 / キャッシュ削除
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -619,106 +772,51 @@ fun SettingsRssNewsSection(
     ngWords: List<String> = emptyList(),
     isRefreshingNews: Boolean,
     onToggleFeed: (String, Boolean) -> Unit,
-    onAddFeed: (name: String, url: String) -> Unit,
+    onAddFeed: (name: String, url: String, category: String) -> Unit,
+    onUpdateFeed: (feedId: String, name: String, url: String, category: String) -> Unit = { _, _, _, _ -> },
     onRemoveFeed: (String) -> Unit,
+    onMoveFeed: (feedId: String, moveUp: Boolean) -> Unit = { _, _ -> },
+    onResetDefaultFeeds: () -> Unit = {},
     onAddNgWord: (String) -> Unit = {},
     onRemoveNgWord: (String) -> Unit = {},
     onRefreshNews: () -> Unit,
     onClearImageCache: () -> Unit,
 ) {
     val haptics = rememberAppHaptics()
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showRssManagerSheet by remember { mutableStateOf(false) }
     var showAddNgWordDialog by remember { mutableStateOf(false) }
+    val enabledCount = feeds.count { it.enabled }
 
     Column {
         ExpressiveSectionLabel("ニュース（RSS）")
-        val totalRows = feeds.size + 3
+        val totalRows = 3
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            feeds.forEachIndexed { index, feed ->
-                Surface(
-                    shape = segmentedItemShape(index, totalRows),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.secondaryContainer),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = AppIcons.RssFeed,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = feed.name,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = feed.url,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        ExpressiveSwitch(
-                            checked = feed.enabled,
-                            onCheckedChange = { enabled -> onToggleFeed(feed.id, enabled) },
-                            modifier = Modifier.testTag("settings_rss_toggle_${feed.id}"),
-                        )
-                        if (feeds.size > 1) {
-                            IconButton(
-                                onClick = {
-                                    haptics.reject()
-                                    onRemoveFeed(feed.id)
-                                },
-                                modifier = Modifier.testTag("settings_rss_delete_${feed.id}"),
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.Delete,
-                                    contentDescription = "${feed.name} を削除",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
+            // Row 0: Consolidated RSS sources summary row
             ExpressiveSettingsRow(
-                title = "RSSソースを追加",
-                subtitle = "RSS 1.0 / 2.0 / Atom に対応",
-                leadingIcon = AppIcons.Add,
+                title = "RSSソース",
+                subtitle = "登録中 ${feeds.size}件・有効 ${enabledCount}件",
+                leadingIcon = AppIcons.RssFeed,
                 iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                shape = segmentedItemShape(feeds.size, totalRows),
+                shape = segmentedItemShape(0, totalRows),
                 onClick = {
                     haptics.selectionTick()
-                    showAddDialog = true
+                    showRssManagerSheet = true
                 },
-                modifier = Modifier.testTag("settings_add_rss_button"),
+                trailing = {
+                    Icon(
+                        imageVector = AppIcons.ChevronRight,
+                        contentDescription = "RSSソースを管理",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+                modifier = Modifier.testTag("settings_rss_sources_row"),
             )
 
-            // NG Word Exclusion row
+            // Row 1: NG Word Exclusion
             Surface(
-                shape = segmentedItemShape(feeds.size + 1, totalRows),
+                shape = segmentedItemShape(1, totalRows),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -819,8 +917,9 @@ fun SettingsRssNewsSection(
                 }
             }
 
+            // Row 2: Refresh & Clear Cache actions
             Surface(
-                shape = segmentedItemShape(feeds.size + 2, totalRows),
+                shape = segmentedItemShape(2, totalRows),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -870,13 +969,16 @@ fun SettingsRssNewsSection(
         }
     }
 
-    if (showAddDialog) {
-        AddRssFeedDialog(
-            onDismiss = { showAddDialog = false },
-            onAdd = { name, url ->
-                showAddDialog = false
-                onAddFeed(name, url)
-            },
+    if (showRssManagerSheet) {
+        RssSourceManagerSheet(
+            feeds = feeds,
+            onToggleFeed = onToggleFeed,
+            onAddFeed = onAddFeed,
+            onUpdateFeed = onUpdateFeed,
+            onRemoveFeed = onRemoveFeed,
+            onMoveFeed = onMoveFeed,
+            onResetDefaultFeeds = onResetDefaultFeeds,
+            onDismiss = { showRssManagerSheet = false },
         )
     }
 
@@ -932,84 +1034,6 @@ private fun AddNgWordDialog(
                 },
                 enabled = input.trim().isNotEmpty(),
                 modifier = Modifier.testTag("add_ng_word_confirm_button"),
-            ) {
-                Text("追加")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("キャンセル")
-            }
-        },
-    )
-}
-
-@Composable
-private fun AddRssFeedDialog(
-    onDismiss: () -> Unit,
-    onAdd: (name: String, url: String) -> Unit,
-) {
-    var name by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    val haptics = rememberAppHaptics()
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("RSSソースを追加") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("サイト名") },
-                    placeholder = { Text("例: テック系ニュースサイト") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("add_rss_name_input"),
-                )
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = {
-                        url = it
-                        error = null
-                    },
-                    label = { Text("RSS / Atom URL") },
-                    placeholder = { Text("https://example.com/feed.xml") },
-                    singleLine = true,
-                    isError = error != null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("add_rss_url_input"),
-                )
-                if (error != null) {
-                    Text(
-                        text = error ?: "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val trimmedUrl = url.trim()
-                    val validation = ExternalUrlGuard.validatePublicHttpUrl(trimmedUrl)
-                    if (validation.isFailure) {
-                        haptics.reject()
-                        error = validation.exceptionOrNull()?.message ?: "有効なURLを入力してください"
-                    } else {
-                        haptics.confirm()
-                        val resolvedName = name.trim().ifBlank {
-                            validation.getOrNull()?.host ?: "カスタムRSS"
-                        }
-                        onAdd(resolvedName, trimmedUrl)
-                    }
-                },
-                modifier = Modifier.testTag("add_rss_confirm_button"),
             ) {
                 Text("追加")
             }

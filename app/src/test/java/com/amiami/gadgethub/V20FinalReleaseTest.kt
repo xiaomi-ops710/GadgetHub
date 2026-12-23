@@ -40,9 +40,9 @@ import java.net.UnknownHostException
 class V20FinalReleaseTest {
 
     @Test
-    fun versionMetadata_isBumpedToV20() {
-        assertEquals("2.0", BuildConfig.VERSION_NAME)
-        assertEquals(6, BuildConfig.VERSION_CODE)
+    fun versionMetadata_isBumpedToCurrentRelease() {
+        assertEquals("2.1", BuildConfig.VERSION_NAME)
+        assertEquals(7, BuildConfig.VERSION_CODE)
     }
 
     @Test
