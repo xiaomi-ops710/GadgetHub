@@ -24,11 +24,11 @@ import java.nio.file.Files
 class AppUpdateServiceTest {
 
     @Test
-    fun buildConfig_hasPackageNameAndVersion1_4() {
+    fun buildConfig_hasPackageNameAndVersion2_0() {
         assertEquals("com.amiami.gadgethub", BuildConfig.APPLICATION_ID)
-        assertEquals("1.4", BuildConfig.VERSION_NAME)
-        assertEquals(5, BuildConfig.VERSION_CODE)
-        assertEquals("v1.4", AppVersionComparator.formatDisplayVersion(BuildConfig.VERSION_NAME))
+        assertEquals("2.0", BuildConfig.VERSION_NAME)
+        assertEquals(6, BuildConfig.VERSION_CODE)
+        assertEquals("v2.0", AppVersionComparator.formatDisplayVersion(BuildConfig.VERSION_NAME))
     }
 
     @Test
