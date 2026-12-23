@@ -126,6 +126,7 @@ fun GadgetHubApp(
     var editorStartInAiMode by remember { mutableStateOf(false) }
     var fabMenuExpanded by remember { mutableStateOf(false) }
     var measuredCapsuleWidth by remember { mutableStateOf(216.dp) }
+    var autoOpenUpdateSheetTrigger by remember { mutableStateOf(0L) }
 
     LaunchedEffect(uiState.selectedTab, uiState.detailDevice, uiState.dedicatedRoute) {
         fabMenuExpanded = false
@@ -199,6 +200,10 @@ fun GadgetHubApp(
                 is AppNavigationEvent.OpenSharedAiDisabledPrompt -> {
                     pendingSharedAiPayload = null
                     pendingSharedDisabledPayload = navEvent.payload
+                }
+
+                AppNavigationEvent.OpenAppUpdateCheck -> {
+                    autoOpenUpdateSheetTrigger++
                 }
             }
         }
@@ -327,7 +332,12 @@ fun GadgetHubApp(
                                 onOpenReturnDateEditor = { showReturnDateDialog = true },
                                 onOpenAbout = viewModel::openAbout,
                                 appUpdateState = appUpdateState,
-                                onToggleReceiveBetaUpdates = viewModel::setReceiveBetaUpdates,
+                                autoOpenAppUpdateSheetTrigger = autoOpenUpdateSheetTrigger,
+                                onSelectUpdateChannel = viewModel::setUpdateChannel,
+                                onToggleNotifyAppUpdates = viewModel::setNotifyAppUpdates,
+                                onToggleNotifyReturnReminders = viewModel::setNotifyReturnReminders,
+                                onToggleNotifyDeviceConnection = viewModel::setNotifyDeviceConnection,
+                                onToggleNotifyLowBatteryAlert = viewModel::setNotifyLowBatteryAlert,
                                 onCheckAppUpdate = { viewModel.checkForAppUpdate(silent = false, forceRecheck = false) },
                                 onRetryAppUpdate = { viewModel.checkForAppUpdate(silent = false, forceRecheck = true) },
                                 onCancelAppUpdateDownload = viewModel::cancelAppUpdateCheck,
@@ -417,6 +427,7 @@ fun GadgetHubApp(
                             StatisticsScreen(
                                 devices = uiState.allDevices,
                                 historyEntries = uiState.ownershipHistory,
+                                companionLinksByDeviceId = uiState.companionLinksByDeviceId,
                                 expressiveMotionEnabled = uiState.settings.expressiveMotionEnabled,
                                 bottomContentPadding = navBarBottomInset + 36.dp,
                                 onBack = viewModel::closeDedicatedRoute,
@@ -432,6 +443,7 @@ fun GadgetHubApp(
                                 pureBlackDark = uiState.settings.darkBackgroundStyle == DarkBackgroundStyle.PURE_BLACK,
                                 colorOsHeroBgPath = uiState.settings.colorOsHeroBgPath,
                                 colorOsHeroBgScrimAlpha = uiState.settings.colorOsHeroBgScrimAlpha,
+                                companionLink = uiState.companionLinksByDeviceId[route.device.id],
                                 aiEnabled = uiState.settings.aiEnabled,
                                 hasGeminiApiKey = uiState.hasGeminiApiKey,
                                 aiCompletedDeviceIds = uiState.settings.aiCompletedDeviceIds,
@@ -449,6 +461,12 @@ fun GadgetHubApp(
                                 onUpdateColorOsHeroBgPath = viewModel::updateColorOsHeroBgPath,
                                 onUpdateColorOsHeroBgScrimAlpha = viewModel::setColorOsHeroBgScrimAlpha,
                                 onResetColorOsHeroBackground = viewModel::resetColorOsHeroBackground,
+                                onLinkBluetoothDevice = { mac, btName ->
+                                    viewModel.linkBluetoothDevice(route.device.id, mac, btName)
+                                },
+                                onUnlinkBluetoothDevice = {
+                                    viewModel.unlinkBluetoothDevice(route.device.id)
+                                },
                                 onCompleteMissingSpecs = viewModel::completeMissingSpecsForDevice,
                                 onCancelAiComplete = viewModel::cancelDetailAiComplete,
                                 onConfirmAiDraft = viewModel::confirmAiDraftDevice,
@@ -509,6 +527,7 @@ fun GadgetHubApp(
                                         comparedDeviceIds = remember(uiState.comparisonSlots) {
                                             uiState.comparisonSlots.mapNotNull { it.selectedDeviceId }.toSet()
                                         },
+                                        companionLinksByDeviceId = uiState.companionLinksByDeviceId,
                                         archivedCount = uiState.archivedCount,
                                         selectedFilter = uiState.deviceListFilter,
                                         selectedCategoryFilter = uiState.deviceCategoryFilter,
@@ -941,6 +960,7 @@ fun GadgetHubApp(
     }
 
     if (showDeviceEditor) {
+        val editingDeviceId = editingDevice?.id?.takeIf { it > 0L }
         DeviceEditorSheet(
             initialDevice = editingDevice,
             defaultCategory = newDeviceCategory,
@@ -948,6 +968,9 @@ fun GadgetHubApp(
             startInAiMode = editorStartInAiMode,
             aiEnabled = uiState.settings.aiEnabled,
             hasGeminiApiKey = uiState.hasGeminiApiKey,
+            companionLink = editingDeviceId?.let { uiState.companionLinksByDeviceId[it] },
+            onLinkBluetoothDevice = viewModel::linkBluetoothDevice,
+            onUnlinkBluetoothDevice = viewModel::unlinkBluetoothDevice,
             onFetchAiSpecDraft = { name, cat, variantHint, constraints, onStage, onComplete ->
                 viewModel.fetchAiSpecDraftWithHints(
                     deviceName = name,

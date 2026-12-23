@@ -14,8 +14,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         OwnershipHistoryEntity::class,
         AiChatThreadEntity::class,
         AiChatMessageEntity::class,
+        DeviceCompanionLinkEntity::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = false,
 )
 abstract class GadgetDatabase : RoomDatabase() {
@@ -23,6 +24,7 @@ abstract class GadgetDatabase : RoomDatabase() {
     abstract fun newsArticleDao(): NewsArticleDao
     abstract fun ownershipHistoryDao(): OwnershipHistoryDao
     abstract fun aiChatDao(): AiChatDao
+    abstract fun companionLinkDao(): DeviceCompanionLinkDao
 
     companion object {
         @Volatile
@@ -142,6 +144,31 @@ abstract class GadgetDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `device_companion_links` (
+                        `deviceId` INTEGER NOT NULL,
+                        `macAddress` TEXT NOT NULL,
+                        `bluetoothName` TEXT NOT NULL,
+                        `isConnected` INTEGER NOT NULL,
+                        `batteryLevel` INTEGER,
+                        `batteryUpdatedAt` INTEGER NOT NULL,
+                        `lastConnectedAt` INTEGER NOT NULL,
+                        `connectionCount` INTEGER NOT NULL,
+                        `lastEventAt` INTEGER NOT NULL,
+                        `lowBatteryAlertArmed` INTEGER NOT NULL,
+                        PRIMARY KEY(`deviceId`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_device_companion_links_macAddress` ON `device_companion_links` (`macAddress`)",
+                )
+            }
+        }
+
         fun getInstance(context: Context): GadgetDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -160,6 +187,7 @@ abstract class GadgetDatabase : RoomDatabase() {
                         MIGRATION_8_9,
                         MIGRATION_9_10,
                         MIGRATION_10_11,
+                        MIGRATION_11_12,
                     )
                     .build()
                     .also { instance = it }

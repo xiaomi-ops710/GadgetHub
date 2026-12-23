@@ -65,9 +65,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.amiami.gadgethub.data.DeviceCompanionLinkEntity
 import com.amiami.gadgethub.data.DeviceEntity
 import com.amiami.gadgethub.data.OwnershipHistoryEntity
 import com.amiami.gadgethub.data.OwnershipHistoryFormatter
+import com.amiami.gadgethub.ui.components.CompanionStatusPill
 import com.amiami.gadgethub.ui.components.DeviceArtwork
 import com.amiami.gadgethub.ui.components.ExpressiveSectionLabel
 import com.amiami.gadgethub.ui.components.segmentedItemShape
@@ -79,6 +81,7 @@ import com.amiami.gadgethub.ui.icons.AppIcons
 import com.amiami.gadgethub.util.CompanionRankingItem
 import com.amiami.gadgethub.util.DevicePerformanceProfile
 import com.amiami.gadgethub.util.EffectiveCostCalculator
+import com.amiami.gadgethub.util.FrequentBluetoothDeviceStat
 import com.amiami.gadgethub.util.GadgetStatisticsCalculator
 import com.amiami.gadgethub.util.GadgetStatisticsSnapshot
 import com.amiami.gadgethub.util.StatShareSlice
@@ -100,6 +103,7 @@ import kotlin.math.roundToInt
 fun StatisticsScreen(
     devices: List<DeviceEntity>,
     historyEntries: List<OwnershipHistoryEntity>,
+    companionLinksByDeviceId: Map<Long, DeviceCompanionLinkEntity> = emptyMap(),
     expressiveMotionEnabled: Boolean,
     bottomContentPadding: Dp = 36.dp,
     onBack: () -> Unit,
@@ -115,9 +119,13 @@ fun StatisticsScreen(
     var snapshot by remember { mutableStateOf<GadgetStatisticsSnapshot?>(null) }
     var chartRevealStarted by remember { mutableStateOf(false) }
 
-    LaunchedEffect(devices, historyEntries) {
+    LaunchedEffect(devices, historyEntries, companionLinksByDeviceId) {
         snapshot = withContext(Dispatchers.Default) {
-            GadgetStatisticsCalculator.computeStatistics(devices, historyEntries)
+            GadgetStatisticsCalculator.computeStatistics(
+                devices = devices,
+                history = historyEntries,
+                companionLinks = companionLinksByDeviceId,
+            )
         }
         chartRevealStarted = true
     }
@@ -292,7 +300,20 @@ fun StatisticsScreen(
                 }
             }
 
-            // 6. Longest Used Companion Ranking
+            // 6. Frequent Bluetooth Earphones / Smartwatches (only when >= 1 linked device has connectionCount > 0)
+            if (data.frequentBluetoothDevices.isNotEmpty()) {
+                item(key = "stats_frequent_bluetooth") {
+                    FrequentBluetoothDevicesSection(
+                        items = data.frequentBluetoothDevices,
+                        onDeviceClick = { id ->
+                            haptics.selectionTick()
+                            onDeviceClick(id)
+                        },
+                    )
+                }
+            }
+
+            // 7. Longest Used Companion Ranking
             item(key = "stats_companion_ranking") {
                 LongestCompanionRankingSection(
                     items = data.longestCompanions,
@@ -1157,3 +1178,71 @@ private fun LongestCompanionRankingSection(
         }
     }
 }
+
+@Composable
+private fun FrequentBluetoothDevicesSection(
+    items: List<FrequentBluetoothDeviceStat>,
+    onDeviceClick: (Long) -> Unit,
+) {
+    Column(modifier = Modifier.testTag("stats_frequent_bluetooth_section")) {
+        ExpressiveSectionLabel("よく使うイヤホン・ウォッチ（接続回数）")
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            items.forEachIndexed { idx, item ->
+                Surface(
+                    shape = segmentedItemShape(idx, items.size, outerRadius = 24.dp, innerRadius = 4.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onDeviceClick(item.device.id) }
+                        .testTag("stats_bluetooth_rank_${idx + 1}"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        DeviceArtwork(
+                            imagePath = item.device.imagePath,
+                            category = item.device.categoryEnum,
+                            colorHex = item.device.colorHex,
+                            contentDescription = item.device.name,
+                            containerWidth = 42.dp,
+                            containerHeight = 46.dp,
+                            silhouetteHeight = 28.dp,
+                            imagePadding = 4.dp,
+                            shape = RoundedCornerShape(12.dp),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = item.device.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            CompanionStatusPill(link = item.link)
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                        ) {
+                            Text(
+                                text = "${item.link.connectionCount}回",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

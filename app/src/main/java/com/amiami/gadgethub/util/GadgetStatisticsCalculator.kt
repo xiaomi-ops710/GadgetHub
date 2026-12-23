@@ -1,6 +1,7 @@
 package com.amiami.gadgethub.util
 
 import com.amiami.gadgethub.data.DeviceCategory
+import com.amiami.gadgethub.data.DeviceCompanionLinkEntity
 import com.amiami.gadgethub.data.DeviceEntity
 import com.amiami.gadgethub.data.DeviceOwnershipStatus
 import com.amiami.gadgethub.data.OwnershipHistoryEntity
@@ -46,6 +47,11 @@ data class CompanionRankingItem(
     val isEstimated: Boolean,
 )
 
+data class FrequentBluetoothDeviceStat(
+    val device: DeviceEntity,
+    val link: DeviceCompanionLinkEntity,
+)
+
 data class GadgetStatisticsSnapshot(
     val totalDeviceCount: Int,
     val ownedCount: Int,
@@ -68,6 +74,7 @@ data class GadgetStatisticsSnapshot(
     val mobileSocDeviceCount: Int = 0,
     val pcCpuDeviceCount: Int = 0,
     val nonProcessorDeviceCount: Int = 0,
+    val frequentBluetoothDevices: List<FrequentBluetoothDeviceStat> = emptyList(),
 )
 
 /**
@@ -220,6 +227,7 @@ object GadgetStatisticsCalculator {
         devices: List<DeviceEntity>,
         history: List<OwnershipHistoryEntity> = emptyList(),
         nowMillis: Long = System.currentTimeMillis(),
+        companionLinks: Map<Long, DeviceCompanionLinkEntity> = emptyMap(),
     ): GadgetStatisticsSnapshot {
         val activeDevices = devices.filterNot { it.isArchived }
         val ownedAndPast = activeDevices.filter { it.statusEnum != DeviceOwnershipStatus.WISHLIST }
@@ -380,6 +388,20 @@ object GadgetStatisticsCalculator {
                 )
             }
 
+        val frequentBluetoothDevices = activeDevices
+            .filter { it.isEarphones || it.isSmartwatch }
+            .mapNotNull { device ->
+                val link = companionLinks[device.id] ?: return@mapNotNull null
+                if (link.connectionCount <= 0) return@mapNotNull null
+                FrequentBluetoothDeviceStat(device = device, link = link)
+            }
+            .sortedWith(
+                compareByDescending<FrequentBluetoothDeviceStat> { it.link.connectionCount }
+                    .thenByDescending { it.link.lastConnectedAt }
+                    .thenBy { it.device.name },
+            )
+            .take(5)
+
         return GadgetStatisticsSnapshot(
             totalDeviceCount = activeDevices.size,
             ownedCount = ownedCount,
@@ -402,6 +424,7 @@ object GadgetStatisticsCalculator {
             mobileSocDeviceCount = socEligible.size,
             pcCpuDeviceCount = pcCpuEligible.size,
             nonProcessorDeviceCount = nonProcessorDeviceCount,
+            frequentBluetoothDevices = frequentBluetoothDevices,
         )
     }
 

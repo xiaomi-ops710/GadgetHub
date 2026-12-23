@@ -80,6 +80,7 @@ import com.amiami.gadgethub.data.AiPcCandidate
 import com.amiami.gadgethub.data.AudioSpecs
 import com.amiami.gadgethub.data.CategorySpecsCodec
 import com.amiami.gadgethub.data.DeviceCategory
+import com.amiami.gadgethub.data.DeviceCompanionLinkEntity
 import com.amiami.gadgethub.data.DeviceEntity
 import com.amiami.gadgethub.data.DeviceIllustrationPreset
 import com.amiami.gadgethub.data.DeviceOwnershipStatus
@@ -89,6 +90,8 @@ import com.amiami.gadgethub.data.IllustrationDeviceType
 import com.amiami.gadgethub.data.IllustrationOrientation
 import com.amiami.gadgethub.data.PcSpecs
 import com.amiami.gadgethub.data.WatchSpecs
+import com.amiami.gadgethub.ui.components.BluetoothLinkPickerSheet
+import com.amiami.gadgethub.ui.components.CompanionStatusPill
 import com.amiami.gadgethub.ui.components.DeviceIllustrationBuilderSheet
 import com.amiami.gadgethub.ui.components.ExpressiveConnectedButtonGroup
 import com.amiami.gadgethub.ui.components.ExpressiveFilterChip
@@ -132,6 +135,9 @@ fun DeviceEditorSheet(
     startInAiMode: Boolean = false,
     aiEnabled: Boolean = true,
     hasGeminiApiKey: Boolean = false,
+    companionLink: DeviceCompanionLinkEntity? = null,
+    onLinkBluetoothDevice: (deviceId: Long, macAddress: String, bluetoothName: String) -> Unit = { _, _, _ -> },
+    onUnlinkBluetoothDevice: (deviceId: Long) -> Unit = {},
     onFetchAiSpecDraft: (
         deviceName: String,
         targetCategory: DeviceCategory,
@@ -149,6 +155,7 @@ fun DeviceEditorSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isEditing = initialDevice != null && initialDevice.id > 0L
+    var showBluetoothLinkSheet by remember { mutableStateOf(false) }
     val haptics = rememberAppHaptics()
     val motionScheme = MaterialTheme.motionScheme
     val scope = rememberCoroutineScope()
@@ -2018,6 +2025,82 @@ fun DeviceEditorSheet(
                     }
                 }
 
+                // Bluetooth Companion link card (Earphones & Smartwatches ONLY)
+                if (category == DeviceCategory.EARPHONES || category == DeviceCategory.SMARTWATCH) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("editor_bluetooth_link_card"),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Bluetooth,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = "Bluetooth 接続ログ・電池残量連携",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            if (isEditing && initialDevice != null) {
+                                if (companionLink != null) {
+                                    CompanionStatusPill(
+                                        link = companionLink,
+                                        showConnectionCount = true,
+                                    )
+                                } else {
+                                    Text(
+                                        text = "ペアリング済みのイヤホン・スマートウォッチを紐づけると、接続回数・最終使用日・電池残量（対応機器のみ）を端末内に記録します。",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        haptics.selectionTick()
+                                        showBluetoothLinkSheet = true
+                                    },
+                                    modifier = Modifier.testTag("editor_bluetooth_link_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = AppIcons.Bluetooth,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        if (companionLink != null) {
+                                            "Bluetooth 連携を変更・解除"
+                                        } else {
+                                            "Bluetooth 機器を紐づける"
+                                        },
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = "端末を保存すると、詳細画面または編集画面からペアリング済みの Bluetooth 機器を紐づけられます。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Edit-mode management actions (Duplicate / Delete)
                 if (isEditing && initialDevice != null && (onDuplicate != null || onDelete != null)) {
                     Surface(
@@ -2178,6 +2261,22 @@ fun DeviceEditorSheet(
                 showIllustrationBuilder = false
                 imagePath = preset.toUriString()
             },
+        )
+    }
+
+    if (showBluetoothLinkSheet && isEditing && initialDevice != null &&
+        (category == DeviceCategory.EARPHONES || category == DeviceCategory.SMARTWATCH)
+    ) {
+        BluetoothLinkPickerSheet(
+            deviceName = name.ifBlank { initialDevice.name },
+            currentLink = companionLink,
+            onLinkSelected = { mac, btName ->
+                onLinkBluetoothDevice(initialDevice.id, mac, btName)
+            },
+            onUnlink = {
+                onUnlinkBluetoothDevice(initialDevice.id)
+            },
+            onDismiss = { showBluetoothLinkSheet = false },
         )
     }
 

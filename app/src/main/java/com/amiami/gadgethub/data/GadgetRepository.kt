@@ -8,6 +8,7 @@ class GadgetRepository(
     private val ownershipHistoryDao: OwnershipHistoryDao,
     private val aiChatDao: AiChatDao,
     private val preferencesRepository: AppPreferencesRepository,
+    private val companionLinkDao: DeviceCompanionLinkDao? = null,
     private val specDraftProvider: SpecDraftProvider = LocalPresetSpecDraftProvider(),
 ) {
     val allDevices: Flow<List<DeviceEntity>> = deviceDao.observeAllDevices()
@@ -16,6 +17,8 @@ class GadgetRepository(
     val newsArticles: Flow<List<NewsArticleEntity>> = newsArticleDao.observeAllArticles()
     val historyEntries: Flow<List<OwnershipHistoryEntity>> = ownershipHistoryDao.observeAllHistory()
     val aiChatThreads: Flow<List<AiChatThreadEntity>> = aiChatDao.observeAllThreads()
+    val companionLinks: Flow<List<DeviceCompanionLinkEntity>> =
+        companionLinkDao?.observeAllLinks() ?: kotlinx.coroutines.flow.flowOf(emptyList())
     val settings: Flow<AppSettings> = preferencesRepository.settingsFlow
 
     suspend fun ensureSeeded() {
@@ -54,6 +57,37 @@ class GadgetRepository(
 
     suspend fun deleteDevice(device: DeviceEntity) {
         deviceDao.deleteDevice(device)
+        companionLinkDao?.deleteByDeviceId(device.id)
+    }
+
+    suspend fun getCompanionLink(deviceId: Long): DeviceCompanionLinkEntity? =
+        companionLinkDao?.getByDeviceId(deviceId)
+
+    suspend fun linkCompanionDevice(
+        deviceId: Long,
+        macAddress: String,
+        bluetoothName: String,
+    ): DeviceCompanionLinkEntity {
+        val normalized = CompanionConnectionTracker.normalizeMacAddress(macAddress)
+        val existing = companionLinkDao?.getByDeviceId(deviceId)
+        val entity = if (existing != null && existing.normalizedMac == normalized) {
+            existing.copy(bluetoothName = bluetoothName.trim().ifBlank { existing.bluetoothName })
+        } else {
+            DeviceCompanionLinkEntity(
+                deviceId = deviceId,
+                macAddress = normalized,
+                bluetoothName = bluetoothName.trim(),
+            )
+        }
+        companionLinkDao?.deleteOtherLinksWithMac(normalized, deviceId)
+        companionLinkDao?.upsertLink(entity)
+        return entity
+    }
+
+    suspend fun unlinkCompanionDevice(deviceId: Long): DeviceCompanionLinkEntity? {
+        val existing = companionLinkDao?.getByDeviceId(deviceId)
+        companionLinkDao?.deleteByDeviceId(deviceId)
+        return existing
     }
 
     suspend fun resolveSpecDraft(modelName: String): SpecDraftResult {
@@ -149,6 +183,30 @@ class GadgetRepository(
         preferencesRepository.setReceiveBetaUpdates(enabled)
     }
 
+    suspend fun setNotifyAppUpdates(enabled: Boolean) {
+        preferencesRepository.setNotifyAppUpdates(enabled)
+    }
+
+    suspend fun setNotifyReturnReminders(enabled: Boolean) {
+        preferencesRepository.setNotifyReturnReminders(enabled)
+    }
+
+    suspend fun setNotifyDeviceConnection(enabled: Boolean) {
+        preferencesRepository.setNotifyDeviceConnection(enabled)
+    }
+
+    suspend fun setNotifyLowBatteryAlert(enabled: Boolean) {
+        preferencesRepository.setNotifyLowBatteryAlert(enabled)
+    }
+
+    suspend fun setLastNotifiedUpdateVersion(versionTag: String) {
+        preferencesRepository.setLastNotifiedUpdateVersion(versionTag)
+    }
+
+    suspend fun pruneNotifiedReturnMilestonesForTarget(targetKey: String, newDateIso: String) {
+        preferencesRepository.pruneNotifiedReturnMilestonesForTarget(targetKey, newDateIso)
+    }
+
     suspend fun resetAppearanceDefaults() {
         preferencesRepository.resetAppearanceDefaults()
     }
@@ -157,6 +215,7 @@ class GadgetRepository(
 
     suspend fun deleteAllDevices() {
         deviceDao.deleteAllDevices()
+        companionLinkDao?.deleteAllLinks()
     }
 
     suspend fun getSavedCompareSlots(): List<PersistedCompareSlot> =

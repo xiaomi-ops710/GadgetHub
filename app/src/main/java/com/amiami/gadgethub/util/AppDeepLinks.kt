@@ -14,6 +14,8 @@ sealed interface AppDeepLinkDestination {
     data class DeviceDetail(val deviceId: Long) : AppDeepLinkDestination
     data object ReturnSettings : AppDeepLinkDestination
     data object Statistics : AppDeepLinkDestination
+    data object Home : AppDeepLinkDestination
+    data object UpdateCheck : AppDeepLinkDestination
     data class SharedContent(val payload: SharedGadgetPayload) : AppDeepLinkDestination
 }
 
@@ -26,6 +28,8 @@ object AppDeepLinks {
     const val ACTION_OPEN_DEVICE_DETAIL = "com.amiami.gadgethub.action.OPEN_DEVICE_DETAIL"
     const val ACTION_OPEN_RETURN_SETTINGS = "com.amiami.gadgethub.action.OPEN_RETURN_SETTINGS"
     const val ACTION_OPEN_STATISTICS = "com.amiami.gadgethub.action.OPEN_STATISTICS"
+    const val ACTION_OPEN_HOME = "com.amiami.gadgethub.action.OPEN_HOME"
+    const val ACTION_OPEN_UPDATE_CHECK = "com.amiami.gadgethub.action.OPEN_UPDATE_CHECK"
 
     const val EXTRA_DEVICE_ID = "extra_device_id"
     const val EXTRA_DEFAULT_CATEGORY = "extra_default_category"
@@ -52,6 +56,8 @@ object AppDeepLinks {
             }
             AppDeepLinkDestination.ReturnSettings -> intent.action = ACTION_OPEN_RETURN_SETTINGS
             AppDeepLinkDestination.Statistics -> intent.action = ACTION_OPEN_STATISTICS
+            AppDeepLinkDestination.Home -> intent.action = ACTION_OPEN_HOME
+            AppDeepLinkDestination.UpdateCheck -> intent.action = ACTION_OPEN_UPDATE_CHECK
             is AppDeepLinkDestination.SharedContent -> {
                 intent.action = Intent.ACTION_SEND
                 intent.type = "text/plain"
@@ -84,6 +90,8 @@ object AppDeepLinks {
             }
             ACTION_OPEN_RETURN_SETTINGS -> AppDeepLinkDestination.ReturnSettings
             ACTION_OPEN_STATISTICS -> AppDeepLinkDestination.Statistics
+            ACTION_OPEN_HOME -> AppDeepLinkDestination.Home
+            ACTION_OPEN_UPDATE_CHECK -> AppDeepLinkDestination.UpdateCheck
             Intent.ACTION_SEND -> {
                 val mimeType = intent.type.orEmpty()
                 if (mimeType.isNotBlank() && !mimeType.startsWith("text/", ignoreCase = true)) {

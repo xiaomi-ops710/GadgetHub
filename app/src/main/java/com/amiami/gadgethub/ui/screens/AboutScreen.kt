@@ -97,9 +97,9 @@ private val OpenSourceNotices = listOf(
         detail = "Material 3 Expressive ホーム画面ウィジェット描画",
     ),
     OpenSourceLibraryNotice(
-        name = "AndroidX Room & Jetpack DataStore",
+        name = "AndroidX Room / DataStore / WorkManager",
         license = "Apache License 2.0",
-        detail = "端末内データベース・設定永続化",
+        detail = "端末内データベース・設定永続化・バックグラウンド定期通知",
     ),
     OpenSourceLibraryNotice(
         name = "Kotlin & Kotlinx Coroutines",
@@ -127,9 +127,20 @@ private data class ChangelogReleaseEntry(
 
 private val AppChangelogEntries = listOf(
     ChangelogReleaseEntry(
+        versionTag = "v2.2-beta2",
+        title = "更新チャンネル2択UI・ローカル通知3種・ライブ更新進捗・Bluetooth接続ログ対応",
+        isLatest = true,
+        highlights = listOf(
+            "更新チャンネルを「正式版 / ベータ版」の2択UIへ刷新し、ベータ版から正式版へ切り替えた際の仕様案内とまるごとZIPバックアップ導線を追加",
+            "設定に「通知」セクションを新設し、アプリ更新通知（WorkManager定期確認）・返却予定日リマインダー（30日前／7日前／前日）・イヤホン＆ウォッチ接続／低バッテリー（20%以下）通知を追加",
+            "更新APKのダウンロードおよびまるごとZIPバックアップ・復元の進行状況をステータスバー通知へ表示し、Android 16以降の Live Updates（ProgressStyle）と Android 7.0〜15 フォールバックの両方に対応",
+            "イヤホン・スマートウォッチ限定のBluetooth機器紐づけ（CompanionDeviceManager対応）を追加し、端末内ローカルの接続ログ・全体の電池残量キャッシュ・よく使う機器の統計表示に対応",
+        ),
+    ),
+    ChangelogReleaseEntry(
         versionTag = "v2.2-beta1",
         title = "Betaチャンネル配信・共有シート追加・クイック設定タイル・予測型戻るジェスチャー対応",
-        isLatest = true,
+        isLatest = false,
         highlights = listOf(
             "設定のアプリ更新セクションに「ベータ版アップデートを受け取る」トグルを追加し、安定版／ベータ版の配布チャンネル切替と SemVer プレリリース比較（alpha / beta / rc）に対応",
             "Chrome・Amazon・X などの共有シートからURLやテキストを受け取り、AI自動解析プレビューまたは手動下書きへスムーズに端末登録できる機能を追加",

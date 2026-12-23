@@ -16,8 +16,8 @@ android {
     applicationId = "com.amiami.gadgethub"
     minSdk = 24
     targetSdk = 37
-    versionCode = 8
-    versionName = "2.2-beta1"
+    versionCode = 9
+    versionName = "2.2-beta2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -107,6 +107,7 @@ dependencies {
   // implementation(libs.androidx.navigation.compose)
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
+  implementation(libs.androidx.work.runtime.ktx)
   // implementation(libs.coil.compose)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)

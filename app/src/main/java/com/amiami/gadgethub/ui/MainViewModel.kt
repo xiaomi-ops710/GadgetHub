@@ -68,6 +68,13 @@ import com.amiami.gadgethub.util.NewsSearchFilter
 import com.amiami.gadgethub.util.PendingChatImage
 import com.amiami.gadgethub.util.ScoreAxis
 import com.amiami.gadgethub.util.SharedGadgetPayload
+import com.amiami.gadgethub.bluetooth.CompanionBluetoothManager
+import com.amiami.gadgethub.data.DeviceCompanionLinkEntity
+import com.amiami.gadgethub.data.UpdateChannel
+import com.amiami.gadgethub.notification.AppNotificationChannels
+import com.amiami.gadgethub.notification.GadgetWorkScheduler
+import com.amiami.gadgethub.notification.ProgressNotificationHelper
+import com.amiami.gadgethub.notification.ReturnReminderWorker
 import com.amiami.gadgethub.widget.GadgetWidgetUpdater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -112,6 +119,7 @@ enum class DedicatedRoute {
 sealed interface AppNavigationEvent {
     data class OpenNewDeviceEditor(val defaultCategory: DeviceCategory = DeviceCategory.SMARTPHONE) : AppNavigationEvent
     data object OpenReturnDateDialog : AppNavigationEvent
+    data object OpenAppUpdateCheck : AppNavigationEvent
     data class OpenSharedAiQuickAdd(val payload: SharedGadgetPayload) : AppNavigationEvent
     data class OpenSharedAiDisabledPrompt(val payload: SharedGadgetPayload) : AppNavigationEvent
 }
@@ -270,6 +278,7 @@ data class MainUiState(
     val aiFetchingCompareSlot: Int? = null,
     val isAiAddingCompareSlot: Boolean = false,
     val isAiCompletingDetail: Boolean = false,
+    val companionLinksByDeviceId: Map<Long, DeviceCompanionLinkEntity> = emptyMap(),
 )
 
 data class AiChatUiState(
@@ -322,12 +331,14 @@ private data class AiChatLocalState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val preferencesRepository = AppPreferencesRepository(application)
+    private val database = GadgetDatabase.getInstance(application)
     private val repository: GadgetRepository = GadgetRepository(
-        deviceDao = GadgetDatabase.getInstance(application).deviceDao(),
-        newsArticleDao = GadgetDatabase.getInstance(application).newsArticleDao(),
-        ownershipHistoryDao = GadgetDatabase.getInstance(application).ownershipHistoryDao(),
-        aiChatDao = GadgetDatabase.getInstance(application).aiChatDao(),
+        deviceDao = database.deviceDao(),
+        newsArticleDao = database.newsArticleDao(),
+        ownershipHistoryDao = database.ownershipHistoryDao(),
+        aiChatDao = database.aiChatDao(),
         preferencesRepository = preferencesRepository,
+        companionLinkDao = database.companionLinkDao(),
     )
     private val apiKeyStore = SecureApiKeyStore(application)
 
@@ -384,13 +395,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         initialValue = AiChatUiState(),
     )
 
-    val uiState: StateFlow<MainUiState> = combine(
+    private val devicesWithCompanionFlow = combine(
         repository.allDevices,
+        repository.companionLinks,
+    ) { allDevices, links ->
+        allDevices to links.associateBy { it.deviceId }
+    }
+
+    val uiState: StateFlow<MainUiState> = combine(
+        devicesWithCompanionFlow,
         repository.newsArticles,
         repository.historyEntries,
         repository.settings,
         localOverrides,
-    ) { allDevices, news, historyEntries, settings, overrides ->
+    ) { (allDevices, companionLinksByDeviceId), news, historyEntries, settings, overrides ->
         val activeOwned = allDevices.filter {
             it.statusEnum == DeviceOwnershipStatus.OWNED && !it.isArchived
         }
@@ -553,6 +571,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             aiFetchingCompareSlot = overrides.aiFetchingCompareSlot,
             isAiAddingCompareSlot = overrides.isAiAddingCompareSlot,
             isAiCompletingDetail = overrides.isAiCompletingDetail,
+            companionLinksByDeviceId = companionLinksByDeviceId,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -561,6 +580,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     init {
+        AppNotificationChannels.ensureChannels(getApplication())
         viewModelScope.launch {
             repository.ensureSeeded()
             restoreSavedCompareSlots()
@@ -573,6 +593,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .collect { aiEnabled ->
                     AppShortcutManager.syncShortcuts(getApplication(), aiEnabled)
                 }
+        }
+        viewModelScope.launch {
+            repository.settings
+                .map { it.notifyAppUpdates to it.notifyReturnReminders }
+                .distinctUntilChanged()
+                .collect { (notifyUpdates, notifyReturns) ->
+                    val appContext = getApplication<Application>()
+                    GadgetWorkScheduler.syncAppUpdateWork(appContext, notifyUpdates)
+                    GadgetWorkScheduler.syncReturnReminderWork(appContext, notifyReturns)
+                }
+        }
+        viewModelScope.launch {
+            CompanionBluetoothManager.reRegisterAllObservers(getApplication())
         }
         viewModelScope.launch {
             AppUpdateService.cleanupOldUpdates(getApplication<Application>().cacheDir)
@@ -711,6 +744,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     openSettings()
                     _navigationEvents.tryEmit(AppNavigationEvent.OpenReturnDateDialog)
                 }
+                AppDeepLinkDestination.Home -> {
+                    selectTab(AppTab.HOME)
+                }
+                AppDeepLinkDestination.UpdateCheck -> {
+                    openSettings()
+                    _navigationEvents.tryEmit(AppNavigationEvent.OpenAppUpdateCheck)
+                }
                 is AppDeepLinkDestination.SharedContent -> {
                     val aiEnabled = repository.settings.first().aiEnabled
                     if (aiEnabled) {
@@ -782,7 +822,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun saveDevice(device: DeviceEntity) {
         viewModelScope.launch {
             val isNew = device.id == 0L
-            repository.saveDevice(device)
+            val savedId = repository.saveDevice(device)
+            repository.pruneNotifiedReturnMilestonesForTarget(
+                targetKey = ReturnReminderWorker.deviceReturnTargetKey(savedId),
+                newDateIso = device.returnDueDate,
+            )
             if (device.imagePath.isNotBlank()) {
                 DeviceImageMemoryCache.invalidatePath(device.imagePath)
             }
@@ -2152,8 +2196,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setReceiveBetaUpdates(enabled: Boolean) {
+        setUpdateChannel(UpdateChannel.fromLegacyBetaFlag(enabled))
+    }
+
+    fun setUpdateChannel(channel: UpdateChannel) {
         viewModelScope.launch {
+            val enabled = channel.receivesBetaUpdates
             repository.setReceiveBetaUpdates(enabled)
+            repository.setLastNotifiedUpdateVersion("")
             _appUpdateState.update { state ->
                 if (state.status == AppUpdateCheckStatus.DOWNLOADING) {
                     state
@@ -2169,12 +2219,70 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _snackbarEvents.tryEmit(
                 SnackbarActionEvent.Plain(
                     if (enabled) {
-                        "ベータ版アップデートを受け取る設定をONにしました"
+                        "更新チャンネルを「ベータ版」に切り替えました"
                     } else {
-                        "安定版アップデートのみ受け取る設定に戻しました"
+                        "更新チャンネルを「正式版」に切り替えました"
                     },
                 ),
             )
+        }
+    }
+
+    fun setNotifyAppUpdates(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setNotifyAppUpdates(enabled)
+            GadgetWorkScheduler.syncAppUpdateWork(getApplication(), enabled)
+        }
+    }
+
+    fun setNotifyReturnReminders(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setNotifyReturnReminders(enabled)
+            GadgetWorkScheduler.syncReturnReminderWork(getApplication(), enabled)
+        }
+    }
+
+    fun setNotifyDeviceConnection(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setNotifyDeviceConnection(enabled)
+        }
+    }
+
+    fun setNotifyLowBatteryAlert(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setNotifyLowBatteryAlert(enabled)
+        }
+    }
+
+    fun linkBluetoothDevice(
+        deviceId: Long,
+        macAddress: String,
+        bluetoothName: String,
+    ) {
+        if (deviceId <= 0L || macAddress.isBlank()) return
+        viewModelScope.launch {
+            val link = repository.linkCompanionDevice(
+                deviceId = deviceId,
+                macAddress = macAddress,
+                bluetoothName = bluetoothName,
+            )
+            CompanionBluetoothManager.startObservingPresence(getApplication(), link.macAddress)
+            _snackbarEvents.tryEmit(
+                SnackbarActionEvent.Plain("「${link.bluetoothName.ifBlank { link.macAddress }}」を紐づけました"),
+            )
+        }
+    }
+
+    fun unlinkBluetoothDevice(deviceId: Long) {
+        if (deviceId <= 0L) return
+        viewModelScope.launch {
+            val removed = repository.unlinkCompanionDevice(deviceId)
+            if (removed != null) {
+                CompanionBluetoothManager.stopObservingPresence(getApplication(), removed.macAddress)
+                _snackbarEvents.tryEmit(
+                    SnackbarActionEvent.Plain("Bluetooth 機器の紐づけを解除しました"),
+                )
+            }
         }
     }
 
@@ -2182,6 +2290,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val cleanDate = dateIso.trim()
             repository.setReturnTarget(label, cleanDate)
+            repository.pruneNotifiedReturnMilestonesForTarget(
+                targetKey = ReturnReminderWorker.GLOBAL_RETURN_TARGET_KEY,
+                newDateIso = cleanDate,
+            )
             refreshWidgetsAsync()
             _snackbarEvents.tryEmit(
                 SnackbarActionEvent.Plain(
@@ -2285,19 +2397,67 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     suspend fun exportFullBackupZip(outputStream: OutputStream): Result<Int> {
+        val appContext = getApplication<Application>()
         val devices = repository.getAllDevicesOnce()
         val history = repository.getAllHistoryOnce()
         val settings = repository.settings.first()
         val compareSlots = localOverrides.value.comparisonSlots.map { it.toPersisted() }
         val chatThreads = repository.getAllAiChatThreadsWithMessagesOnce()
-        return GadgetZipBackupManager.exportFullBackupZip(
+        var lastNotifMs = 0L
+
+        ProgressNotificationHelper.postProgress(
+            context = appContext,
+            kind = ProgressNotificationHelper.TaskKind.ZIP_EXPORT,
+            title = "まるごとバックアップを作成中",
+            contentText = "データを準備しています…",
+            percent = 5,
+            shortChipLabel = "5%",
+        )
+
+        val result = GadgetZipBackupManager.exportFullBackupZip(
             devices = devices,
             compareSlots = compareSlots,
             settings = settings,
             ownershipHistory = history,
             chatThreads = chatThreads,
             outputStream = outputStream,
+            onProgress = { phaseLabel, percent ->
+                val now = System.currentTimeMillis()
+                if (percent >= 100 || now - lastNotifMs >= 400L) {
+                    lastNotifMs = now
+                    ProgressNotificationHelper.postProgress(
+                        context = appContext,
+                        kind = ProgressNotificationHelper.TaskKind.ZIP_EXPORT,
+                        title = "まるごとバックアップを作成中",
+                        contentText = "$phaseLabel（$percent%）",
+                        percent = percent,
+                        shortChipLabel = "${percent}%",
+                    )
+                }
+            },
         )
+
+        result.onSuccess { imgCount ->
+            val summary = if (imgCount > 0) {
+                "端末 ${devices.size}件・画像 ${imgCount}枚を含む ZIP バックアップを保存しました。"
+            } else {
+                "端末 ${devices.size}件を含む ZIP バックアップを保存しました。"
+            }
+            ProgressNotificationHelper.postSuccess(
+                context = appContext,
+                kind = ProgressNotificationHelper.TaskKind.ZIP_EXPORT,
+                title = "ZIPバックアップが完了しました",
+                contentText = summary,
+            )
+        }.onFailure { err ->
+            ProgressNotificationHelper.postFailure(
+                context = appContext,
+                kind = ProgressNotificationHelper.TaskKind.ZIP_EXPORT,
+                title = "ZIPバックアップに失敗しました",
+                errorText = err.message ?: "書き出し中にエラーが発生しました。",
+            )
+        }
+        return result
     }
 
     fun restoreBackupBundle(
@@ -2315,6 +2475,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             val appContext = getApplication<Application>()
+            ProgressNotificationHelper.postProgress(
+                context = appContext,
+                kind = ProgressNotificationHelper.TaskKind.ZIP_RESTORE,
+                title = "バックアップを復元中",
+                contentText = "端末データと画像を復元しています…",
+                percent = 15,
+                shortChipLabel = "15%",
+            )
             val result = try {
                 runCatching {
                     val payload = bundle.payload
@@ -2616,6 +2784,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
 
+                    ProgressNotificationHelper.postProgress(
+                        context = appContext,
+                        kind = ProgressNotificationHelper.TaskKind.ZIP_RESTORE,
+                        title = "バックアップを復元中",
+                        contentText = "設定とウィジェットを更新しています…",
+                        percent = 95,
+                        shortChipLabel = "95%",
+                    )
                     val latestSettings = repository.settings.first()
                     AppShortcutManager.syncShortcuts(appContext, latestSettings.aiEnabled)
                     GadgetWidgetUpdater.refreshAll(appContext)
@@ -2623,6 +2799,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } finally {
                 bundle.cleanupStaging()
+            }
+            result.onSuccess { msg ->
+                ProgressNotificationHelper.postSuccess(
+                    context = appContext,
+                    kind = ProgressNotificationHelper.TaskKind.ZIP_RESTORE,
+                    title = "バックアップの復元が完了しました",
+                    contentText = msg,
+                )
+            }.onFailure { err ->
+                ProgressNotificationHelper.postFailure(
+                    context = appContext,
+                    kind = ProgressNotificationHelper.TaskKind.ZIP_RESTORE,
+                    title = "バックアップの復元に失敗しました",
+                    errorText = err.message ?: "復元中にエラーが発生しました。",
+                )
             }
 
             result.onSuccess { msg ->
@@ -3272,6 +3463,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         release: GitHubReleaseInfo,
         asset: GitHubApkAsset,
     ) {
+        val appContext = getApplication<Application>()
         _appUpdateState.update {
             it.copy(
                 currentVersionDisplay = currentDisplay,
@@ -3285,30 +3477,73 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
-        val downloadResult = AppUpdateService.downloadApk(
-            asset = asset,
-            cacheDir = getApplication<Application>().cacheDir,
-            onProgress = { downloaded, total ->
-                if (appUpdateCheckRequestId.get() == requestId) {
-                    _appUpdateState.update { state ->
-                        if (state.status == AppUpdateCheckStatus.DOWNLOADING) {
-                            state.copy(
-                                downloadedBytes = downloaded,
-                                totalBytes = total ?: state.totalBytes,
+        val notifTitle = "ガジェットハブ ${release.displayVersion} をダウンロード中"
+        ProgressNotificationHelper.postProgress(
+            context = appContext,
+            kind = ProgressNotificationHelper.TaskKind.APK_DOWNLOAD,
+            title = notifTitle,
+            contentText = "ダウンロードを開始しています…",
+            percent = 0,
+            shortChipLabel = "0%",
+        )
+        var lastNotifMs = 0L
+
+        val downloadResult = try {
+            AppUpdateService.downloadApk(
+                asset = asset,
+                cacheDir = appContext.cacheDir,
+                onProgress = { downloaded, total ->
+                    if (appUpdateCheckRequestId.get() == requestId) {
+                        _appUpdateState.update { state ->
+                            if (state.status == AppUpdateCheckStatus.DOWNLOADING) {
+                                state.copy(
+                                    downloadedBytes = downloaded,
+                                    totalBytes = total ?: state.totalBytes,
+                                )
+                            } else {
+                                state
+                            }
+                        }
+                        val now = System.currentTimeMillis()
+                        if (now - lastNotifMs >= 500L) {
+                            lastNotifMs = now
+                            val pct = total?.takeIf { it > 0L }?.let {
+                                ((downloaded * 100L) / it).toInt().coerceIn(0, 100)
+                            }
+                            val mbText = AppUpdateService.formatDownloadProgressMb(downloaded, total)
+                            val detail = if (pct != null) "$pct% • $mbText" else mbText
+                            ProgressNotificationHelper.postProgress(
+                                context = appContext,
+                                kind = ProgressNotificationHelper.TaskKind.APK_DOWNLOAD,
+                                title = notifTitle,
+                                contentText = detail,
+                                percent = pct,
+                                shortChipLabel = pct?.let { "${it}%" } ?: "DL中",
                             )
-                        } else {
-                            state
                         }
                     }
-                }
-            },
-        )
+                },
+            )
+        } catch (ce: CancellationException) {
+            ProgressNotificationHelper.cancel(appContext, ProgressNotificationHelper.TaskKind.APK_DOWNLOAD)
+            throw ce
+        }
         if (appUpdateCheckRequestId.get() != requestId) return
 
         when (downloadResult) {
             is ApkDownloadResult.Success -> {
-                val appContext = getApplication<Application>()
                 val canInstall = ApkInstallerHelper.canInstallPackages(appContext)
+                val installPendingIntent = ProgressNotificationHelper.buildApkInstallPendingIntent(
+                    context = appContext,
+                    apkFile = downloadResult.apkFile,
+                )
+                ProgressNotificationHelper.postSuccess(
+                    context = appContext,
+                    kind = ProgressNotificationHelper.TaskKind.APK_DOWNLOAD,
+                    title = "${release.displayVersion} のダウンロードが完了しました",
+                    contentText = "タップしてアップデートをインストールできます。",
+                    contentIntent = installPendingIntent,
+                )
                 _appUpdateState.update {
                     it.copy(
                         status = if (canInstall) {
@@ -3326,6 +3561,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             is ApkDownloadResult.Failure -> {
+                ProgressNotificationHelper.postFailure(
+                    context = appContext,
+                    kind = ProgressNotificationHelper.TaskKind.APK_DOWNLOAD,
+                    title = "アップデートのダウンロードに失敗しました",
+                    errorText = downloadResult.message,
+                )
                 _appUpdateState.update {
                     it.copy(
                         status = AppUpdateCheckStatus.ERROR,
@@ -3342,7 +3583,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         appUpdateCheckRequestId.incrementAndGet()
         appUpdateCheckJob?.cancel()
         appUpdateCheckJob = null
-        AppUpdateService.cleanupOldUpdates(getApplication<Application>().cacheDir)
+        val appContext = getApplication<Application>()
+        ProgressNotificationHelper.cancel(appContext, ProgressNotificationHelper.TaskKind.APK_DOWNLOAD)
+        AppUpdateService.cleanupOldUpdates(appContext.cacheDir)
         _appUpdateState.update { state ->
             if (state.status == AppUpdateCheckStatus.DOWNLOADING || state.status == AppUpdateCheckStatus.CHECKING) {
                 state.copy(

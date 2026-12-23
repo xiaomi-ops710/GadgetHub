@@ -413,6 +413,29 @@ object AiCompletedDeviceIdsCodec {
     }
 }
 
+object StringSetJsonCodec {
+    fun serialize(items: Set<String>): String {
+        val array = JSONArray()
+        items.map { it.trim() }.filter { it.isNotEmpty() }.sorted().forEach { array.put(it) }
+        return array.toString()
+    }
+
+    fun deserialize(raw: String?): Set<String> {
+        if (raw.isNullOrBlank()) return emptySet()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildSet {
+                for (i in 0 until array.length()) {
+                    val v = array.optString(i).trim()
+                    if (v.isNotEmpty() && !v.equals("null", ignoreCase = true)) {
+                        add(v)
+                    }
+                }
+            }
+        }.getOrDefault(emptySet())
+    }
+}
+
 data class AppSettings(
     val dynamicColorEnabled: Boolean = true,
     val accentPreset: AccentColorPreset = AccentColorPreset.PIXEL_BLUE,
@@ -437,7 +460,16 @@ data class AppSettings(
     val returnTargetDateIso: String = "",
     val aiCompletedDeviceIds: Set<Long> = emptySet(),
     val receiveBetaUpdates: Boolean = false,
-)
+    val notifyAppUpdates: Boolean = false,
+    val notifyReturnReminders: Boolean = false,
+    val notifyDeviceConnection: Boolean = false,
+    val notifyLowBatteryAlert: Boolean = true,
+    val lastNotifiedUpdateVersion: String = "",
+    val notifiedReturnMilestones: Set<String> = emptySet(),
+) {
+    val updateChannel: UpdateChannel
+        get() = UpdateChannel.fromLegacyBetaFlag(receiveBetaUpdates)
+}
 
 class AppPreferencesRepository(private val context: Context) {
     private object Keys {
@@ -466,6 +498,12 @@ class AppPreferencesRepository(private val context: Context) {
         val COMPARE_SLOTS_JSON = stringPreferencesKey("compare_slots_json")
         val AI_COMPLETED_DEVICE_IDS_JSON = stringPreferencesKey("ai_completed_device_ids_json")
         val RECEIVE_BETA_UPDATES = booleanPreferencesKey("receive_beta_updates")
+        val NOTIFY_APP_UPDATES = booleanPreferencesKey("notify_app_updates")
+        val NOTIFY_RETURN_REMINDERS = booleanPreferencesKey("notify_return_reminders")
+        val NOTIFY_DEVICE_CONNECTION = booleanPreferencesKey("notify_device_connection")
+        val NOTIFY_LOW_BATTERY_ALERT = booleanPreferencesKey("notify_low_battery_alert")
+        val LAST_NOTIFIED_UPDATE_VERSION = stringPreferencesKey("last_notified_update_version")
+        val NOTIFIED_RETURN_MILESTONES_JSON = stringPreferencesKey("notified_return_milestones_json")
     }
 
     val settingsFlow: Flow<AppSettings> = context.appPreferencesDataStore.data
@@ -498,6 +536,12 @@ class AppPreferencesRepository(private val context: Context) {
                 returnTargetDateIso = prefs[Keys.RETURN_TARGET_DATE].orEmpty(),
                 aiCompletedDeviceIds = AiCompletedDeviceIdsCodec.deserialize(prefs[Keys.AI_COMPLETED_DEVICE_IDS_JSON]),
                 receiveBetaUpdates = prefs[Keys.RECEIVE_BETA_UPDATES] ?: false,
+                notifyAppUpdates = prefs[Keys.NOTIFY_APP_UPDATES] ?: false,
+                notifyReturnReminders = prefs[Keys.NOTIFY_RETURN_REMINDERS] ?: false,
+                notifyDeviceConnection = prefs[Keys.NOTIFY_DEVICE_CONNECTION] ?: false,
+                notifyLowBatteryAlert = prefs[Keys.NOTIFY_LOW_BATTERY_ALERT] ?: true,
+                lastNotifiedUpdateVersion = prefs[Keys.LAST_NOTIFIED_UPDATE_VERSION].orEmpty(),
+                notifiedReturnMilestones = StringSetJsonCodec.deserialize(prefs[Keys.NOTIFIED_RETURN_MILESTONES_JSON]),
             )
         }
 
@@ -649,6 +693,56 @@ class AppPreferencesRepository(private val context: Context) {
     suspend fun setReceiveBetaUpdates(enabled: Boolean) {
         context.appPreferencesDataStore.edit { prefs ->
             prefs[Keys.RECEIVE_BETA_UPDATES] = enabled
+        }
+    }
+
+    suspend fun setNotifyAppUpdates(enabled: Boolean) {
+        context.appPreferencesDataStore.edit { prefs ->
+            prefs[Keys.NOTIFY_APP_UPDATES] = enabled
+        }
+    }
+
+    suspend fun setNotifyReturnReminders(enabled: Boolean) {
+        context.appPreferencesDataStore.edit { prefs ->
+            prefs[Keys.NOTIFY_RETURN_REMINDERS] = enabled
+        }
+    }
+
+    suspend fun setNotifyDeviceConnection(enabled: Boolean) {
+        context.appPreferencesDataStore.edit { prefs ->
+            prefs[Keys.NOTIFY_DEVICE_CONNECTION] = enabled
+        }
+    }
+
+    suspend fun setNotifyLowBatteryAlert(enabled: Boolean) {
+        context.appPreferencesDataStore.edit { prefs ->
+            prefs[Keys.NOTIFY_LOW_BATTERY_ALERT] = enabled
+        }
+    }
+
+    suspend fun setLastNotifiedUpdateVersion(versionTag: String) {
+        context.appPreferencesDataStore.edit { prefs ->
+            prefs[Keys.LAST_NOTIFIED_UPDATE_VERSION] = versionTag.trim()
+        }
+    }
+
+    suspend fun saveNotifiedReturnMilestones(keys: Set<String>) {
+        context.appPreferencesDataStore.edit { prefs ->
+            prefs[Keys.NOTIFIED_RETURN_MILESTONES_JSON] = StringSetJsonCodec.serialize(keys)
+        }
+    }
+
+    suspend fun pruneNotifiedReturnMilestonesForTarget(targetKey: String, newDateIso: String) {
+        context.appPreferencesDataStore.edit { prefs ->
+            val current = StringSetJsonCodec.deserialize(prefs[Keys.NOTIFIED_RETURN_MILESTONES_JSON])
+            val prefix = "$targetKey|"
+            val keepPrefix = if (newDateIso.isNotBlank()) "$targetKey|${newDateIso.trim()}|" else null
+            val updated = current.filterTo(linkedSetOf()) { entry ->
+                !entry.startsWith(prefix) || (keepPrefix != null && entry.startsWith(keepPrefix))
+            }
+            if (updated != current) {
+                prefs[Keys.NOTIFIED_RETURN_MILESTONES_JSON] = StringSetJsonCodec.serialize(updated)
+            }
         }
     }
 

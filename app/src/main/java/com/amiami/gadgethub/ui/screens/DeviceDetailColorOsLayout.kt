@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amiami.gadgethub.data.DeviceCategory
 import com.amiami.gadgethub.data.DeviceOwnershipStatus
+import com.amiami.gadgethub.ui.components.CompanionStatusPill
 import com.amiami.gadgethub.ui.components.DetailCircleEditButton
 import com.amiami.gadgethub.ui.components.DeviceArtwork
 import com.amiami.gadgethub.ui.components.NeuralAiDraftChip
@@ -423,6 +424,66 @@ internal fun DeviceDetailColorOsLayout(
                         },
                         modifier = Modifier.testTag("detail_ai_draft_chip"),
                     )
+                }
+            }
+
+            if (isEarphones || isSmartwatch) {
+                item(key = "coloros_bluetooth_companion") {
+                    Surface(
+                        shape = cardShape,
+                        color = palette.card,
+                        onClick = {
+                            haptics.selectionTick()
+                            actions.onRequestBluetoothLink()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("detail_bluetooth_link_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Bluetooth,
+                                    contentDescription = null,
+                                    tint = palette.iconTint,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                val link = state.companionLink
+                                if (link != null) {
+                                    CompanionStatusPill(
+                                        link = link,
+                                        showConnectionCount = true,
+                                    )
+                                } else {
+                                    Text(
+                                        text = "Bluetooth 機器を紐づける",
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontSize = 14.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        ),
+                                        color = palette.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Text(
+                                text = if (state.companionLink != null) "連携設定" else "設定",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.textSecondary,
+                            )
+                        }
+                    }
                 }
             }
 

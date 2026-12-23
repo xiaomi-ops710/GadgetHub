@@ -99,6 +99,7 @@ import com.amiami.gadgethub.data.GadgetZipBackupManager
 import com.amiami.gadgethub.data.GeminiConnectionTestResult
 import com.amiami.gadgethub.data.GeminiModelOption
 import com.amiami.gadgethub.data.InspectedBackupBundle
+import com.amiami.gadgethub.data.UpdateChannel
 import com.amiami.gadgethub.tile.GadgetQuickTileType
 import com.amiami.gadgethub.tile.QuickSettingsTileAdder
 import com.amiami.gadgethub.ui.AppUpdateCheckStatus
@@ -170,7 +171,12 @@ fun SettingsScreen(
     onOpenReturnDateEditor: () -> Unit,
     onOpenAbout: () -> Unit = {},
     appUpdateState: AppUpdateUiState = AppUpdateUiState(),
-    onToggleReceiveBetaUpdates: (Boolean) -> Unit = {},
+    autoOpenAppUpdateSheetTrigger: Long = 0L,
+    onSelectUpdateChannel: (UpdateChannel) -> Unit = {},
+    onToggleNotifyAppUpdates: (Boolean) -> Unit = {},
+    onToggleNotifyReturnReminders: (Boolean) -> Unit = {},
+    onToggleNotifyDeviceConnection: (Boolean) -> Unit = {},
+    onToggleNotifyLowBatteryAlert: (Boolean) -> Unit = {},
     onCheckAppUpdate: () -> Unit = {},
     onRetryAppUpdate: () -> Unit = onCheckAppUpdate,
     onCancelAppUpdateDownload: () -> Unit = {},
@@ -206,6 +212,13 @@ fun SettingsScreen(
     var backupErrorMessage by remember { mutableStateOf<String?>(null) }
     var showDetailStylePicker by remember { mutableStateOf(false) }
     var showAppUpdateSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(autoOpenAppUpdateSheetTrigger) {
+        if (autoOpenAppUpdateSheetTrigger > 0L) {
+            showAppUpdateSheet = true
+            onCheckAppUpdate()
+        }
+    }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (!showAppUpdateSheet && appUpdateState.status == AppUpdateCheckStatus.NEEDS_INSTALL_PERMISSION) {
@@ -714,6 +727,18 @@ fun SettingsScreen(
                     )
                 }
 
+                // 6.5 通知 (App Updates / Return Reminders / Earphones & Watch Connection)
+                item(key = "notifications_group") {
+                    SettingsNotificationsSection(
+                        settings = settings,
+                        onToggleNotifyAppUpdates = onToggleNotifyAppUpdates,
+                        onToggleNotifyReturnReminders = onToggleNotifyReturnReminders,
+                        onToggleNotifyDeviceConnection = onToggleNotifyDeviceConnection,
+                        onToggleNotifyLowBatteryAlert = onToggleNotifyLowBatteryAlert,
+                        onNotifyMessage = onNotifyMessage,
+                    )
+                }
+
                 // 7. データ管理 (Full ZIP & Lightweight JSON Backup / Auto-Detect Restore)
                 item(key = "data_management_group") {
                     Column {
@@ -975,41 +1000,17 @@ fun SettingsScreen(
                                 modifier = Modifier.testTag("settings_app_update_row"),
                             )
 
-                            ExpressiveSettingsRow(
-                                title = "ベータ版アップデートを受け取る",
-                                subtitle = if (isRunningBeta) {
-                                    "現在ベータ版を使用中です · Beta / RC リリースも更新対象に含めます"
-                                } else {
-                                    "公開前のテスト版（Beta / RC）も更新対象に含めます"
-                                },
-                                leadingIcon = AppIcons.Tune,
-                                iconContainerColor = if (settings.receiveBetaUpdates) {
-                                    MaterialTheme.colorScheme.tertiaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                                iconTint = if (settings.receiveBetaUpdates) {
-                                    MaterialTheme.colorScheme.onTertiaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                            SettingsUpdateChannelCard(
+                                selectedChannel = settings.updateChannel,
+                                onSelectChannel = onSelectUpdateChannel,
+                                onJumpToZipBackup = {
+                                    if (!isBackupBusy) {
+                                        exportZipBackupLauncher.launch(
+                                            GadgetZipBackupManager.defaultZipFileName(),
+                                        )
+                                    }
                                 },
                                 shape = segmentedItemShape(index = 1, count = 3),
-                                onClick = {
-                                    val next = !settings.receiveBetaUpdates
-                                    haptics.toggle(next)
-                                    onToggleReceiveBetaUpdates(next)
-                                },
-                                trailing = {
-                                    ExpressiveSwitch(
-                                        checked = settings.receiveBetaUpdates,
-                                        onCheckedChange = { next ->
-                                            haptics.toggle(next)
-                                            onToggleReceiveBetaUpdates(next)
-                                        },
-                                        modifier = Modifier.testTag("settings_beta_updates_switch"),
-                                    )
-                                },
-                                modifier = Modifier.testTag("settings_beta_updates_row"),
                             )
 
                             ExpressiveSettingsRow(

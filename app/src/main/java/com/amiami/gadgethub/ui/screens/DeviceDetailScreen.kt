@@ -59,10 +59,13 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.amiami.gadgethub.data.DeviceCompanionLinkEntity
 import com.amiami.gadgethub.data.DeviceDetailStyle
 import com.amiami.gadgethub.data.DeviceEntity
 import com.amiami.gadgethub.data.DeviceOwnershipStatus
+import com.amiami.gadgethub.ui.components.BluetoothLinkPickerSheet
 import com.amiami.gadgethub.ui.components.ColorOsHeroBackgroundSheet
+import com.amiami.gadgethub.ui.components.CompanionStatusPill
 import com.amiami.gadgethub.ui.components.DetailCircleEditButton
 import com.amiami.gadgethub.ui.components.DeviceArtwork
 import com.amiami.gadgethub.ui.components.DeviceArtworkActionSheet
@@ -106,6 +109,7 @@ internal data class DeviceDetailLayoutState(
     val bottomContentPadding: Dp,
     val colorOsHeroBgPath: String = "",
     val colorOsHeroBgScrimAlpha: Float = 0.34f,
+    val companionLink: DeviceCompanionLinkEntity? = null,
 )
 
 internal data class DeviceDetailLayoutActions(
@@ -121,6 +125,7 @@ internal data class DeviceDetailLayoutActions(
     val onRequestCutout: () -> Unit,
     val onRequestExportImage: () -> Unit = {},
     val onRequestColorOsHeroBgPicker: () -> Unit = {},
+    val onRequestBluetoothLink: () -> Unit = {},
     val onCompleteMissingSpecs: () -> Unit,
     val onCancelAiComplete: () -> Unit,
     val onConfirmAiDraft: () -> Unit,
@@ -135,6 +140,7 @@ fun DeviceDetailScreen(
     pureBlackDark: Boolean = false,
     colorOsHeroBgPath: String = "",
     colorOsHeroBgScrimAlpha: Float = 0.34f,
+    companionLink: DeviceCompanionLinkEntity? = null,
     aiEnabled: Boolean = true,
     hasGeminiApiKey: Boolean = false,
     aiCompletedDeviceIds: Set<Long> = emptySet(),
@@ -152,6 +158,8 @@ fun DeviceDetailScreen(
     onUpdateColorOsHeroBgPath: (String) -> Unit = {},
     onUpdateColorOsHeroBgScrimAlpha: (Float) -> Unit = {},
     onResetColorOsHeroBackground: () -> Unit = {},
+    onLinkBluetoothDevice: (macAddress: String, bluetoothName: String) -> Unit = { _, _ -> },
+    onUnlinkBluetoothDevice: () -> Unit = {},
     onCompleteMissingSpecs: (DeviceEntity) -> Unit = {},
     onCancelAiComplete: () -> Unit = {},
     onConfirmAiDraft: (DeviceEntity) -> Unit = {},
@@ -168,6 +176,7 @@ fun DeviceDetailScreen(
     var showStatusPicker by remember { mutableStateOf(false) }
     var showColorOsHeroBgSheet by remember { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(false) }
+    var showBluetoothLinkSheet by remember { mutableStateOf(false) }
     var cutoutSourceBitmap by remember { mutableStateOf<Bitmap?>(null) }
     val haptics = rememberAppHaptics()
     val scope = rememberCoroutineScope()
@@ -210,6 +219,8 @@ fun DeviceDetailScreen(
         DeviceDetailSpecSplitter.buildDetailSubtitle(device)
     }
 
+    val supportsBluetoothCompanion = device.isEarphones || device.isSmartwatch
+
     val layoutState = DeviceDetailLayoutState(
         device = device,
         pureBlackDark = pureBlackDark,
@@ -222,6 +233,7 @@ fun DeviceDetailScreen(
         bottomContentPadding = bottomContentPadding,
         colorOsHeroBgPath = colorOsHeroBgPath,
         colorOsHeroBgScrimAlpha = colorOsHeroBgScrimAlpha,
+        companionLink = if (supportsBluetoothCompanion) companionLink else null,
     )
     val layoutActions = DeviceDetailLayoutActions(
         onBack = onBack,
@@ -238,6 +250,11 @@ fun DeviceDetailScreen(
         onRequestColorOsHeroBgPicker = {
             if (effectiveStyle == DeviceDetailStyle.COLOR_OS_17) {
                 showColorOsHeroBgSheet = true
+            }
+        },
+        onRequestBluetoothLink = {
+            if (supportsBluetoothCompanion) {
+                showBluetoothLinkSheet = true
             }
         },
         onCompleteMissingSpecs = { onCompleteMissingSpecs(device) },
@@ -435,6 +452,60 @@ fun DeviceDetailScreen(
                                         modifier = Modifier.testTag("detail_ai_draft_chip"),
                                     )
                                 }
+                                if (supportsBluetoothCompanion) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        if (companionLink != null) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .clickable {
+                                                        haptics.selectionTick()
+                                                        showBluetoothLinkSheet = true
+                                                    }
+                                                    .testTag("detail_bluetooth_status_button"),
+                                            ) {
+                                                CompanionStatusPill(
+                                                    link = companionLink,
+                                                    showConnectionCount = true,
+                                                )
+                                            }
+                                        } else {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                onClick = {
+                                                    haptics.selectionTick()
+                                                    showBluetoothLinkSheet = true
+                                                },
+                                                modifier = Modifier.testTag("detail_bluetooth_link_button"),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = AppIcons.Bluetooth,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(14.dp),
+                                                    )
+                                                    Text(
+                                                        text = "Bluetooth 機器を紐づける",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontWeight = FontWeight.Medium,
+                                                        ),
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -548,6 +619,31 @@ fun DeviceDetailScreen(
                                             showArtworkActionSheet = true
                                         },
                                     )
+                                    if (supportsBluetoothCompanion) {
+                                        DropdownMenuItem(
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = AppIcons.Bluetooth,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            },
+                                            text = {
+                                                Text(
+                                                    if (companionLink != null) {
+                                                        "Bluetooth 連携設定を変更"
+                                                    } else {
+                                                        "Bluetooth 機器を紐づける"
+                                                    },
+                                                )
+                                            },
+                                            onClick = {
+                                                haptics.selectionTick()
+                                                splitMenuExpanded = false
+                                                showBluetoothLinkSheet = true
+                                            },
+                                        )
+                                    }
                                 }
                             }
 
@@ -1231,6 +1327,16 @@ fun DeviceDetailScreen(
             onChangeScrimAlpha = onUpdateColorOsHeroBgScrimAlpha,
             onResetDefault = onResetColorOsHeroBackground,
             onDismiss = { showColorOsHeroBgSheet = false },
+        )
+    }
+
+    if (showBluetoothLinkSheet && supportsBluetoothCompanion) {
+        BluetoothLinkPickerSheet(
+            deviceName = device.name,
+            currentLink = companionLink,
+            onLinkSelected = onLinkBluetoothDevice,
+            onUnlink = onUnlinkBluetoothDevice,
+            onDismiss = { showBluetoothLinkSheet = false },
         )
     }
 

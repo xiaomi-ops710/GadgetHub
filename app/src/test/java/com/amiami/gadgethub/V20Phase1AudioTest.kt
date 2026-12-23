@@ -399,9 +399,9 @@ class V20Phase1AudioTest {
         helper.writableDatabase.close()
         helper.close()
 
-        // 2. Open with Room at v11 using MIGRATION_10_11
+        // 2. Open with Room at current version (v12) using MIGRATION_10_11 -> MIGRATION_11_12
         val migratedDb = Room.databaseBuilder(context, GadgetDatabase::class.java, dbName)
-            .addMigrations(GadgetDatabase.MIGRATION_10_11)
+            .addMigrations(GadgetDatabase.MIGRATION_10_11, GadgetDatabase.MIGRATION_11_12)
             .allowMainThreadQueries()
             .build()
 

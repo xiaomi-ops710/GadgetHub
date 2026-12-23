@@ -34,8 +34,8 @@ class V21PolishAndFeaturesTest {
 
     @Test
     fun versionMetadata_isBumpedToCurrentRelease() {
-        assertEquals("2.2-beta1", BuildConfig.VERSION_NAME)
-        assertEquals(8, BuildConfig.VERSION_CODE)
+        assertEquals("2.2-beta2", BuildConfig.VERSION_NAME)
+        assertEquals(9, BuildConfig.VERSION_CODE)
     }
 
     @Test

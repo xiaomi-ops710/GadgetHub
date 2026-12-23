@@ -168,6 +168,35 @@ object AppVersionComparator {
     }
 }
 
+enum class UpdateChannel(val label: String) {
+    STABLE("正式版"),
+    BETA("ベータ版");
+
+    val receivesBetaUpdates: Boolean
+        get() = this == BETA
+
+    companion object {
+        fun fromLegacyBetaFlag(receiveBetaUpdates: Boolean): UpdateChannel =
+            if (receiveBetaUpdates) BETA else STABLE
+    }
+}
+
+object UpdateChannelPolicy {
+    fun isRunningBetaVersion(currentVersionName: String): Boolean =
+        AppVersionComparator.isPrereleaseVersion(currentVersionName)
+
+    /**
+     * Returns true when the user is currently running a Beta/Pre-release APK
+     * while their selected update channel is set to STABLE (正式版).
+     * Android forbids in-place downgrade installation over a newer versionCode,
+     * so Settings displays clear guidance and a ZIP backup shortcut.
+     */
+    fun shouldShowBetaDowngradeGuidance(
+        currentVersionName: String,
+        selectedChannel: UpdateChannel,
+    ): Boolean = isRunningBetaVersion(currentVersionName) && selectedChannel == UpdateChannel.STABLE
+}
+
 /**
  * Checks the latest GitHub Release for [UPDATE_REPO] (supporting both Stable and Beta channels),
  * downloads the release APK into `cacheDir/updates/` with redirect following and size/header

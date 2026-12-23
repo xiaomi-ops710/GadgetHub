@@ -71,9 +71,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amiami.gadgethub.data.DeviceCategory
+import com.amiami.gadgethub.data.DeviceCompanionLinkEntity
 import com.amiami.gadgethub.data.DeviceEntity
 import com.amiami.gadgethub.data.DeviceOwnershipStatus
 import com.amiami.gadgethub.ui.DeviceListFilter
+import com.amiami.gadgethub.ui.components.CompanionStatusPill
 import com.amiami.gadgethub.ui.components.DeviceArtwork
 import com.amiami.gadgethub.ui.components.ExpressiveConnectedButtonGroup
 import com.amiami.gadgethub.ui.components.ExpressiveFilterChip
@@ -93,6 +95,7 @@ fun DevicesScreen(
     devices: List<DeviceEntity>,
     totalDeviceCount: Int = devices.size,
     comparedDeviceIds: Set<Long> = emptySet(),
+    companionLinksByDeviceId: Map<Long, DeviceCompanionLinkEntity> = emptyMap(),
     archivedCount: Int,
     selectedFilter: DeviceListFilter,
     selectedCategoryFilter: DeviceCategory? = null,
@@ -420,6 +423,7 @@ fun DevicesScreen(
                                 SwipeableDeviceRow(
                                     device = device,
                                     isInCompare = device.id in comparedDeviceIds,
+                                    companionLink = companionLinksByDeviceId[device.id],
                                     onClick = { onDeviceClick(device) },
                                     onEdit = { onEditDevice(device) },
                                     onSendToCompare = { onSendToCompare(device) },
@@ -448,6 +452,7 @@ fun DevicesScreen(
                                 SwipeableDeviceRow(
                                     device = device,
                                     isInCompare = device.id in comparedDeviceIds,
+                                    companionLink = companionLinksByDeviceId[device.id],
                                     onClick = { onDeviceClick(device) },
                                     onEdit = { onEditDevice(device) },
                                     onSendToCompare = { onSendToCompare(device) },
@@ -482,6 +487,7 @@ fun DevicesScreen(
 private fun SwipeableDeviceRow(
     device: DeviceEntity,
     isInCompare: Boolean,
+    companionLink: DeviceCompanionLinkEntity?,
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onSendToCompare: () -> Unit,
@@ -572,6 +578,7 @@ private fun SwipeableDeviceRow(
         MinimalDeviceListCard(
             device = device,
             isInCompare = isInCompare,
+            companionLink = companionLink,
             onClick = onClick,
             onEdit = onEdit,
             onSendToCompare = onSendToCompare,
@@ -583,6 +590,7 @@ private fun SwipeableDeviceRow(
 private fun MinimalDeviceListCard(
     device: DeviceEntity,
     isInCompare: Boolean,
+    companionLink: DeviceCompanionLinkEntity? = null,
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onSendToCompare: () -> Unit,
@@ -752,6 +760,11 @@ private fun MinimalDeviceListCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+
+                if (companionLink != null && (device.isEarphones || device.isSmartwatch)) {
+                    Spacer(Modifier.height(2.dp))
+                    CompanionStatusPill(link = companionLink)
                 }
             }
 

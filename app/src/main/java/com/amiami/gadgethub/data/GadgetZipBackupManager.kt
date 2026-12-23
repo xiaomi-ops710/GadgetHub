@@ -145,8 +145,10 @@ object GadgetZipBackupManager {
         chatThreads: List<Pair<AiChatThreadEntity, List<AiChatMessageEntity>>>,
         outputStream: OutputStream,
         exportedAtIso: String = formatIsoUtc(System.currentTimeMillis()),
+        onProgress: (phaseLabel: String, percent: Int) -> Unit = { _, _ -> },
     ): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
+            onProgress("バックアップデータを準備中…", 5)
             val deviceImageEntries = linkedMapOf<Long, String>()
             val imageFilesToWrite = linkedMapOf<String, File>()
             var imageCounter = 0
@@ -243,21 +245,32 @@ object GadgetZipBackupManager {
                 )
             }.toString(2)
 
+            onProgress("データを書き出し中…", 20)
+            val totalImages = imageFilesToWrite.size
             ZipOutputStream(outputStream).use { zos ->
                 writeStringZipEntry(zos, ENTRY_MANIFEST, manifestJson)
                 writeStringZipEntry(zos, ENTRY_DATA_JSON, dataJson)
                 if (chatThreads.isNotEmpty()) {
                     writeStringZipEntry(zos, ENTRY_CHAT_JSON, chatJsonRoot.toString(2))
                 }
+                var writtenImages = 0
                 imageFilesToWrite.forEach { (entryPath, file) ->
                     zos.putNextEntry(ZipEntry(entryPath))
                     FileInputStream(file).use { fis ->
                         fis.copyTo(zos, bufferSize = 16 * 1024)
                     }
                     zos.closeEntry()
+                    writtenImages++
+                    val pct = if (totalImages > 0) {
+                        20 + ((writtenImages * 75) / totalImages)
+                    } else {
+                        95
+                    }
+                    onProgress("画像を保存中（$writtenImages / $totalImages 枚）", pct.coerceIn(20, 95))
                 }
                 zos.finish()
             }
+            onProgress("ZIPアーカイブを完了しています…", 100)
             imageFilesToWrite.size
         }
     }
