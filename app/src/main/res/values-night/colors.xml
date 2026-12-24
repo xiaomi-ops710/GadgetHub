@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material 3 Expressive Widget Preview Palette (Dark) -->
+    <color name="widget_preview_surface">#FF161920</color>
+    <color name="widget_preview_surface_variant">#FF262B35</color>
+    <color name="widget_preview_primary">#FFA2C9FF</color>
+    <color name="widget_preview_primary_container">#FF004882</color>
+    <color name="widget_preview_on_primary_container">#FFD3E4FF</color>
+    <color name="widget_preview_secondary_container">#FF3B4858</color>
+    <color name="widget_preview_on_secondary_container">#FFD7E3F7</color>
+    <color name="widget_preview_on_surface">#FFE2E2E9</color>
+    <color name="widget_preview_on_surface_variant">#FFC3C6CF</color>
+</resources>

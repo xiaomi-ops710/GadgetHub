@@ -45,9 +45,9 @@ class V22Beta4FeaturesTest {
     @Test
     fun versionMetadata_isBumpedTo2_2Beta4AndOrdersCorrectly() {
         assertEquals("com.amiami.gadgethub", BuildConfig.APPLICATION_ID)
-        assertEquals("2.2-beta4", BuildConfig.VERSION_NAME)
-        assertEquals(11, BuildConfig.VERSION_CODE)
-        assertTrue(AppVersionComparator.isPrereleaseVersion(BuildConfig.VERSION_NAME))
+        assertEquals("2.2", BuildConfig.VERSION_NAME)
+        assertEquals(12, BuildConfig.VERSION_CODE)
+        assertFalse(AppVersionComparator.isPrereleaseVersion(BuildConfig.VERSION_NAME))
         assertTrue(AppVersionComparator.compare("2.2-beta3", "2.2-beta4") < 0)
         assertTrue(AppVersionComparator.compare("2.2-beta4", "2.2") < 0)
     }
@@ -401,11 +401,13 @@ class V22Beta4FeaturesTest {
         assertEquals("2.5 Pro", formatCompactGeminiModelLabel("models/gemini-2.5-pro", models))
 
         val betaLog = AboutChangelogCatalog.filterForChannel(UpdateChannel.BETA)
-        assertEquals("v2.2-beta4", betaLog.first().versionTag)
+        assertEquals("v2.2", betaLog.first().versionTag)
         assertTrue(betaLog.first().isLatest)
-        assertTrue(betaLog.first().isPrerelease)
+        assertFalse(betaLog.first().isPrerelease)
+        assertTrue(betaLog.any { it.versionTag == "v2.2-beta4" && it.isPrerelease })
 
         val stableLog = AboutChangelogCatalog.filterForChannel(UpdateChannel.STABLE)
+        assertEquals("v2.2", stableLog.first().versionTag)
         assertTrue(stableLog.none { it.versionTag == "v2.2-beta4" })
         assertNull(stableLog.firstOrNull { it.isPrerelease })
     }

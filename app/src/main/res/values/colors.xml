@@ -7,4 +7,15 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!-- Material 3 Expressive Widget Preview Palette (Light) -->
+    <color name="widget_preview_surface">#FFF3F6FC</color>
+    <color name="widget_preview_surface_variant">#FFE4E9F4</color>
+    <color name="widget_preview_primary">#FF1A60A5</color>
+    <color name="widget_preview_primary_container">#FFD3E4FF</color>
+    <color name="widget_preview_on_primary_container">#FF001C38</color>
+    <color name="widget_preview_secondary_container">#FFD7E3F7</color>
+    <color name="widget_preview_on_secondary_container">#FF101C2B</color>
+    <color name="widget_preview_on_surface">#FF191C20</color>
+    <color name="widget_preview_on_surface_variant">#FF43474E</color>
 </resources>

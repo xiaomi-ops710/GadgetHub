@@ -1,12 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:description="@string/widget_owned_smartphones_desc"
     android:minWidth="120dp"
     android:minHeight="120dp"
     android:minResizeWidth="120dp"
     android:minResizeHeight="120dp"
+    android:previewImage="@drawable/widget_preview_img_owned_smartphones"
+    android:previewLayout="@layout/widget_preview_owned_smartphones"
+    android:resizeMode="horizontal|vertical"
     android:targetCellWidth="4"
     android:targetCellHeight="3"
-    android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="1800000"
-    android:widgetCategory="home_screen" />
+    android:widgetCategory="home_screen"
+    tools:targetApi="s" />

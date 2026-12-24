@@ -257,7 +257,11 @@ fun SettingsScreen(
     }
 
     val predictiveBackModifier = rememberPredictiveBackModifier(
-        enabled = !showDetailStylePicker && !showAppUpdateSheet,
+        enabled = !showDetailStylePicker &&
+            !showAppUpdateSheet &&
+            pendingRestoreBundle == null &&
+            backupErrorMessage == null &&
+            !isBackupBusy,
         onBack = handleNavigateBack,
     )
 

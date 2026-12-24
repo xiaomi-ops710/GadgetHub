@@ -92,13 +92,16 @@ fun NewsScreen(
     onNotifyMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val predictiveBackModifier = rememberPredictiveBackModifier(onBack = onBack)
-
     val haptics = rememberAppHaptics()
     val listState = rememberLazyListState()
     var selectedArticle by remember { mutableStateOf<NewsArticleEntity?>(null) }
     var showBookmarksOnly by remember { mutableStateOf(false) }
     var showRssSourceSheet by remember { mutableStateOf(false) }
+
+    val predictiveBackModifier = rememberPredictiveBackModifier(
+        enabled = selectedArticle == null && !showRssSourceSheet,
+        onBack = onBack,
+    )
 
     val baseArticles = if (showBookmarksOnly) bookmarkedArticles else allArticles
 

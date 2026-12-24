@@ -111,8 +111,6 @@ fun OwnershipHistoryScreen(
     onOpenStatistics: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val predictiveBackModifier = rememberPredictiveBackModifier(onBack = onBack)
-
     val haptics = rememberAppHaptics()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
@@ -121,6 +119,11 @@ fun OwnershipHistoryScreen(
     var showAddChoiceSheet by remember { mutableStateOf(false) }
     var editorTarget by remember { mutableStateOf<OwnershipHistoryEntity?>(null) }
     var isEditorOpen by remember { mutableStateOf(false) }
+
+    val predictiveBackModifier = rememberPredictiveBackModifier(
+        enabled = !showAddChoiceSheet && !isEditorOpen,
+        onBack = onBack,
+    )
 
     val deviceById = remember(allDevices) { allDevices.associateBy { it.id } }
     val importableCount = remember(allDevices) {

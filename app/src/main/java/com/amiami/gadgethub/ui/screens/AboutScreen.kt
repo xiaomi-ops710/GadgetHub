@@ -135,6 +135,20 @@ data class ChangelogReleaseEntry(
 object AboutChangelogCatalog {
     val allEntries: List<ChangelogReleaseEntry> = listOf(
         ChangelogReleaseEntry(
+            versionTag = "v2.2",
+            title = "正式版リリース：AIチャット＆設定画面刷新・共有URL解析・通知＆Bluetooth連携・予測型戻る＆ウィジェットプレビュー対応",
+            isPrerelease = false,
+            highlights = listOf(
+                "予測型戻るジェスチャー（Android 14+）の描画をグラフィックスレイヤー専任＋オフスクリーン合成へ刷新し、スワイプ中の文字震えやモーダルシートとの二重アニメーションを根本解消",
+                "ホーム画面ウィジェット全3種（返却カウントダウン・ミニスペックカード・所持スマホ一覧）にライト／ダーク対応のプレビュー表示と自然な説明文を追加（Android 12+ previewLayout＆Android 7.0〜11 フォールバック両対応）",
+                "AIチャットをモデル・思考レベル（自動／軽量／標準／熟考）・Web検索のワンタップ切替、検索＆ピン留め対応の履歴ドロワー、スタータープロンプト付きのモダンUIへ刷新",
+                "設定画面をAndroid 16 / Pixel風の検索・カテゴリ別サブページ構成へ整理し、M3Eヒーローイラスト・通知一括マスタースイッチ・フルスクリーンアプリ更新画面を新設",
+                "ブラウザ等からの共有シート（ACTION_SEND）受信に対応し、日本語文字コード自動判別・構造化スペック抽出と全5カテゴリAI解析、検索上限時の1回自動フォールバックを実装",
+                "更新チャンネル2択UI（正式版 / ベータ版）・3種のローカル通知（アプリ更新／返却リマインダー／Bluetooth接続＆低バッテリー）・更新DL＆ZIPバックアップの進捗通知・クイック設定タイル3種を追加",
+                "イヤホン・スマートウォッチのBluetooth機器紐づけ＆接続ログ・電池残量キャッシュ、AndroidX AppFunctions 1.0.0 連携、Compose Material 3 1.5.0 コンポーネント採用、使用月数ピッカー修正＆個人情報伏せ字付きクラッシュレポートを追加",
+            ),
+        ),
+        ChangelogReleaseEntry(
             versionTag = "v2.2-beta4",
             title = "クラッシュレポート・URLスペック解析強化・AIチャット＆設定刷新・フルスクリーン更新画面",
             isPrerelease = true,

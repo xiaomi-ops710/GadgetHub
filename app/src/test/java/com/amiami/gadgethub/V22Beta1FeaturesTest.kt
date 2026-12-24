@@ -24,11 +24,12 @@ import org.robolectric.annotation.Config
 class V22Beta1FeaturesTest {
 
     @Test
-    fun versionMetadata_isV22BetaWithPrereleaseFlag() {
+    fun versionMetadata_isV22StableWithPrereleaseDetection() {
         assertEquals("com.amiami.gadgethub", BuildConfig.APPLICATION_ID)
-        assertEquals("2.2-beta4", BuildConfig.VERSION_NAME)
-        assertEquals(11, BuildConfig.VERSION_CODE)
-        assertTrue(AppVersionComparator.isPrereleaseVersion(BuildConfig.VERSION_NAME))
+        assertEquals("2.2", BuildConfig.VERSION_NAME)
+        assertEquals(12, BuildConfig.VERSION_CODE)
+        assertFalse(AppVersionComparator.isPrereleaseVersion(BuildConfig.VERSION_NAME))
+        assertTrue(AppVersionComparator.isPrereleaseVersion("2.2-beta1"))
         assertFalse(AppVersionComparator.isPrereleaseVersion("2.2"))
         assertFalse(AppVersionComparator.isPrereleaseVersion("v2.1.0"))
         assertTrue(AppVersionComparator.isPrereleaseVersion("v2.2-rc1"))

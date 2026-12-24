@@ -41,8 +41,8 @@ class V20FinalReleaseTest {
 
     @Test
     fun versionMetadata_isBumpedToCurrentRelease() {
-        assertEquals("2.2-beta4", BuildConfig.VERSION_NAME)
-        assertEquals(11, BuildConfig.VERSION_CODE)
+        assertEquals("2.2", BuildConfig.VERSION_NAME)
+        assertEquals(12, BuildConfig.VERSION_CODE)
     }
 
     @Test

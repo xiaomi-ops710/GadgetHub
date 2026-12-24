@@ -211,7 +211,21 @@ fun DeviceDetailScreen(
         }
     }
 
-    val predictiveBackModifier = rememberPredictiveBackModifier(onBack = onBack)
+    val hasOpenOverlay = showDeleteDialog ||
+        splitMenuExpanded ||
+        showArtworkActionSheet ||
+        showImagePicker ||
+        showIllustrationBuilder ||
+        showStylePicker ||
+        showStatusPicker ||
+        showColorOsHeroBgSheet ||
+        showExportSheet ||
+        showBluetoothLinkSheet ||
+        cutoutSourceBitmap != null
+    val predictiveBackModifier = rememberPredictiveBackModifier(
+        enabled = !hasOpenOverlay,
+        onBack = onBack,
+    )
 
     val costSummary = remember(device) {
         EffectiveCostCalculator.calculate(device)
