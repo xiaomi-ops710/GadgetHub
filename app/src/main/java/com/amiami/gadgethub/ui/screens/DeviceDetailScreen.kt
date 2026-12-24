@@ -65,6 +65,7 @@ import com.amiami.gadgethub.data.DeviceEntity
 import com.amiami.gadgethub.data.DeviceOwnershipStatus
 import com.amiami.gadgethub.ui.components.BluetoothLinkPickerSheet
 import com.amiami.gadgethub.ui.components.ColorOsHeroBackgroundSheet
+import com.amiami.gadgethub.ui.components.CompanionLinkStatusRow
 import com.amiami.gadgethub.ui.components.CompanionStatusPill
 import com.amiami.gadgethub.ui.components.DetailCircleEditButton
 import com.amiami.gadgethub.ui.components.DeviceArtwork
@@ -141,6 +142,7 @@ fun DeviceDetailScreen(
     colorOsHeroBgPath: String = "",
     colorOsHeroBgScrimAlpha: Float = 0.34f,
     companionLink: DeviceCompanionLinkEntity? = null,
+    allCompanionLinks: Map<Long, DeviceCompanionLinkEntity> = emptyMap(),
     aiEnabled: Boolean = true,
     hasGeminiApiKey: Boolean = false,
     aiCompletedDeviceIds: Set<Long> = emptySet(),
@@ -454,56 +456,41 @@ fun DeviceDetailScreen(
                                 }
                                 if (supportsBluetoothCompanion) {
                                     Spacer(Modifier.height(4.dp))
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        if (companionLink != null) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .clickable {
-                                                        haptics.selectionTick()
-                                                        showBluetoothLinkSheet = true
-                                                    }
-                                                    .testTag("detail_bluetooth_status_button"),
-                                            ) {
-                                                CompanionStatusPill(
-                                                    link = companionLink,
-                                                    showConnectionCount = true,
-                                                )
-                                            }
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = if (companionLink?.isConnected == true) {
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
                                         } else {
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                onClick = {
-                                                    haptics.selectionTick()
-                                                    showBluetoothLinkSheet = true
-                                                },
-                                                modifier = Modifier.testTag("detail_bluetooth_link_button"),
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                                ) {
-                                                    Icon(
-                                                        imageVector = AppIcons.Bluetooth,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.size(14.dp),
-                                                    )
-                                                    Text(
-                                                        text = "Bluetooth 機器を紐づける",
-                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontWeight = FontWeight.Medium,
-                                                        ),
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
-                                                }
-                                            }
-                                        }
+                                            MaterialTheme.colorScheme.surfaceContainerHigh
+                                        },
+                                        onClick = {
+                                            haptics.selectionTick()
+                                            showBluetoothLinkSheet = true
+                                        },
+                                        modifier = Modifier.testTag(
+                                            if (companionLink != null) {
+                                                "detail_bluetooth_status_button"
+                                            } else {
+                                                "detail_bluetooth_link_button"
+                                            },
+                                        ),
+                                    ) {
+                                        CompanionLinkStatusRow(
+                                            link = companionLink,
+                                            textColor = if (companionLink?.isConnected == true) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
+                                            secondaryColor = if (companionLink?.isConnected == true) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            accentColor = MaterialTheme.colorScheme.primary,
+                                            showConnectionCount = true,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        )
                                     }
                                 }
                             }
@@ -1334,6 +1321,7 @@ fun DeviceDetailScreen(
         BluetoothLinkPickerSheet(
             deviceName = device.name,
             currentLink = companionLink,
+            allCompanionLinks = allCompanionLinks,
             onLinkSelected = onLinkBluetoothDevice,
             onUnlink = onUnlinkBluetoothDevice,
             onDismiss = { showBluetoothLinkSheet = false },

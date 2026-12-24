@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
@@ -66,6 +67,7 @@ import com.amiami.gadgethub.data.DeviceCategory
 import com.amiami.gadgethub.data.DeviceEntity
 import com.amiami.gadgethub.data.DeviceOwnershipStatus
 import com.amiami.gadgethub.ui.components.AddDeviceFabMenu
+import com.amiami.gadgethub.ui.components.CrashReportDialog
 import com.amiami.gadgethub.ui.components.ExpressiveLoadingBox
 import com.amiami.gadgethub.ui.components.FloatingFabButtonSize
 import com.amiami.gadgethub.ui.components.FloatingNavBarBottomGap
@@ -78,6 +80,7 @@ import com.amiami.gadgethub.ui.icons.AppIcons
 import com.amiami.gadgethub.ui.screens.AboutScreen
 import com.amiami.gadgethub.ui.screens.AiChatScreen
 import com.amiami.gadgethub.ui.screens.AiQuickAddSheet
+import com.amiami.gadgethub.ui.screens.AppUpdateScreen
 import com.amiami.gadgethub.ui.screens.CompareScreen
 import com.amiami.gadgethub.ui.screens.DeviceDetailScreen
 import com.amiami.gadgethub.ui.screens.DeviceEditorSheet
@@ -86,14 +89,18 @@ import com.amiami.gadgethub.ui.screens.HomeScreen
 import com.amiami.gadgethub.ui.screens.NewsScreen
 import com.amiami.gadgethub.ui.screens.OwnershipHistoryScreen
 import com.amiami.gadgethub.ui.screens.SettingsScreen
+import com.amiami.gadgethub.ui.screens.SettingsSubPage
 import com.amiami.gadgethub.ui.screens.SharedGadgetImportSheet
 import com.amiami.gadgethub.ui.screens.StatisticsScreen
+import com.amiami.gadgethub.util.CrashReportRecord
+import com.amiami.gadgethub.util.CrashReportStore
 import kotlinx.coroutines.launch
 
 private sealed interface ActiveSurfaceRoute {
     data object MainTabs : ActiveSurfaceRoute
     data class DeviceDetail(val device: DeviceEntity) : ActiveSurfaceRoute
     data object Settings : ActiveSurfaceRoute
+    data object AppUpdate : ActiveSurfaceRoute
     data object About : ActiveSurfaceRoute
     data object History : ActiveSurfaceRoute
     data object News : ActiveSurfaceRoute
@@ -112,9 +119,11 @@ fun GadgetHubApp(
     val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
     val density = LocalDensity.current
     val haptics = rememberAppHaptics()
 
+    var pendingCrashReport by remember { mutableStateOf<CrashReportRecord?>(null) }
     var showReturnDateDialog by remember { mutableStateOf(false) }
     var showAiQuickAddSheet by remember { mutableStateOf(false) }
     var showDeviceEditor by remember { mutableStateOf(false) }
@@ -125,6 +134,12 @@ fun GadgetHubApp(
     var fabMenuExpanded by remember { mutableStateOf(false) }
     var measuredCapsuleWidth by remember { mutableStateOf(216.dp) }
     var autoOpenUpdateSheetTrigger by remember { mutableStateOf(0L) }
+    var requestedSettingsSubPage by remember { mutableStateOf<SettingsSubPage?>(null) }
+    var requestedSettingsSubPageTrigger by remember { mutableStateOf(0L) }
+
+    LaunchedEffect(Unit) {
+        pendingCrashReport = CrashReportStore.loadPending(context)
+    }
 
     LaunchedEffect(uiState.selectedTab, uiState.detailDevice, uiState.dedicatedRoute) {
         fabMenuExpanded = false
@@ -205,6 +220,7 @@ fun GadgetHubApp(
 
     val activeRoute: ActiveSurfaceRoute = when {
         uiState.dedicatedRoute == DedicatedRoute.SETTINGS -> ActiveSurfaceRoute.Settings
+        uiState.dedicatedRoute == DedicatedRoute.APP_UPDATE -> ActiveSurfaceRoute.AppUpdate
         uiState.dedicatedRoute == DedicatedRoute.ABOUT -> ActiveSurfaceRoute.About
         uiState.dedicatedRoute == DedicatedRoute.HISTORY -> ActiveSurfaceRoute.History
         uiState.dedicatedRoute == DedicatedRoute.NEWS -> ActiveSurfaceRoute.News
@@ -240,6 +256,7 @@ fun GadgetHubApp(
                             is ActiveSurfaceRoute.MainTabs -> "main_tabs"
                             is ActiveSurfaceRoute.DeviceDetail -> "detail_${route.device.id}"
                             is ActiveSurfaceRoute.Settings -> "settings"
+                            is ActiveSurfaceRoute.AppUpdate -> "app_update"
                             is ActiveSurfaceRoute.About -> "about"
                             is ActiveSurfaceRoute.History -> "history"
                             is ActiveSurfaceRoute.News -> "news"
@@ -250,10 +267,12 @@ fun GadgetHubApp(
                     transitionSpec = {
                         val enteringSecondary =
                             (targetState !is ActiveSurfaceRoute.MainTabs && initialState is ActiveSurfaceRoute.MainTabs) ||
-                                (targetState is ActiveSurfaceRoute.About && initialState is ActiveSurfaceRoute.Settings)
+                                ((targetState is ActiveSurfaceRoute.About || targetState is ActiveSurfaceRoute.AppUpdate) &&
+                                    initialState is ActiveSurfaceRoute.Settings)
                         val returningToMain =
                             (targetState is ActiveSurfaceRoute.MainTabs && initialState !is ActiveSurfaceRoute.MainTabs) ||
-                                (targetState is ActiveSurfaceRoute.Settings && initialState is ActiveSurfaceRoute.About)
+                                (targetState is ActiveSurfaceRoute.Settings &&
+                                    (initialState is ActiveSurfaceRoute.About || initialState is ActiveSurfaceRoute.AppUpdate))
                         when {
                             enteringSecondary -> {
                                 (slideInHorizontally(motionScheme.defaultSpatialSpec()) { it / 6 } +
@@ -292,7 +311,12 @@ fun GadgetHubApp(
                                 geminiConnectionTest = uiState.geminiConnectionTest,
                                 isTestingGeminiConnection = uiState.isTestingGeminiConnection,
                                 isRefreshingNews = uiState.isRefreshingNews,
-                                onBack = viewModel::closeSettings,
+                                initialSubPage = requestedSettingsSubPage,
+                                initialSubPageTrigger = requestedSettingsSubPageTrigger,
+                                onBack = {
+                                    requestedSettingsSubPage = null
+                                    viewModel.closeSettings()
+                                },
                                 onToggleDynamicColor = viewModel::setDynamicColorEnabled,
                                 onSelectAccentPreset = viewModel::setAccentPreset,
                                 onSelectThemeMode = viewModel::setThemeMode,
@@ -305,6 +329,7 @@ fun GadgetHubApp(
                                 onSaveGeminiApiKey = viewModel::saveGeminiApiKey,
                                 onClearGeminiApiKey = viewModel::clearGeminiApiKey,
                                 onSetGeminiModelId = viewModel::setGeminiModelId,
+                                onSelectGeminiThinkingLevel = viewModel::setGeminiThinkingLevel,
                                 onToggleGeminiGrounding = viewModel::setGeminiGroundingEnabled,
                                 onToggleAiAutoFallbackPersist = viewModel::setAiAutoFallbackPersistModel,
                                 onFetchGeminiModels = viewModel::fetchAvailableGeminiModels,
@@ -322,9 +347,11 @@ fun GadgetHubApp(
                                 onToggleShowReturnCountdown = viewModel::setShowReturnCountdown,
                                 onOpenReturnDateEditor = { showReturnDateDialog = true },
                                 onOpenAbout = viewModel::openAbout,
+                                onOpenAppUpdateScreen = viewModel::openAppUpdate,
                                 appUpdateState = appUpdateState,
                                 autoOpenAppUpdateSheetTrigger = autoOpenUpdateSheetTrigger,
                                 onSelectUpdateChannel = viewModel::setUpdateChannel,
+                                onToggleNotificationsMaster = viewModel::setNotificationsMasterEnabled,
                                 onToggleNotifyAppUpdates = viewModel::setNotifyAppUpdates,
                                 onToggleNotifyReturnReminders = viewModel::setNotifyReturnReminders,
                                 onToggleNotifyDeviceConnection = viewModel::setNotifyDeviceConnection,
@@ -339,6 +366,27 @@ fun GadgetHubApp(
                                 onExportFullBackupZip = viewModel::exportFullBackupZip,
                                 onRestoreBackup = viewModel::restoreBackup,
                                 onRestoreBackupBundle = viewModel::restoreBackupBundle,
+                                onNotifyMessage = viewModel::showPlainMessage,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+
+                        is ActiveSurfaceRoute.AppUpdate -> {
+                            AppUpdateScreen(
+                                state = appUpdateState,
+                                selectedChannel = uiState.settings.updateChannel,
+                                autoCheckTrigger = autoOpenUpdateSheetTrigger,
+                                onBack = viewModel::closeAppUpdate,
+                                onSelectChannel = viewModel::setUpdateChannel,
+                                onCheckUpdate = { viewModel.checkForAppUpdate(silent = false, forceRecheck = true) },
+                                onCancelDownload = viewModel::cancelAppUpdateCheck,
+                                onInstallNow = { viewModel.installDownloadedApk() },
+                                onResumePermissionCheck = { viewModel.onResumeCheckInstallPermission() },
+                                onJumpToZipBackup = {
+                                    requestedSettingsSubPage = SettingsSubPage.DATA_BACKUP
+                                    requestedSettingsSubPageTrigger++
+                                    viewModel.closeAppUpdate()
+                                },
                                 onNotifyMessage = viewModel::showPlainMessage,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -400,13 +448,27 @@ fun GadgetHubApp(
                                 chatState = aiChatState,
                                 hasGeminiApiKey = uiState.hasGeminiApiKey,
                                 useGrounding = uiState.settings.geminiGroundingEnabled,
+                                currentModelId = uiState.settings.geminiModelId,
+                                availableModels = uiState.availableGeminiModels,
+                                thinkingLevel = uiState.settings.geminiThinkingLevel,
+                                pinnedThreadIds = uiState.settings.pinnedAiChatThreadIds,
+                                isLoadingModels = uiState.isLoadingGeminiModels,
                                 ownedDeviceCount = uiState.allDevices.count { !it.isArchived },
                                 onBack = viewModel::closeDedicatedRoute,
-                                onOpenSettings = viewModel::openSettings,
+                                onOpenSettings = {
+                                    requestedSettingsSubPage = SettingsSubPage.AI
+                                    requestedSettingsSubPageTrigger++
+                                    viewModel.openSettings()
+                                },
                                 onSelectThread = viewModel::selectAiChatThread,
                                 onStartNewChat = viewModel::startNewAiChat,
                                 onDeleteThread = viewModel::deleteAiChatThread,
+                                onTogglePinThread = viewModel::togglePinnedAiChatThread,
                                 onToggleOwnedDevicesContext = viewModel::toggleAiChatOwnedDevicesContext,
+                                onSelectModel = viewModel::setGeminiModelId,
+                                onSelectThinkingLevel = viewModel::setGeminiThinkingLevel,
+                                onToggleGrounding = viewModel::setGeminiGroundingEnabled,
+                                onFetchModels = viewModel::fetchAvailableGeminiModels,
                                 onSendMessage = viewModel::sendAiChatMessage,
                                 onRegenerateLast = viewModel::regenerateLastAiChatReply,
                                 onCancelGeneration = viewModel::cancelAiChatGeneration,
@@ -436,6 +498,7 @@ fun GadgetHubApp(
                                 colorOsHeroBgPath = uiState.settings.colorOsHeroBgPath,
                                 colorOsHeroBgScrimAlpha = uiState.settings.colorOsHeroBgScrimAlpha,
                                 companionLink = uiState.companionLinksByDeviceId[route.device.id],
+                                allCompanionLinks = uiState.companionLinksByDeviceId,
                                 aiEnabled = uiState.settings.aiEnabled,
                                 hasGeminiApiKey = uiState.hasGeminiApiKey,
                                 aiCompletedDeviceIds = uiState.settings.aiCompletedDeviceIds,
@@ -819,12 +882,13 @@ fun GadgetHubApp(
             aiEnabled = uiState.settings.aiEnabled,
             hasGeminiApiKey = uiState.hasGeminiApiKey,
             geminiGroundingEnabled = uiState.settings.geminiGroundingEnabled,
-            onFetchAiSpecDraft = { name, cat, hint, overrideGrounding, onStage, onComplete ->
+            onFetchAiSpecDraft = { name, cat, hint, pageContextText, overrideGrounding, onStage, onComplete ->
                 viewModel.fetchAiSpecDraftWithHints(
                     deviceName = name,
                     targetCategory = cat,
                     variantHint = hint,
                     existingConstraints = "",
+                    pageContextText = pageContextText,
                     overrideUseGrounding = overrideGrounding,
                     onStage = onStage,
                     onComplete = onComplete,
@@ -951,6 +1015,34 @@ fun GadgetHubApp(
                 viewModel.cancelEditorAiFetch()
                 viewModel.saveDevice(device)
                 showDeviceEditor = false
+            },
+        )
+    }
+
+    pendingCrashReport?.let { crashRecord ->
+        CrashReportDialog(
+            record = crashRecord,
+            onCopyReport = {
+                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                val reportText = CrashReportStore.buildPlainTextReport(crashRecord)
+                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("GadgetHub Crash Report", reportText))
+                viewModel.showPlainMessage("クラッシュログをコピーしました")
+            },
+            onOpenGitHubIssue = {
+                val url = CrashReportStore.buildGitHubIssueUrl(crashRecord)
+                runCatching {
+                    val intent = android.content.Intent(
+                        android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse(url),
+                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(intent)
+                }.onFailure {
+                    viewModel.showPlainMessage("ブラウザを起動できませんでした")
+                }
+            },
+            onDismissAndClear = {
+                CrashReportStore.clearPending(context)
+                pendingCrashReport = null
             },
         )
     }

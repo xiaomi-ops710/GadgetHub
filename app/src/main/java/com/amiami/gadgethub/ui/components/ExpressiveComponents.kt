@@ -25,20 +25,26 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilledTonalToggleButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ScrollField
-import androidx.compose.material3.ScrollFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SplitButtonDefaults
@@ -47,14 +53,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberScrollFieldState
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -297,9 +307,41 @@ fun ExpressiveFilterChip(
 }
 
 /**
- * Material 3 (1.5.0) [ScrollField] numeric/option wheel picker with built-in selection haptics.
+ * Pure, unit-testable helper for usage months wheel selection bounds and parsing.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+object UsageMonthsPickerHelper {
+    const val MAX_MONTHS = 60
+
+    fun buildOptions(maxMonths: Int = MAX_MONTHS): List<String> {
+        val safeMax = maxMonths.coerceAtLeast(1)
+        return buildList(safeMax + 1) {
+            add("自動")
+            for (m in 1..safeMax) {
+                add("${m}か月")
+            }
+        }
+    }
+
+    fun parseIndex(rawText: String, maxMonths: Int = MAX_MONTHS): Int {
+        val safeMax = maxMonths.coerceAtLeast(1)
+        val trimmed = rawText.trim()
+        if (trimmed.isEmpty()) return 0
+        val parsed = trimmed.toIntOrNull() ?: return 0
+        return parsed.coerceIn(0, safeMax)
+    }
+
+    fun indexToText(index: Int, maxMonths: Int = MAX_MONTHS): String {
+        val safeMax = maxMonths.coerceAtLeast(1)
+        val clamped = index.coerceIn(0, safeMax)
+        return if (clamped <= 0) "" else clamped.toString()
+    }
+}
+
+/**
+ * Crash-proof Material 3 Expressive bounded snap-wheel picker with accessible `-`/`+` steppers.
+ * Uses a strictly bounded [LazyColumn] height (`156.dp`) so it never throws unbounded/0-height
+ * constraint crashes inside scrollable [ModalBottomSheet] + [AnimatedVisibility] containers.
+ */
 @Composable
 fun ExpressiveScrollField(
     label: String,
@@ -310,62 +352,162 @@ fun ExpressiveScrollField(
     enabled: Boolean = true,
 ) {
     if (options.isEmpty()) return
-    val clampedInitial = selectedIndex.coerceIn(0, options.lastIndex)
+    val clampedIndex = selectedIndex.coerceIn(0, options.lastIndex)
     val haptics = rememberAppHaptics()
-    val scrollFieldState = rememberScrollFieldState(
-        itemCount = options.size,
-        index = clampedInitial,
-    )
+    val coroutineScope = rememberCoroutineScope()
+    val itemHeight = 44.dp
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = clampedIndex)
+    val snapFling = rememberSnapFlingBehavior(lazyListState = listState)
 
-    LaunchedEffect(selectedIndex, options.size) {
-        val target = selectedIndex.coerceIn(0, options.lastIndex)
-        if (scrollFieldState.selectedOption != target && !scrollFieldState.isScrollInProgress) {
-            scrollFieldState.scrollToOption(target)
+    LaunchedEffect(clampedIndex, options.size) {
+        if (!listState.isScrollInProgress && listState.firstVisibleItemIndex != clampedIndex) {
+            listState.scrollToItem(clampedIndex)
         }
     }
 
-    LaunchedEffect(scrollFieldState.selectedOption) {
-        val current = scrollFieldState.selectedOption.coerceIn(0, options.lastIndex)
-        if (current != selectedIndex) {
-            haptics.selectionTick()
-            onSelectedIndexChange(current)
-        }
+    LaunchedEffect(listState, options.size, enabled) {
+        snapshotFlow { listState.isScrollInProgress }
+            .distinctUntilChanged()
+            .filter { !it }
+            .collect {
+                if (!enabled) return@collect
+                val layoutInfo = listState.layoutInfo
+                val centerY = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
+                val centeredItem = layoutInfo.visibleItemsInfo.minByOrNull { item ->
+                    kotlin.math.abs((item.offset + item.size / 2) - centerY)
+                }
+                val resolved = (centeredItem?.index ?: listState.firstVisibleItemIndex)
+                    .coerceIn(0, options.lastIndex)
+                if (resolved != selectedIndex.coerceIn(0, options.lastIndex)) {
+                    haptics.selectionTick()
+                    onSelectedIndexChange(resolved)
+                }
+            }
     }
 
-    ScrollField(
-        state = scrollFieldState,
-        contentDescription = label,
-        enabled = enabled,
-        colors = ScrollFieldDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            selectedContentColor = MaterialTheme.colorScheme.primary,
-        ),
-        fieldAccessibilityDescription = { index: Int ->
-            options.getOrElse(index) { index.toString() }
-        },
-        modifier = modifier,
-    ) { optionIndex, isSelected, isEnabled ->
-        val textColor = when {
-            !isEnabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-            isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
-            else -> MaterialTheme.colorScheme.onSurfaceVariant
-        }
-        Box(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.Center,
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = options.getOrElse(optionIndex) { optionIndex.toString() },
-                style = if (isSelected) {
-                    MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                } else {
-                    MaterialTheme.typography.bodyMedium
+            FilledTonalIconButton(
+                onClick = {
+                    val next = (clampedIndex - 1).coerceAtLeast(0)
+                    if (next != clampedIndex) {
+                        haptics.selectionTick()
+                        onSelectedIndexChange(next)
+                        coroutineScope.launch { listState.animateScrollToItem(next) }
+                    }
                 },
-                color = textColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+                enabled = enabled && clampedIndex > 0,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                modifier = Modifier.testTag("scroll_field_decrement"),
+            ) {
+                Icon(
+                    imageVector = AppIcons.Remove,
+                    contentDescription = "${label}を1つ減らす",
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(156.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                // Center highlight pill behind active option
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(itemHeight)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)),
+                )
+
+                LazyColumn(
+                    state = listState,
+                    flingBehavior = snapFling,
+                    userScrollEnabled = enabled,
+                    contentPadding = PaddingValues(vertical = 56.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    itemsIndexed(
+                        items = options,
+                        key = { idx, _ -> idx },
+                    ) { index, text ->
+                        val isSelected = index == clampedIndex
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(itemHeight)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(enabled = enabled) {
+                                    if (index != clampedIndex) {
+                                        haptics.selectionTick()
+                                        onSelectedIndexChange(index)
+                                    }
+                                    coroutineScope.launch { listState.animateScrollToItem(index) }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = text,
+                                style = if (isSelected) {
+                                    MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum",
+                                    )
+                                } else {
+                                    MaterialTheme.typography.bodyMedium.copy(
+                                        fontFeatureSettings = "tnum",
+                                    )
+                                },
+                                color = when {
+                                    !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                    isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            FilledTonalIconButton(
+                onClick = {
+                    val next = (clampedIndex + 1).coerceAtMost(options.lastIndex)
+                    if (next != clampedIndex) {
+                        haptics.selectionTick()
+                        onSelectedIndexChange(next)
+                        coroutineScope.launch { listState.animateScrollToItem(next) }
+                    }
+                },
+                enabled = enabled && clampedIndex < options.lastIndex,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                modifier = Modifier.testTag("scroll_field_increment"),
+            ) {
+                Icon(
+                    imageVector = AppIcons.Add,
+                    contentDescription = "${label}を1つ増やす",
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }

@@ -27,8 +27,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -38,18 +36,17 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -69,7 +66,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -79,7 +75,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -89,7 +84,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -105,27 +99,52 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amiami.gadgethub.data.AiChatMessageEntity
 import com.amiami.gadgethub.data.AiChatSourceLink
-import com.amiami.gadgethub.data.AiChatThreadEntity
+import com.amiami.gadgethub.data.GeminiModelOption
+import com.amiami.gadgethub.data.GeminiModelPolicy
+import com.amiami.gadgethub.data.GeminiThinkingLevel
 import com.amiami.gadgethub.ui.AiChatUiState
 import com.amiami.gadgethub.ui.components.AiChatAtmosphereBackground
 import com.amiami.gadgethub.ui.components.AiChatMarkdownContent
 import com.amiami.gadgethub.ui.components.ChatMessageImageRow
 import com.amiami.gadgethub.ui.components.CollapsibleThoughtSection
 import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
-import com.amiami.gadgethub.ui.components.rememberPredictiveBackModifier
 import com.amiami.gadgethub.ui.components.GeminiThinkingDots
 import com.amiami.gadgethub.ui.components.LocalNeuralGlowEnabled
 import com.amiami.gadgethub.ui.components.expressivePressScale
 import com.amiami.gadgethub.ui.components.neuralGlowBorder
+import com.amiami.gadgethub.ui.components.rememberPredictiveBackModifier
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
 import com.amiami.gadgethub.ui.theme.LocalIsDarkTheme
 import com.amiami.gadgethub.util.AiChatImageHelper
 import com.amiami.gadgethub.util.PendingChatImage
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val MAX_PENDING_IMAGES = 3
+
+private data class AiStarterPrompt(
+    val label: String,
+    val prompt: String,
+)
+
+private val AI_CHAT_STARTER_PROMPTS = listOf(
+    AiStarterPrompt(
+        label = "手持ち端末を比較",
+        prompt = "登録している手持ち端末の強みと使い分けをわかりやすく整理して教えてください。",
+    ),
+    AiStarterPrompt(
+        label = "FeliCa・バンド差を確認",
+        prompt = "最近のハイエンドスマホで日本版と海外版のFeliCa・対応バンドの違いを教えてください。",
+    ),
+    AiStarterPrompt(
+        label = "おすすめイヤホン相談",
+        prompt = "通勤・作業向けにノイキャンと装着感のバランスが良い完全ワイヤレスイヤホンを3機種提案して。",
+    ),
+    AiStarterPrompt(
+        label = "買い替えタイミング相談",
+        prompt = "スマホやスマートウォッチを買い替えるべきサインと、下取り・売却前に確認すべきポイントを教えて。",
+    ),
+)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -134,12 +153,22 @@ fun AiChatScreen(
     hasGeminiApiKey: Boolean,
     ownedDeviceCount: Int,
     useGrounding: Boolean = false,
+    currentModelId: String = GeminiModelPolicy.DEFAULT_FALLBACK_MODEL_ID,
+    availableModels: List<GeminiModelOption> = emptyList(),
+    thinkingLevel: GeminiThinkingLevel = GeminiThinkingLevel.AUTO,
+    pinnedThreadIds: Set<Long> = emptySet(),
+    isLoadingModels: Boolean = false,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectThread: (Long) -> Unit,
     onStartNewChat: () -> Unit,
     onDeleteThread: (Long) -> Unit,
+    onTogglePinThread: (Long) -> Unit = {},
     onToggleOwnedDevicesContext: (Boolean) -> Unit,
+    onSelectModel: (String) -> Unit = {},
+    onSelectThinkingLevel: (GeminiThinkingLevel) -> Unit = {},
+    onToggleGrounding: (Boolean) -> Unit = {},
+    onFetchModels: () -> Unit = {},
     onSendMessage: (String, List<PendingChatImage>) -> Unit,
     onRegenerateLast: () -> Unit,
     onCancelGeneration: () -> Unit,
@@ -158,9 +187,13 @@ fun AiChatScreen(
     var inputText by remember { mutableStateOf("") }
     var pendingImages by remember { mutableStateOf<List<PendingChatImage>>(emptyList()) }
     var isInputFocused by remember { mutableStateOf(false) }
+    var showModelSheet by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     val isEmptyState = chatState.messages.isEmpty() && !chatState.isGenerating
+    val compactModelLabel = remember(currentModelId, availableModels) {
+        formatCompactGeminiModelLabel(currentModelId, availableModels)
+    }
 
     // Ensure any active network request is cleanly stopped if the screen leaves composition
     DisposableEffect(Unit) {
@@ -171,7 +204,7 @@ fun AiChatScreen(
         coroutineScope.launch { drawerState.close() }
     }
     val predictiveBackModifier = rememberPredictiveBackModifier(
-        enabled = !drawerState.isOpen,
+        enabled = !drawerState.isOpen && !showModelSheet,
         onBack = {
             onCancelGeneration()
             onBack()
@@ -246,9 +279,8 @@ fun AiChatScreen(
         }
     }
 
-    val submitMessage: () -> Unit = {
-        val text = inputText.trim()
-        val images = pendingImages
+    val submitTextAndImages: (String, List<PendingChatImage>) -> Unit = { raw, images ->
+        val text = raw.trim()
         if (!chatState.isGenerating && (text.isNotEmpty() || images.isNotEmpty())) {
             if (!hasGeminiApiKey) {
                 onNotifyMessage("設定画面でGemini APIキーを入力してください")
@@ -270,13 +302,17 @@ fun AiChatScreen(
         drawerContent = {
             AiChatHistoryDrawerSheet(
                 threads = chatState.threads,
+                pinnedThreadIds = pinnedThreadIds,
                 activeThreadId = chatState.activeThreadId,
-                isDark = isDark,
                 onClose = { coroutineScope.launch { drawerState.close() } },
                 onSelectThread = { id ->
                     haptics.selectionTick()
                     onSelectThread(id)
                     coroutineScope.launch { drawerState.close() }
+                },
+                onTogglePinThread = { id ->
+                    haptics.selectionTick()
+                    onTogglePinThread(id)
                 },
                 onDeleteThread = { id ->
                     haptics.selectionTick()
@@ -286,6 +322,11 @@ fun AiChatScreen(
                     haptics.selectionTick()
                     onStartNewChat()
                     coroutineScope.launch { drawerState.close() }
+                },
+                onOpenSettings = {
+                    haptics.selectionTick()
+                    coroutineScope.launch { drawerState.close() }
+                    onOpenSettings()
                 },
             )
         },
@@ -307,9 +348,11 @@ fun AiChatScreen(
             Column(
                 modifier = Modifier.fillMaxSize(),
             ) {
-                // Minimal Gemini-style top bar: Back + 2-line Menu on left; optional New Chat only when messages exist
+                // Gemini-style top bar: Back + 2-line Menu | Model & Thinking pill | New Chat
                 AiChatTopBar(
-                    isDark = isDark,
+                    compactModelLabel = compactModelLabel,
+                    thinkingLevel = thinkingLevel,
+                    useGrounding = useGrounding,
                     showNewChatAction = !isEmptyState,
                     onBack = {
                         haptics.selectionTick()
@@ -320,6 +363,11 @@ fun AiChatScreen(
                         haptics.selectionTick()
                         keyboardController?.hide()
                         coroutineScope.launch { drawerState.open() }
+                    },
+                    onOpenModelSheet = {
+                        haptics.selectionTick()
+                        keyboardController?.hide()
+                        showModelSheet = true
                     },
                     onNewChat = {
                         haptics.selectionTick()
@@ -335,9 +383,16 @@ fun AiChatScreen(
                 ) {
                     if (isEmptyState) {
                         AiChatEmptyHero(
-                            isDark = isDark,
                             hasGeminiApiKey = hasGeminiApiKey,
                             onOpenSettings = onOpenSettings,
+                            onSelectStarterPrompt = { prompt ->
+                                if (hasGeminiApiKey) {
+                                    submitTextAndImages(prompt, emptyList())
+                                } else {
+                                    inputText = prompt
+                                    onNotifyMessage("設定画面でGemini APIキーを入力してください")
+                                }
+                            },
                             modifier = Modifier.align(Alignment.Center),
                         )
                     } else {
@@ -362,10 +417,7 @@ fun AiChatScreen(
                                 key = { it.id },
                             ) { message ->
                                 if (message.isUser) {
-                                    UserMessageItem(
-                                        message = message,
-                                        isDark = isDark,
-                                    )
+                                    UserMessageItem(message = message)
                                 } else {
                                     ModelMessageItem(
                                         message = message,
@@ -397,11 +449,11 @@ fun AiChatScreen(
                             if (chatState.isGenerating) {
                                 item(key = "ai_thinking_row") {
                                     AiThinkingStatusRow(
-                                        isDark = isDark,
                                         glowEnabled = glowEnabled,
                                         explicitStage = chatState.statusStageText,
                                         includeOwnedDevices = chatState.includeOwnedDevicesContext && ownedDeviceCount > 0,
                                         useGrounding = useGrounding,
+                                        thinkingLevel = thinkingLevel,
                                     )
                                 }
                             }
@@ -409,7 +461,7 @@ fun AiChatScreen(
                     }
                 }
 
-                // Bottom composer dock (subtle device context chip + pending image previews + pill input bar)
+                // Bottom Gemini floating 2-row composer dock
                 AiChatBottomComposer(
                     inputText = inputText,
                     onInputChange = { inputText = it },
@@ -425,9 +477,16 @@ fun AiChatScreen(
                     glowEnabled = glowEnabled,
                     includeOwnedDevices = chatState.includeOwnedDevicesContext,
                     ownedDeviceCount = ownedDeviceCount,
+                    thinkingLevel = thinkingLevel,
+                    useGrounding = useGrounding,
                     onToggleOwnedDevices = {
                         haptics.selectionTick()
                         onToggleOwnedDevicesContext(!chatState.includeOwnedDevicesContext)
+                    },
+                    onOpenModelSheet = {
+                        haptics.selectionTick()
+                        keyboardController?.hide()
+                        showModelSheet = true
                     },
                     onAddPhoto = {
                         haptics.selectionTick()
@@ -440,7 +499,7 @@ fun AiChatScreen(
                         }
                     },
                     onVoiceInput = launchVoiceInput,
-                    onSend = submitMessage,
+                    onSend = { submitTextAndImages(inputText, pendingImages) },
                     onStop = {
                         haptics.selectionTick()
                         onCancelGeneration()
@@ -449,24 +508,58 @@ fun AiChatScreen(
             }
         }
     }
+
+    if (showModelSheet) {
+        AiChatModelAndThinkingSheet(
+            currentModelId = currentModelId,
+            availableModels = availableModels,
+            thinkingLevel = thinkingLevel,
+            useGrounding = useGrounding,
+            hasGeminiApiKey = hasGeminiApiKey,
+            isLoadingModels = isLoadingModels,
+            onSelectModel = { modelId ->
+                haptics.selectionTick()
+                onSelectModel(modelId)
+            },
+            onSelectThinkingLevel = { level ->
+                haptics.selectionTick()
+                onSelectThinkingLevel(level)
+            },
+            onToggleGrounding = { enabled ->
+                haptics.selectionTick()
+                onToggleGrounding(enabled)
+            },
+            onFetchModels = {
+                haptics.selectionTick()
+                onFetchModels()
+            },
+            onOpenSettings = onOpenSettings,
+            onDismiss = { showModelSheet = false },
+        )
+    }
 }
 
 @Composable
 private fun AiChatTopBar(
-    isDark: Boolean,
+    compactModelLabel: String,
+    thinkingLevel: GeminiThinkingLevel,
+    useGrounding: Boolean,
     showNewChatAction: Boolean,
     onBack: () -> Unit,
     onOpenMenu: () -> Unit,
+    onOpenModelSheet: () -> Unit,
     onNewChat: () -> Unit,
 ) {
-    val iconTint = if (isDark) Color(0xFFE8EAED) else MaterialTheme.colorScheme.onSurface
-    val circleBg = if (isDark) Color.White.copy(alpha = 0.09f) else MaterialTheme.colorScheme.surfaceContainerHigh
+    val iconTint = MaterialTheme.colorScheme.onSurface
+    val circleBg = MaterialTheme.colorScheme.surfaceContainerHigh
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         ExpressiveTopBarIconButton(
             icon = AppIcons.ArrowBack,
@@ -478,7 +571,7 @@ private fun AiChatTopBar(
             modifier = Modifier.testTag("ai_chat_back_button"),
         )
         ExpressiveTopBarIconButton(
-            icon = AppIcons.DragHandle,
+            icon = AppIcons.TwoLineMenu,
             contentDescription = "履歴メニューを開く",
             onClick = onOpenMenu,
             containerColor = circleBg,
@@ -487,7 +580,55 @@ private fun AiChatTopBar(
             modifier = Modifier.testTag("ai_chat_menu_button"),
         )
 
-        Spacer(modifier = Modifier.weight(1f))
+        // Centered interactive Gemini Model + Thinking selector pill
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                onClick = onOpenModelSheet,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("ai_chat_model_selector_pill"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = AppIcons.GeminiSparkle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = compactModelLabel,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 132.dp),
+                    )
+                    if (thinkingLevel != GeminiThinkingLevel.AUTO || useGrounding) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                        )
+                    }
+                    Icon(
+                        imageVector = AppIcons.ExpandMore,
+                        contentDescription = "モデルと推論の設定を開く",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
 
         if (showNewChatAction) {
             ExpressiveTopBarIconButton(
@@ -499,56 +640,119 @@ private fun AiChatTopBar(
                 triggerHaptic = false,
                 modifier = Modifier.testTag("ai_chat_top_new_button"),
             )
+        } else {
+            Spacer(modifier = Modifier.width(48.dp))
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AiChatEmptyHero(
-    isDark: Boolean,
     hasGeminiApiKey: Boolean,
     onOpenSettings: () -> Unit,
+    onSelectStarterPrompt: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val logoTint = if (isDark) Color.White else MaterialTheme.colorScheme.primary
-    val titleColor = if (isDark) Color(0xFFF1F3F4) else MaterialTheme.colorScheme.onSurface
-
     Column(
         modifier = modifier
-            .padding(horizontal = 32.dp)
-            .padding(bottom = 36.dp)
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp)
+            .padding(bottom = 24.dp)
             .testTag("ai_chat_empty_hero"),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Icon(
-            imageVector = AppIcons.GeminiSparkle,
-            contentDescription = null,
-            tint = logoTint,
-            modifier = Modifier.size(44.dp),
-        )
-        Text(
-            text = "AIに質問",
-            style = MaterialTheme.typography.headlineMedium.copy(
-                fontWeight = FontWeight.Normal,
-                letterSpacing = (-0.2).sp,
-            ),
-            color = titleColor,
-            textAlign = TextAlign.Center,
-        )
+        Box(
+            modifier = Modifier
+                .size(60.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = AppIcons.GeminiSparkle,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(32.dp),
+            )
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = "こんにちは",
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.3).sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = "ガジェットの比較や選び方を何でも聞いてください",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+
         if (!hasGeminiApiKey) {
             Surface(
                 onClick = onOpenSettings,
                 shape = CircleShape,
-                color = if (isDark) Color(0xFF1E222B) else MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.testTag("ai_chat_setup_key_button"),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("ai_chat_setup_key_button"),
             ) {
-                Text(
-                    text = "設定でAPIキーを入力",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
+                Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Key,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "設定でAPIキーを入力",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    )
+                }
+            }
+        }
+
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 520.dp)
+                .padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AI_CHAT_STARTER_PROMPTS.forEachIndexed { index, starter ->
+                Surface(
+                    onClick = { onSelectStarterPrompt(starter.prompt) },
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("ai_chat_starter_prompt_$index"),
+                ) {
+                    Text(
+                        text = starter.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
             }
         }
     }
@@ -557,11 +761,7 @@ private fun AiChatEmptyHero(
 @Composable
 private fun UserMessageItem(
     message: AiChatMessageEntity,
-    isDark: Boolean,
 ) {
-    val bubbleColor = if (isDark) Color(0xFF1F2227) else MaterialTheme.colorScheme.surfaceContainerHigh
-    val textColor = if (isDark) Color(0xFFF1F3F4) else MaterialTheme.colorScheme.onSurface
-
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.End,
@@ -578,13 +778,13 @@ private fun UserMessageItem(
                     bottomStart = 22.dp,
                     bottomEnd = 6.dp,
                 ),
-                color = bubbleColor,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.widthIn(max = 310.dp),
             ) {
                 Text(
                     text = message.text,
                     style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
-                    color = textColor,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
                 )
             }
@@ -601,9 +801,9 @@ private fun ModelMessageItem(
     onRegenerate: () -> Unit,
     onOpenSourceUrl: (String) -> Unit,
 ) {
-    val textColor = if (isDark) Color(0xFFF1F3F4) else MaterialTheme.colorScheme.onSurface
-    val mutedColor = if (isDark) Color(0xFF9AA3B2) else MaterialTheme.colorScheme.onSurfaceVariant
-    val codeBgColor = if (isDark) Color(0xFF16181D) else MaterialTheme.colorScheme.surfaceContainerHigh
+    val textColor = MaterialTheme.colorScheme.onSurface
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val codeBgColor = MaterialTheme.colorScheme.surfaceContainerHigh
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -619,7 +819,7 @@ private fun ModelMessageItem(
         if (message.isError) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = if (isDark) 0.42f else 0.75f),
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = if (isDark) 0.56f else 0.82f),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
@@ -638,17 +838,14 @@ private fun ModelMessageItem(
             )
         }
 
-        // Grounding source link pills (ONLY when groundingMetadata returned links)
         val sources = message.sources
         if (sources.isNotEmpty()) {
             SourceLinksRow(
                 sources = sources,
-                isDark = isDark,
                 onOpenSourceUrl = onOpenSourceUrl,
             )
         }
 
-        // Subtle action row (Copy, Regenerate on latest)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -694,11 +891,8 @@ private fun ModelMessageItem(
 @Composable
 private fun SourceLinksRow(
     sources: List<AiChatSourceLink>,
-    isDark: Boolean,
     onOpenSourceUrl: (String) -> Unit,
 ) {
-    val chipBg = if (isDark) Color(0xFF1A1D23) else MaterialTheme.colorScheme.surfaceContainerHigh
-    val chipFg = if (isDark) Color(0xFFB8C4D8) else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -709,8 +903,8 @@ private fun SourceLinksRow(
             Surface(
                 onClick = { onOpenSourceUrl(link.url) },
                 shape = CircleShape,
-                color = chipBg,
-                contentColor = chipFg,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.minimumInteractiveComponentSize(),
             ) {
                 Row(
@@ -738,21 +932,21 @@ private fun SourceLinksRow(
 
 @Composable
 private fun AiThinkingStatusRow(
-    isDark: Boolean,
     glowEnabled: Boolean,
     explicitStage: String?,
     includeOwnedDevices: Boolean,
     useGrounding: Boolean,
+    thinkingLevel: GeminiThinkingLevel,
 ) {
-    // Honest static label reflecting only real active request options (zero dummy looping stages)
     val statusText = when {
         !explicitStage.isNullOrBlank() -> explicitStage
         useGrounding -> "Web検索で調査中…"
+        thinkingLevel == GeminiThinkingLevel.HIGH -> "じっくり熟考中…"
         includeOwnedDevices -> "手持ち端末を参照中…"
         else -> "考え中…"
     }
-    val dotColor = if (isDark) Color(0xFFF6F8FC) else Color(0xFF1F242D)
-    val textColor = if (isDark) Color(0xFFDDE3EE) else MaterialTheme.colorScheme.onSurfaceVariant
+    val dotColor = MaterialTheme.colorScheme.onSurface
+    val textColor = MaterialTheme.colorScheme.onSurfaceVariant
 
     Row(
         modifier = Modifier
@@ -809,7 +1003,10 @@ private fun AiChatBottomComposer(
     glowEnabled: Boolean,
     includeOwnedDevices: Boolean,
     ownedDeviceCount: Int,
+    thinkingLevel: GeminiThinkingLevel,
+    useGrounding: Boolean,
     onToggleOwnedDevices: () -> Unit,
+    onOpenModelSheet: () -> Unit,
     onAddPhoto: () -> Unit,
     onVoiceInput: () -> Unit,
     onSend: () -> Unit,
@@ -840,18 +1037,18 @@ private fun AiChatBottomComposer(
         label = "ai_chat_input_intensity",
     )
 
-    val pillBg = if (isDark) Color(0xFF1F2227) else MaterialTheme.colorScheme.surfaceContainerHigh
-    val iconColor = if (isDark) Color(0xFFE1E5EC) else MaterialTheme.colorScheme.onSurfaceVariant
-    val placeholderColor = if (isDark) Color(0xFF8E95A2) else MaterialTheme.colorScheme.onSurfaceVariant
+    val cardBg = MaterialTheme.colorScheme.surfaceContainerHigh
+    val iconColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-            .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 10.dp),
+            .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Pending photo thumbnails preview strip above the input bar
+        // Pending photo thumbnails preview strip above the composer card
         AnimatedVisibility(
             visible = pendingImages.isNotEmpty(),
             enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
@@ -880,7 +1077,7 @@ private fun AiChatBottomComposer(
                                 .minimumInteractiveComponentSize()
                                 .size(24.dp)
                                 .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.72f))
+                                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
                                 .clickable { onRemovePendingImage(img.id) }
                                 .testTag("ai_chat_remove_image_${img.id}"),
                             contentAlignment = Alignment.Center,
@@ -888,7 +1085,7 @@ private fun AiChatBottomComposer(
                             Icon(
                                 imageVector = AppIcons.Close,
                                 contentDescription = "画像を削除",
-                                tint = Color.White,
+                                tint = MaterialTheme.colorScheme.surface,
                                 modifier = Modifier.size(14.dp),
                             )
                         }
@@ -897,76 +1094,62 @@ private fun AiChatBottomComposer(
             }
         }
 
-        // Subtle compact toggle chip above the input bar for optional owned-device context
-        if (ownedDeviceCount > 0) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.Start,
-            ) {
-                val chipContainer = when {
-                    includeOwnedDevices -> MaterialTheme.colorScheme.primaryContainer
-                    isDark -> Color(0xFF17191E)
-                    else -> MaterialTheme.colorScheme.surfaceContainerLow
-                }
-                val chipContent = when {
-                    includeOwnedDevices -> MaterialTheme.colorScheme.onPrimaryContainer
-                    isDark -> Color(0xFF9AA3B2)
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                }
-                Surface(
-                    onClick = onToggleOwnedDevices,
-                    shape = CircleShape,
-                    color = chipContainer,
-                    contentColor = chipContent,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("ai_chat_device_context_toggle"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (includeOwnedDevices) AppIcons.Check else AppIcons.Devices,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = "手持ち端末を参照",
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
-
-        // Full-pill Gemini-style input bar (non-rotating SweepGradient rim glow strictly on focus)
-        Box(
+        // Floating 2-row Gemini composer card
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 56.dp)
                 .neuralGlowBorder(
-                    cornerRadius = 100.dp,
+                    cornerRadius = 28.dp,
                     active = showFocusGlow,
                     intensity = glowIntensity,
                     angleDegrees = sweepAngle,
                     isDark = isDark,
                     glowEnabled = glowEnabled,
                 )
-                .clip(CircleShape)
-                .background(pillBg)
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            contentAlignment = Alignment.CenterStart,
+                .clip(RoundedCornerShape(28.dp))
+                .background(cardBg)
+                .padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            // Row 1: Expandable text input
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 28.dp)
+                    .padding(end = 6.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (inputText.isEmpty()) {
+                    Text(
+                        text = "ガジェットについて質問",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = placeholderColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                BasicTextField(
+                    value = inputText,
+                    onValueChange = onInputChange,
+                    enabled = !isGenerating,
+                    maxLines = 5,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { onFocusChanged(it.isFocused) }
+                        .testTag("ai_chat_text_input"),
+                )
+            }
+
+            // Row 2: Controls (+ photo, device context chip, mode/thinking chip | Mic & Send/Stop)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                // Left "+" add photo button
                 IconButton(
                     onClick = onAddPhoto,
                     enabled = !isGenerating,
@@ -980,50 +1163,112 @@ private fun AiChatBottomComposer(
                     )
                 }
 
-                // Center text field
-                Box(
+                // Compact scrollable chips row
+                Row(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = 4.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.CenterStart,
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (inputText.isEmpty()) {
-                        Text(
-                            text = "ガジェットについて質問",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = placeholderColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    if (ownedDeviceCount > 0) {
+                        val chipBg = if (includeOwnedDevices) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        }
+                        val chipFg = if (includeOwnedDevices) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Surface(
+                            onClick = onToggleOwnedDevices,
+                            shape = CircleShape,
+                            color = chipBg,
+                            contentColor = chipFg,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("ai_chat_device_context_toggle"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (includeOwnedDevices) AppIcons.Check else AppIcons.Devices,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = "手持ち端末",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
-                    BasicTextField(
-                        value = inputText,
-                        onValueChange = onInputChange,
-                        enabled = !isGenerating,
-                        maxLines = 4,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                            color = if (isDark) Color(0xFFF1F3F4) else MaterialTheme.colorScheme.onSurface,
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+
+                    // Thinking / Web search quick mode chip
+                    val modeActive = thinkingLevel != GeminiThinkingLevel.AUTO || useGrounding
+                    val modeLabel = buildString {
+                        append(
+                            if (thinkingLevel == GeminiThinkingLevel.AUTO) {
+                                "思考:自動"
+                            } else {
+                                "思考:${thinkingLevel.label}"
+                            },
+                        )
+                        if (useGrounding) append("・Web")
+                    }
+                    Surface(
+                        onClick = onOpenModelSheet,
+                        shape = CircleShape,
+                        color = if (modeActive) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        },
+                        contentColor = if (modeActive) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { onFocusChanged(it.isFocused) }
-                            .testTag("ai_chat_text_input"),
-                    )
+                            .minimumInteractiveComponentSize()
+                            .testTag("ai_chat_composer_mode_chip"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (useGrounding) AppIcons.Public else AppIcons.Tune,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = modeLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
 
-                // Right actions: Stop button while generating; Mic + animated Send button when idle
+                // Right actions: Stop while generating, else Mic + animated Send
                 if (isGenerating) {
                     val stopInteraction = remember { MutableInteractionSource() }
                     Surface(
                         onClick = onStop,
                         interactionSource = stopInteraction,
                         shape = CircleShape,
-                        color = if (isDark) Color(0xFF2D3139) else MaterialTheme.colorScheme.surfaceContainerHighest,
-                        contentColor = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .padding(end = 2.dp)
                             .size(40.dp)
                             .expressivePressScale(stopInteraction, pressedScale = 0.92f)
                             .testTag("ai_chat_stop_button"),
@@ -1067,7 +1312,6 @@ private fun AiChatBottomComposer(
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .padding(end = 2.dp)
                                 .size(40.dp)
                                 .expressivePressScale(sendInteraction, pressedScale = 0.90f)
                                 .testTag("ai_chat_send_button"),
@@ -1081,173 +1325,6 @@ private fun AiChatBottomComposer(
                             }
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AiChatHistoryDrawerSheet(
-    threads: List<AiChatThreadEntity>,
-    activeThreadId: Long?,
-    isDark: Boolean,
-    onClose: () -> Unit,
-    onSelectThread: (Long) -> Unit,
-    onDeleteThread: (Long) -> Unit,
-    onNewChat: () -> Unit,
-) {
-    val sheetBg = if (isDark) Color(0xFF0A0B0E) else MaterialTheme.colorScheme.surface
-    val titleColor = if (isDark) Color(0xFFF1F3F4) else MaterialTheme.colorScheme.onSurface
-    val mutedColor = if (isDark) Color(0xFF9AA3B2) else MaterialTheme.colorScheme.onSurfaceVariant
-
-    ModalDrawerSheet(
-        drawerContainerColor = sheetBg,
-        modifier = Modifier
-            .widthIn(max = 320.dp)
-            .fillMaxHeight()
-            .testTag("ai_chat_history_drawer"),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Top bar: history label + close "×" button at top-right
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "履歴",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                        color = titleColor,
-                    )
-                    IconButton(
-                        onClick = onClose,
-                        modifier = Modifier.testTag("ai_chat_drawer_close_button"),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Close,
-                            contentDescription = "メニューを閉じる",
-                            tint = titleColor,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
-
-                // Strictly ONLY the chat history list (no library/images/notebooks clutter)
-                if (threads.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "履歴はありません",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = mutedColor,
-                        )
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentPadding = PaddingValues(
-                            start = 12.dp,
-                            end = 12.dp,
-                            top = 4.dp,
-                            bottom = 88.dp,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        items(threads, key = { it.id }) { thread ->
-                            val isSelected = thread.id == activeThreadId
-                            val rowBg = when {
-                                isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(
-                                    alpha = if (isDark) 0.45f else 0.72f,
-                                )
-                                else -> Color.Transparent
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(rowBg)
-                                    .clickable { onSelectThread(thread.id) }
-                                    .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
-                                    .testTag("ai_chat_thread_${thread.id}"),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = thread.title,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    ),
-                                    color = if (isSelected && !isDark) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        titleColor
-                                    },
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                IconButton(
-                                    onClick = { onDeleteThread(thread.id) },
-                                    modifier = Modifier.testTag("ai_chat_delete_thread_${thread.id}"),
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.Delete,
-                                        contentDescription = "履歴を削除",
-                                        tint = mutedColor.copy(alpha = 0.78f),
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Bottom-right accent "チャット" new-chat pill button
-            val newChatInteraction = remember { MutableInteractionSource() }
-            Surface(
-                onClick = onNewChat,
-                interactionSource = newChatInteraction,
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shadowElevation = 4.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 18.dp, bottom = 18.dp)
-                    .height(48.dp)
-                    .expressivePressScale(newChatInteraction, pressedScale = 0.94f)
-                    .testTag("ai_chat_drawer_new_chat_button"),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = AppIcons.EditSquare,
-                        contentDescription = null,
-                        modifier = Modifier.size(19.dp),
-                    )
-                    Text(
-                        text = "チャット",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    )
                 }
             }
         }

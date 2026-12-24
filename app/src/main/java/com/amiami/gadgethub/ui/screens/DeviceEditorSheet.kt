@@ -99,6 +99,7 @@ import com.amiami.gadgethub.ui.components.DeviceIllustrationBuilderSheet
 import com.amiami.gadgethub.ui.components.ExpressiveConnectedButtonGroup
 import com.amiami.gadgethub.ui.components.ExpressiveFilterChip
 import com.amiami.gadgethub.ui.components.ExpressiveScrollField
+import com.amiami.gadgethub.ui.components.UsageMonthsPickerHelper
 import com.amiami.gadgethub.ui.components.ExpressiveSuccessCheckBadge
 import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
 import com.amiami.gadgethub.ui.components.ExpressiveSwitch
@@ -1708,10 +1709,9 @@ fun DeviceEditorSheet(
                     )
                     var showUsageMonthsWheel by remember { mutableStateOf(false) }
                     val usageMonthOptions = remember {
-                        listOf("自動") + (1..60).map { "${it}か月" }
+                        UsageMonthsPickerHelper.buildOptions()
                     }
-                    val parsedMonthsIndex = (EffectiveCostCalculator.parseOptionalMonths(usageMonthsText) ?: 0)
-                        .coerceIn(0, 60)
+                    val parsedMonthsIndex = UsageMonthsPickerHelper.parseIndex(usageMonthsText)
 
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         OutlinedTextField(
@@ -1777,18 +1777,21 @@ fun DeviceEditorSheet(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "使用月数をスクロールホイールで選択",
+                            text = "使用月数をホイールで選択",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
                         ExpressiveFilterChip(
                             selected = showUsageMonthsWheel,
                             onClick = { showUsageMonthsWheel = !showUsageMonthsWheel },
-                            label = if (showUsageMonthsWheel) "ホイールを閉じる" else "ホイールで選ぶ",
+                            label = if (showUsageMonthsWheel) "閉じる" else "ホイールで選ぶ",
                             modifier = Modifier.testTag("editor_usage_months_wheel_toggle"),
                         )
                     }
@@ -1799,7 +1802,7 @@ fun DeviceEditorSheet(
                             options = usageMonthOptions,
                             selectedIndex = parsedMonthsIndex,
                             onSelectedIndexChange = { nextIdx ->
-                                usageMonthsText = if (nextIdx <= 0) "" else nextIdx.toString()
+                                usageMonthsText = UsageMonthsPickerHelper.indexToText(nextIdx)
                             },
                             modifier = Modifier
                                 .fillMaxWidth()

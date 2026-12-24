@@ -37,7 +37,7 @@ class AppUpdateCheckWorker(
     override suspend fun doWork(): Result {
         val prefs = AppPreferencesRepository(applicationContext)
         val settings = prefs.settingsFlow.first()
-        if (!settings.notifyAppUpdates) return Result.success()
+        if (!settings.effectiveNotifyAppUpdates) return Result.success()
         if (!AppNotificationChannels.hasNotificationPermission(applicationContext)) return Result.success()
 
         AppNotificationChannels.ensureChannels(applicationContext)
@@ -104,7 +104,7 @@ class ReturnReminderWorker(
     override suspend fun doWork(): Result {
         val prefs = AppPreferencesRepository(applicationContext)
         val settings = prefs.settingsFlow.first()
-        if (!settings.notifyReturnReminders) return Result.success()
+        if (!settings.effectiveNotifyReturnReminders) return Result.success()
         if (!AppNotificationChannels.hasNotificationPermission(applicationContext)) return Result.success()
 
         AppNotificationChannels.ensureChannels(applicationContext)

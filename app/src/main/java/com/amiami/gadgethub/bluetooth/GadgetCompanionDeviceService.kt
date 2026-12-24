@@ -202,8 +202,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
             try {
                 AppNotificationChannels.ensureChannels(appContext)
                 val settings = AppPreferencesRepository(appContext).settingsFlow.first()
-                GadgetWorkScheduler.syncAppUpdateWork(appContext, settings.notifyAppUpdates)
-                GadgetWorkScheduler.syncReturnReminderWork(appContext, settings.notifyReturnReminders)
+                GadgetWorkScheduler.syncAppUpdateWork(appContext, settings.effectiveNotifyAppUpdates)
+                GadgetWorkScheduler.syncReturnReminderWork(appContext, settings.effectiveNotifyReturnReminders)
                 CompanionBluetoothManager.reRegisterAllObservers(appContext)
             } finally {
                 pendingResult?.finish()

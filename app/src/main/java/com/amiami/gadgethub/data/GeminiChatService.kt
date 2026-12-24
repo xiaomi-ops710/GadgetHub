@@ -64,6 +64,7 @@ object GeminiChatService {
         turns: List<GeminiChatTurn>,
         useGrounding: Boolean,
         ownedDevicesContext: String = "",
+        thinkingLevel: GeminiThinkingLevel = GeminiThinkingLevel.AUTO,
         fallbackModelId: String = GeminiModelPolicy.DEFAULT_FALLBACK_MODEL_ID,
         onStatusStage: (String) -> Unit = {},
     ): Result<GeminiChatReply> = withContext(Dispatchers.IO) {
@@ -110,6 +111,7 @@ object GeminiChatService {
                         useGrounding = groundingActive,
                         includeThoughts = includeThoughts,
                         ownedDevicesContext = ownedDevicesContext,
+                        thinkingLevel = thinkingLevel,
                     )
                     response = executeHttp(
                         url = endpoint,
@@ -247,6 +249,7 @@ object GeminiChatService {
         useGrounding: Boolean,
         includeThoughts: Boolean,
         ownedDevicesContext: String = "",
+        thinkingLevel: GeminiThinkingLevel = GeminiThinkingLevel.AUTO,
     ): JSONObject {
         val systemText = buildString {
             append(BASE_SYSTEM_INSTRUCTION)
@@ -303,10 +306,13 @@ object GeminiChatService {
             val genConfig = JSONObject().apply {
                 put("temperature", 0.7)
                 if (includeThoughts) {
-                    put(
-                        "thinkingConfig",
-                        JSONObject().put("includeThoughts", true),
-                    )
+                    val thinkingObj = JSONObject().apply {
+                        put("includeThoughts", true)
+                        thinkingLevel.thinkingBudget?.let { budget ->
+                            put("thinkingBudget", budget)
+                        }
+                    }
+                    put("thinkingConfig", thinkingObj)
                 }
             }
             put("generationConfig", genConfig)

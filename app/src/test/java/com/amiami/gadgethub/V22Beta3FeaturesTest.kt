@@ -41,8 +41,8 @@ class V22Beta3FeaturesTest {
     @Test
     fun versionMetadata_isBumpedTo2_2Beta3AndOrdersCorrectly() {
         assertEquals("com.amiami.gadgethub", BuildConfig.APPLICATION_ID)
-        assertEquals("2.2-beta3", BuildConfig.VERSION_NAME)
-        assertEquals(10, BuildConfig.VERSION_CODE)
+        assertEquals("2.2-beta4", BuildConfig.VERSION_NAME)
+        assertEquals(11, BuildConfig.VERSION_CODE)
         assertTrue(AppVersionComparator.isPrereleaseVersion(BuildConfig.VERSION_NAME))
         assertTrue(AppVersionComparator.compare("2.2-beta2", "2.2-beta3") < 0)
         assertTrue(AppVersionComparator.compare("2.2-beta3", "2.2.0") < 0)
@@ -211,12 +211,13 @@ class V22Beta3FeaturesTest {
         val betaEntries = AboutChangelogCatalog.filterForChannel(UpdateChannel.BETA)
         val stableEntries = AboutChangelogCatalog.filterForChannel(UpdateChannel.STABLE)
 
-        // Beta channel includes v2.2-beta3 at the top and marks ONLY index 0 as latest
+        // Beta channel includes v2.2-beta4 at the top and preserves v2.2-beta3 & v2.2-beta2
         assertTrue(betaEntries.isNotEmpty())
-        assertEquals("v2.2-beta3", betaEntries.first().versionTag)
+        assertEquals("v2.2-beta4", betaEntries.first().versionTag)
         assertTrue(betaEntries.first().isPrerelease)
         assertTrue(betaEntries.first().isLatest)
         assertEquals(1, betaEntries.count { it.isLatest })
+        assertTrue(betaEntries.any { it.versionTag == "v2.2-beta3" && it.isPrerelease })
         assertTrue(betaEntries.any { it.versionTag == "v2.2-beta2" && it.isPrerelease })
         assertTrue(betaEntries.any { it.versionTag == "v2.1" && !it.isPrerelease })
 

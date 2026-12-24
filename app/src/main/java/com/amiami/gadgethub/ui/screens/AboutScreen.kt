@@ -135,6 +135,19 @@ data class ChangelogReleaseEntry(
 object AboutChangelogCatalog {
     val allEntries: List<ChangelogReleaseEntry> = listOf(
         ChangelogReleaseEntry(
+            versionTag = "v2.2-beta4",
+            title = "クラッシュレポート・URLスペック解析強化・AIチャット＆設定刷新・フルスクリーン更新画面",
+            isPrerelease = true,
+            highlights = listOf(
+                "端末編集画面の「使用月数」ホイールを開いた際のクラッシュとラベル見切れを根本修正し、スナップスクロール＋±ボタン対応ピッカーへ刷新",
+                "予期せぬ終了時にAPIキーや個人情報を自動伏せ字化したクラッシュレポートを保存し、次回起動時にコピー・GitHub Issue投稿ができるダイアログを追加",
+                "共有URLのHTML取得を日本語文字コード自動判別（UTF-8 / Shift_JIS / EUC-JP）と構造化スペック抽出（JSON-LD・table・dl・li）に対応させ、5カテゴリすべてのAIマッピング精度を向上",
+                "Bluetooth連携UIのアイコン重複を4スタイルすべてで解消し、接続状態・機器タイプ表示付きの4ブロック構成ピッカーへ刷新",
+                "AIチャットをモデル／思考レベル（自動・軽量・標準・熟考）／Web検索のワンタップ切替、検索＆ピン留め対応履歴ドロワー、スタータープロンプト付きのモダンUIへ刷新",
+                "設定画面をAndroid 16 / Pixel風の検索・カテゴリ別サブページ構成へ整理し、M3Eヒーローイラスト・通知一括マスタースイッチ・フルスクリーン更新画面を新設",
+            ),
+        ),
+        ChangelogReleaseEntry(
             versionTag = "v2.2-beta3",
             title = "共有取り込み専用UI・検索上限フォールバック・編集復帰修正・M3 1.5.0＆AppFunctions対応",
             isPrerelease = true,

@@ -78,6 +78,82 @@ data class AiDeviceSpecDraft(
     val resolvedModelId: String = "",
     val didFallbackToFlashLite: Boolean = false,
 ) {
+    fun countFilledSpecFields(overrideCategory: DeviceCategory = category): Int {
+        return when (overrideCategory) {
+            DeviceCategory.EARPHONES -> {
+                val a = audioSpecs
+                listOfNotNull(
+                    manufacturer.takeIf { it.isNotBlank() },
+                    referencePrice.takeIf { it.isNotBlank() },
+                    a?.subtypeLabel?.takeIf { it.isNotBlank() },
+                    a?.fitTypeLabel?.takeIf { it.isNotBlank() },
+                    a?.driverConfig?.takeIf { it.isNotBlank() },
+                    a?.bluetoothVersion?.takeIf { it.isNotBlank() },
+                    a?.codecs?.takeIf { it.isNotEmpty() }?.joinToString(),
+                    a?.formatAncSummary()?.takeIf { it.isNotBlank() },
+                    a?.batteryUnitAncOn?.takeIf { it.isNotBlank() },
+                    a?.batteryTotalAncOn?.takeIf { it.isNotBlank() },
+                    a?.waterResistance?.ifBlank { waterResistance }?.takeIf { it.isNotBlank() },
+                    a?.weightUnitGrams?.ifBlank { weight }?.takeIf { it.isNotBlank() },
+                    a?.chargingPortLabel?.takeIf { it.isNotBlank() },
+                ).size
+            }
+            DeviceCategory.SMARTWATCH -> {
+                val w = watchSpecs
+                listOfNotNull(
+                    manufacturer.takeIf { it.isNotBlank() },
+                    referencePrice.takeIf { it.isNotBlank() },
+                    w?.watchOsLabel?.ifBlank { osRom }?.takeIf { it.isNotBlank() },
+                    w?.caseSizeMm?.takeIf { it.isNotBlank() },
+                    w?.displaySizeInch?.ifBlank { displaySpec }?.takeIf { it.isNotBlank() },
+                    w?.panelTypeLabel?.takeIf { it.isNotBlank() },
+                    w?.soc?.ifBlank { soc }?.takeIf { it.isNotBlank() },
+                    w?.nfcPaymentLabel?.ifBlank { felicaSupport }?.takeIf { it.isNotBlank() },
+                    w?.gpsTypeLabel?.takeIf { it.isNotBlank() },
+                    w?.batteryTypical?.ifBlank { battery }?.takeIf { it.isNotBlank() },
+                    w?.waterDurability?.ifBlank { waterResistance }?.takeIf { it.isNotBlank() },
+                    w?.weightBodyGrams?.ifBlank { weight }?.takeIf { it.isNotBlank() },
+                    w?.sensors?.takeIf { it.isNotEmpty() }?.joinToString(),
+                ).size
+            }
+            DeviceCategory.PC -> {
+                val p = pcSpecs
+                listOfNotNull(
+                    manufacturer.takeIf { it.isNotBlank() },
+                    referencePrice.takeIf { it.isNotBlank() },
+                    p?.subtypeLabel?.takeIf { it.isNotBlank() },
+                    p?.cpuModel?.ifBlank { soc }?.takeIf { it.isNotBlank() },
+                    p?.gpuModel?.takeIf { it.isNotBlank() },
+                    p?.memoryCapacityGb?.ifBlank { memoryStorage }?.takeIf { it.isNotBlank() },
+                    p?.storageSummary?.takeIf { it.isNotBlank() },
+                    p?.formatDisplaySummary()?.ifBlank { displaySpec }?.takeIf { it.isNotBlank() },
+                    p?.osLabel?.ifBlank { osRom }?.takeIf { it.isNotBlank() },
+                    p?.wifiLabel?.takeIf { it.isNotBlank() },
+                    p?.ports?.takeIf { it.isNotEmpty() }?.joinToString(),
+                    p?.formatPowerOrBatterySummary()?.ifBlank { battery }?.takeIf { it.isNotBlank() },
+                    p?.weightLabel?.ifBlank { weight }?.takeIf { it.isNotBlank() },
+                ).size
+            }
+            else -> listOf(
+                manufacturer,
+                osRom,
+                soc,
+                memoryStorage,
+                displaySpec,
+                battery,
+                charging,
+                speaker,
+                weight,
+                felicaSupport,
+                simInfo,
+                waterResistance,
+                cameraRear,
+                cameraFront,
+                referencePrice,
+            ).count { it.isNotBlank() }
+        }
+    }
+
     fun toCompareSpecDraft(): CompareSpecDraft = CompareSpecDraft(
         name = name,
         category = category,
@@ -735,6 +811,7 @@ object GeminiSpecService {
         targetCategory: DeviceCategory? = null,
         variantHint: String = "",
         existingConstraints: String = "",
+        pageContextText: String = "",
         fallbackModelId: String = GeminiModelPolicy.DEFAULT_FALLBACK_MODEL_ID,
         onStageChange: (String) -> Unit = {},
     ): Result<AiDeviceSpecDraft> = withContext(Dispatchers.IO) {
@@ -771,6 +848,7 @@ object GeminiSpecService {
                     deviceName = targetDevice,
                     variantHint = variantHint.trim(),
                     existingConstraints = existingConstraints.trim(),
+                    pageContextText = pageContextText.trim(),
                     useGrounding = allowGrounding,
                     enforceJsonMimeType = !allowGrounding,
                 )
@@ -799,6 +877,7 @@ object GeminiSpecService {
                         deviceName = targetDevice,
                         variantHint = variantHint.trim(),
                         existingConstraints = existingConstraints.trim(),
+                        pageContextText = pageContextText.trim(),
                         useGrounding = false,
                         enforceJsonMimeType = true,
                     )
@@ -1135,13 +1214,13 @@ object GeminiSpecService {
             }
         }
 
-        val rawBattery = safeOptString(obj, "battery")
+        val rawBattery = safeOptFirstString(obj, "battery", "batteryCapacity")
         val normalizedBattery = if (rawBattery.isNotBlank() && rawBattery.all { it.isDigit() }) {
             "${rawBattery}mAh"
         } else {
             rawBattery
         }
-        val rawWeight = safeOptString(obj, "weight")
+        val rawWeight = safeOptFirstString(obj, "weight", "mass")
         val normalizedWeight = if (rawWeight.isNotBlank() && rawWeight.all { it.isDigit() || it == '.' }) {
             "${rawWeight}g"
         } else {
@@ -1150,28 +1229,36 @@ object GeminiSpecService {
 
         return AiDeviceSpecDraft(
             name = resolvedName,
-            manufacturer = safeOptString(obj, "manufacturer"),
+            manufacturer = safeOptFirstString(obj, "manufacturer", "brand", "maker"),
             category = category,
-            osRom = safeOptString(obj, "osRom"),
-            soc = safeOptString(obj, "soc"),
-            memoryStorage = safeOptString(obj, "memoryStorage"),
-            displaySpec = safeOptString(obj, "displaySpec"),
+            osRom = safeOptFirstString(obj, "osRom", "os"),
+            soc = safeOptFirstString(obj, "soc", "chipset", "processor", "cpu"),
+            memoryStorage = safeOptFirstString(obj, "memoryStorage", "ramStorage", "memory"),
+            displaySpec = safeOptFirstString(obj, "displaySpec", "display", "screen"),
             battery = normalizedBattery,
-            charging = safeOptString(obj, "charging"),
-            speaker = safeOptString(obj, "speaker"),
+            charging = safeOptFirstString(obj, "charging", "chargingSpec"),
+            speaker = safeOptFirstString(obj, "speaker", "speakers"),
             weight = normalizedWeight,
-            felicaSupport = safeOptString(obj, "felicaSupport"),
-            simInfo = safeOptString(obj, "simInfo"),
-            waterResistance = safeOptString(obj, "waterResistance"),
-            cameraRear = safeOptString(obj, "cameraRear"),
-            cameraFront = safeOptString(obj, "cameraFront"),
-            bandNotes = safeOptString(obj, "bandNotes"),
-            referencePrice = safeOptString(obj, "referencePrice"),
-            colorName = safeOptString(obj, "colorName"),
+            felicaSupport = safeOptFirstString(obj, "felicaSupport", "felica"),
+            simInfo = safeOptFirstString(obj, "simInfo", "sim"),
+            waterResistance = safeOptFirstString(obj, "waterResistance", "ipRating"),
+            cameraRear = safeOptFirstString(obj, "cameraRear", "rearCamera", "mainCamera"),
+            cameraFront = safeOptFirstString(obj, "cameraFront", "frontCamera", "selfieCamera"),
+            bandNotes = safeOptFirstString(obj, "bandNotes", "bands"),
+            referencePrice = safeOptFirstString(obj, "referencePrice", "price"),
+            colorName = safeOptFirstString(obj, "colorName", "color"),
             colorHex = parsedHex,
-            summaryMemo = safeOptString(obj, "summaryMemo"),
+            summaryMemo = safeOptFirstString(obj, "summaryMemo", "summary", "memo"),
             axisScores = scores,
         )
+    }
+
+    private fun safeOptFirstString(obj: JSONObject, vararg keys: String): String {
+        for (key in keys) {
+            val value = safeOptString(obj, key)
+            if (value.isNotBlank()) return value
+        }
+        return ""
     }
 
     private fun safeOptString(obj: JSONObject, key: String): String {
@@ -1229,15 +1316,27 @@ object GeminiSpecService {
         return -1
     }
 
+    internal fun formatWebPageContextPromptBlock(pageContextText: String): String {
+        val cleaned = pageContextText.trim().take(10_000)
+        if (cleaned.isEmpty()) return ""
+        return """
+
+            【共有Webページから抽出した仕様テキスト（最優先で各専用JSONフィールドへ正確にマッピングすること。summaryMemoに丸投げせず、該当フィールドを漏れなく埋めること）】
+            $cleaned
+        """.trimIndent()
+    }
+
     private fun buildSpecRequestJson(
         deviceName: String,
         useGrounding: Boolean,
         enforceJsonMimeType: Boolean,
+        pageContextText: String = "",
     ): JSONObject {
+        val webContextBlock = formatWebPageContextPromptBlock(pageContextText)
         val prompt = """
             あなたはガジェット・スマートフォン/タブレットのスペック整理アシスタントです。
             機種名「$deviceName」の代表的な公開スペックを、自然な日本語で以下の厳密なJSONオブジェクト1つのみで出力してください。
-            不確かな項目は空文字 "" にするか末尾に「（目安）」を付けてください。余計な前置きや解説は不要です。
+            不確かな項目は空文字 "" にするか末尾に「（目安）」を付けてください。余計な前置きや解説は不要です。$webContextBlock
 
             {
               "name": "正式な機種名",
@@ -1300,11 +1399,13 @@ object GeminiSpecService {
         deviceName: String,
         useGrounding: Boolean,
         enforceJsonMimeType: Boolean,
+        pageContextText: String = "",
     ): JSONObject {
+        val webContextBlock = formatWebPageContextPromptBlock(pageContextText)
         val prompt = """
             あなたはイヤホン・ヘッドホン・オーディオ機器のスペック整理アシスタントです。
             機種名「$deviceName」の公開スペックを、自然な日本語で以下の厳密なJSONオブジェクト1つのみで出力してください。
-            重要: 不明・未公開の項目は推測や創作をせず、必ず null または空文字 ""（配列なら []）にしてください。余計な前置きや解説は不要です。
+            重要: 不明・未公開の項目は推測や創作をせず、必ず null または空文字 ""（配列なら []）にしてください。余計な前置きや解説は不要です。$webContextBlock
 
             {
               "name": "正式な機種名",
@@ -1372,19 +1473,49 @@ object GeminiSpecService {
         }
     }
 
-    private fun buildPayloadForCategory(
+    internal fun buildPayloadForCategory(
         targetCategory: DeviceCategory?,
         deviceName: String,
         variantHint: String,
         existingConstraints: String,
         useGrounding: Boolean,
         enforceJsonMimeType: Boolean,
+        pageContextText: String = "",
     ): JSONObject = when (targetCategory) {
-        null -> buildAutoDetectSpecRequestJson(deviceName, variantHint, existingConstraints, useGrounding, enforceJsonMimeType)
-        DeviceCategory.EARPHONES -> buildAudioSpecRequestJson(deviceName, useGrounding, enforceJsonMimeType)
-        DeviceCategory.SMARTWATCH -> buildWatchSpecRequestJson(deviceName, useGrounding, enforceJsonMimeType)
-        DeviceCategory.PC -> buildPcSpecRequestJson(deviceName, variantHint, existingConstraints, useGrounding, enforceJsonMimeType)
-        else -> buildSpecRequestJson(deviceName, useGrounding, enforceJsonMimeType)
+        null -> buildAutoDetectSpecRequestJson(
+            deviceName = deviceName,
+            variantHint = variantHint,
+            existingConstraints = existingConstraints,
+            useGrounding = useGrounding,
+            enforceJsonMimeType = enforceJsonMimeType,
+            pageContextText = pageContextText,
+        )
+        DeviceCategory.EARPHONES -> buildAudioSpecRequestJson(
+            deviceName = deviceName,
+            useGrounding = useGrounding,
+            enforceJsonMimeType = enforceJsonMimeType,
+            pageContextText = pageContextText,
+        )
+        DeviceCategory.SMARTWATCH -> buildWatchSpecRequestJson(
+            deviceName = deviceName,
+            useGrounding = useGrounding,
+            enforceJsonMimeType = enforceJsonMimeType,
+            pageContextText = pageContextText,
+        )
+        DeviceCategory.PC -> buildPcSpecRequestJson(
+            deviceName = deviceName,
+            variantHint = variantHint,
+            existingConstraints = existingConstraints,
+            useGrounding = useGrounding,
+            enforceJsonMimeType = enforceJsonMimeType,
+            pageContextText = pageContextText,
+        )
+        else -> buildSpecRequestJson(
+            deviceName = deviceName,
+            useGrounding = useGrounding,
+            enforceJsonMimeType = enforceJsonMimeType,
+            pageContextText = pageContextText,
+        )
     }
 
     private fun buildPcSpecRequestJson(
@@ -1393,13 +1524,19 @@ object GeminiSpecService {
         existingConstraints: String,
         useGrounding: Boolean,
         enforceJsonMimeType: Boolean,
+        pageContextText: String = "",
     ): JSONObject {
+        val webContextBlock = formatWebPageContextPromptBlock(pageContextText)
         val hintSection = buildString {
             if (variantHint.isNotBlank()) {
                 append("\n追加の構成・型番ヒント: 「$variantHint」")
             }
             if (existingConstraints.isNotBlank()) {
                 append("\nユーザーが既に入力済みの固定条件（必ずこの構成と矛盾させずに不足項目のみ補完すること）: $existingConstraints")
+            }
+            if (webContextBlock.isNotBlank()) {
+                append("\n")
+                append(webContextBlock)
             }
         }
         val prompt = """
@@ -1529,11 +1666,13 @@ object GeminiSpecService {
         deviceName: String,
         useGrounding: Boolean,
         enforceJsonMimeType: Boolean,
+        pageContextText: String = "",
     ): JSONObject {
+        val webContextBlock = formatWebPageContextPromptBlock(pageContextText)
         val prompt = """
             あなたはスマートウォッチ・スマートバンド・スポーツGPSウォッチのスペック整理アシスタントです。
             機種名「$deviceName」の公開スペックを、自然な日本語で以下の厳密なJSONオブジェクト1つのみで出力してください。
-            重要: 不明・未公開の項目は推測や創作をせず、必ず null または空文字 ""（配列なら []）にしてください。余計な前置きや解説は不要です。
+            重要: 不明・未公開の項目は推測や創作をせず、必ず null または空文字 ""（配列なら []）にしてください。余計な前置きや解説は不要です。$webContextBlock
 
             {
               "name": "正式な機種名",
@@ -1589,10 +1728,13 @@ object GeminiSpecService {
         existingConstraints: String,
         useGrounding: Boolean,
         enforceJsonMimeType: Boolean,
+        pageContextText: String = "",
     ): JSONObject {
+        val webContextBlock = formatWebPageContextPromptBlock(pageContextText)
         val extraHint = buildString {
             if (variantHint.isNotBlank()) append("\n追加ヒント: 「$variantHint」")
             if (existingConstraints.isNotBlank()) append("\n既存固定条件: $existingConstraints")
+            if (webContextBlock.isNotBlank()) append("\n").append(webContextBlock)
         }
         val prompt = """
             あなたはガジェット（スマホ・タブレット・イヤホン/ヘッドホン・スマートウォッチ/スマートバンド・パソコン）のスペック整理アシスタントです。

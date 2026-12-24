@@ -17,7 +17,42 @@ import androidx.compose.ui.unit.dp
  */
 object AppIcons {
 
-    // ===== Official Material Symbols Rounded (migrated from XML & v2.0 additions) =====
+    // ===== Official Material Symbols Rounded (migrated from XML & v2.0-v2.2 additions) =====
+    val Notifications: ImageVector by lazy {
+        materialSymbolSvg(
+            "notifications",
+            "M160-200v-80h80v-280q0-83 50-147.5T420-792v-28q0-25 17.5-42.5T480-880q25 0 42.5 17.5T540-820v28q80 20 130 84.5T720-560v280h80v80H160Zm320-300Zm0 420q-33 0-56.5-23.5T400-160h160q0 33-23.5 56.5T480-80ZM320-280h320v-280q0-66-47-113t-113-47q-66 0-113 47t-47 113v280Z",
+        )
+    }
+
+    val Lock: ImageVector by lazy {
+        materialSymbolSvg(
+            "lock",
+            "M240-80q-33 0-56.5-23.5T160-160v-400q0-33 23.5-56.5T240-640h40v-80q0-83 58.5-141.5T480-920q83 0 141.5 58.5T680-720v80h40q33 0 56.5 23.5T800-560v400q0 33-23.5 56.5T720-80H240Zm0-80h480v-400H240v400Zm240-120q33 0 56.5-23.5T560-360q0-33-23.5-56.5T480-440q-33 0-56.5 23.5T400-360q0 33 23.5 56.5T480-280ZM360-640h240v-80q0-50-35-85t-85-35q-50 0-85 35t-35 85v80ZM240-160v-400 400Z",
+        )
+    }
+
+    val PushPin: ImageVector by lazy {
+        materialSymbolSvg(
+            "push_pin",
+            "m640-480 80 80v80H520v240l-40 40-40-40v-240H240v-80l80-80v-280h-40v-80h400v80h-40v280Zm-286 80h252l-46-46v-314H400v314l-46 46Zm126 0Z",
+        )
+    }
+
+    val Public: ImageVector by lazy {
+        materialSymbolSvg(
+            "public",
+            "M480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm-40-82v-78q-33 0-56.5-23.5T360-320v-40L168-552q-3 18-5.5 36t-2.5 36q0 121 79.5 212T440-162Zm276-102q20-22 36-47.5t26.5-53q10.5-27.5 16-56.5t5.5-59q0-98-54.5-179T600-776v16q0 33-23.5 56.5T520-680h-80v80q0 17-11.5 28.5T400-560h-80v80h240q17 0 28.5 11.5T600-440v120h40q26 0 47 15.5t29 40.5Z",
+        )
+    }
+
+    val Remove: ImageVector by lazy {
+        materialSymbolSvg(
+            "remove",
+            "M240-440q-17 0-28.5-11.5T200-480q0-17 11.5-28.5T240-520h480q17 0 28.5 11.5T760-480q0 17-11.5 28.5T720-440H240Z",
+        )
+    }
+
     val PhotoCamera: ImageVector by lazy {
         materialSymbolSvg(
             "photo_camera",

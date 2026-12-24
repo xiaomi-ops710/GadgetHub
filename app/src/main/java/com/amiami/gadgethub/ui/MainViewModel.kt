@@ -110,6 +110,7 @@ enum class AppTab(val label: String) {
 enum class DedicatedRoute {
     NONE,
     SETTINGS,
+    APP_UPDATE,
     ABOUT,
     HISTORY,
     NEWS,
@@ -602,7 +603,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             repository.settings
-                .map { it.notifyAppUpdates to it.notifyReturnReminders }
+                .map { it.effectiveNotifyAppUpdates to it.effectiveNotifyReturnReminders }
                 .distinctUntilChanged()
                 .collect { (notifyUpdates, notifyReturns) ->
                     val appContext = getApplication<Application>()
@@ -692,6 +693,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         localOverrides.update { it.copy(dedicatedRoute = DedicatedRoute.SETTINGS) }
     }
 
+    fun openAppUpdate() {
+        localOverrides.update { it.copy(dedicatedRoute = DedicatedRoute.APP_UPDATE) }
+    }
+
+    fun closeAppUpdate() {
+        localOverrides.update { it.copy(dedicatedRoute = DedicatedRoute.SETTINGS) }
+    }
+
     fun openHistory() {
         localOverrides.update { it.copy(dedicatedRoute = DedicatedRoute.HISTORY, detailDeviceId = null) }
     }
@@ -754,7 +763,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     selectTab(AppTab.HOME)
                 }
                 AppDeepLinkDestination.UpdateCheck -> {
-                    openSettings()
+                    openAppUpdate()
                     _navigationEvents.tryEmit(AppNavigationEvent.OpenAppUpdateCheck)
                 }
                 is AppDeepLinkDestination.SharedContent -> {
@@ -1471,6 +1480,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setGeminiThinkingLevel(level: com.amiami.gadgethub.data.GeminiThinkingLevel) {
+        viewModelScope.launch {
+            repository.setGeminiThinkingLevel(level)
+        }
+    }
+
+    fun togglePinnedAiChatThread(threadId: Long) {
+        viewModelScope.launch {
+            repository.togglePinnedAiChatThread(threadId)
+        }
+    }
+
     fun setAiAutoFallbackPersistModel(persist: Boolean) {
         viewModelScope.launch {
             repository.setAiAutoFallbackPersistModel(persist)
@@ -2014,6 +2035,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         targetCategory: DeviceCategory? = null,
         variantHint: String = "",
         existingConstraints: String = "",
+        pageContextText: String = "",
         overrideUseGrounding: Boolean? = null,
         onStage: (String) -> Unit,
         onComplete: (Result<AiDeviceSpecDraft>) -> Unit,
@@ -2025,7 +2047,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val settings = uiState.value.settings
         val effectiveGrounding = overrideUseGrounding ?: settings.geminiGroundingEnabled
-        val queryKey = "${deviceName.trim().lowercase()}|${targetCategory?.name}|${variantHint.trim().lowercase()}|$effectiveGrounding"
+        val queryKey = "${deviceName.trim().lowercase()}|${targetCategory?.name}|${variantHint.trim().lowercase()}|${pageContextText.length}|$effectiveGrounding"
         val nowMs = System.currentTimeMillis()
         if (isEditorAiFetchInFlight &&
             AiGroundingFallbackPolicy.isWithinDuplicateCooldown(
@@ -2053,6 +2075,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     targetCategory = targetCategory,
                     variantHint = variantHint,
                     existingConstraints = existingConstraints,
+                    pageContextText = pageContextText,
                     fallbackModelId = resolveFlashLiteFallbackModelId(),
                     onStageChange = { stage ->
                         if (editorAiRequestId.get() == requestId) {
@@ -2263,17 +2286,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setNotificationsMasterEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setNotificationsMasterEnabled(enabled)
+            val latest = repository.settings.first()
+            GadgetWorkScheduler.syncAppUpdateWork(getApplication(), enabled && latest.notifyAppUpdates)
+            GadgetWorkScheduler.syncReturnReminderWork(getApplication(), enabled && latest.notifyReturnReminders)
+        }
+    }
+
     fun setNotifyAppUpdates(enabled: Boolean) {
         viewModelScope.launch {
             repository.setNotifyAppUpdates(enabled)
-            GadgetWorkScheduler.syncAppUpdateWork(getApplication(), enabled)
+            val master = repository.settings.first().notificationsMasterEnabled
+            GadgetWorkScheduler.syncAppUpdateWork(getApplication(), master && enabled)
         }
     }
 
     fun setNotifyReturnReminders(enabled: Boolean) {
         viewModelScope.launch {
             repository.setNotifyReturnReminders(enabled)
-            GadgetWorkScheduler.syncReturnReminderWork(getApplication(), enabled)
+            val master = repository.settings.first().notificationsMasterEnabled
+            GadgetWorkScheduler.syncReturnReminderWork(getApplication(), master && enabled)
         }
     }
 
@@ -3101,6 +3135,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             val imagePaths = repository.deleteAiChatThread(threadId)
+            repository.unpinAiChatThread(threadId)
             if (imagePaths.isNotEmpty()) {
                 AiChatImageHelper.deleteManagedImages(getApplication(), imagePaths)
             }
@@ -3189,6 +3224,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     turns = turns,
                     useGrounding = settings.geminiGroundingEnabled,
                     ownedDevicesContext = ownedContext,
+                    thinkingLevel = settings.geminiThinkingLevel,
                     fallbackModelId = resolveFlashLiteFallbackModelId(),
                     onStatusStage = { stage ->
                         if (aiChatRequestId.get() == requestId) {
@@ -3287,6 +3323,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     turns = turns,
                     useGrounding = settings.geminiGroundingEnabled,
                     ownedDevicesContext = ownedContext,
+                    thinkingLevel = settings.geminiThinkingLevel,
                     fallbackModelId = resolveFlashLiteFallbackModelId(),
                     onStatusStage = { stage ->
                         if (aiChatRequestId.get() == requestId) {

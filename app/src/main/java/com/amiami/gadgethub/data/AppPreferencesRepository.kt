@@ -58,6 +58,22 @@ enum class AccentColorPreset(val label: String) {
     }
 }
 
+enum class GeminiThinkingLevel(
+    val label: String,
+    val subtitle: String,
+    val thinkingBudget: Int?,
+) {
+    AUTO("自動", "モデルにおまかせ", null),
+    LOW("軽量", "素早く簡潔に回答", 512),
+    MEDIUM("標準", "バランス重視で推論", 2048),
+    HIGH("熟考", "深く丁寧に比較・分析", 8192);
+
+    companion object {
+        fun fromName(raw: String?): GeminiThinkingLevel =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: AUTO
+    }
+}
+
 data class RssFeedSource(
     val id: String,
     val name: String,
@@ -450,6 +466,8 @@ data class AppSettings(
     val neuralGlowEnabled: Boolean = true,
     val geminiModelId: String = GeminiModelPolicy.DEFAULT_FALLBACK_MODEL_ID,
     val geminiGroundingEnabled: Boolean = false,
+    val geminiThinkingLevel: GeminiThinkingLevel = GeminiThinkingLevel.AUTO,
+    val pinnedAiChatThreadIds: Set<Long> = emptySet(),
     val aiAutoFallbackPersistModel: Boolean = false,
     val cachedGeminiModels: List<GeminiModelOption> = emptyList(),
     val rssFeeds: List<RssFeedSource> = DefaultRssFeeds.initial,
@@ -460,6 +478,7 @@ data class AppSettings(
     val returnTargetDateIso: String = "",
     val aiCompletedDeviceIds: Set<Long> = emptySet(),
     val receiveBetaUpdates: Boolean = false,
+    val notificationsMasterEnabled: Boolean = true,
     val notifyAppUpdates: Boolean = false,
     val notifyReturnReminders: Boolean = false,
     val notifyDeviceConnection: Boolean = false,
@@ -469,6 +488,18 @@ data class AppSettings(
 ) {
     val updateChannel: UpdateChannel
         get() = UpdateChannel.fromLegacyBetaFlag(receiveBetaUpdates)
+
+    val effectiveNotifyAppUpdates: Boolean
+        get() = notificationsMasterEnabled && notifyAppUpdates
+
+    val effectiveNotifyReturnReminders: Boolean
+        get() = notificationsMasterEnabled && notifyReturnReminders
+
+    val effectiveNotifyDeviceConnection: Boolean
+        get() = notificationsMasterEnabled && notifyDeviceConnection
+
+    val effectiveNotifyLowBatteryAlert: Boolean
+        get() = notificationsMasterEnabled && notifyDeviceConnection && notifyLowBatteryAlert
 }
 
 class AppPreferencesRepository(private val context: Context) {
@@ -486,6 +517,8 @@ class AppPreferencesRepository(private val context: Context) {
         val NEURAL_GLOW_ENABLED = booleanPreferencesKey("neural_glow_enabled")
         val GEMINI_MODEL_ID = stringPreferencesKey("gemini_model_id")
         val GEMINI_GROUNDING_ENABLED = booleanPreferencesKey("gemini_grounding_enabled")
+        val GEMINI_THINKING_LEVEL = stringPreferencesKey("gemini_thinking_level")
+        val PINNED_AI_CHAT_THREAD_IDS_JSON = stringPreferencesKey("pinned_ai_chat_thread_ids_json")
         val AI_AUTO_FALLBACK_PERSIST = booleanPreferencesKey("ai_auto_fallback_persist")
         val CACHED_GEMINI_MODELS_JSON = stringPreferencesKey("cached_gemini_models_json")
         val RSS_FEEDS_JSON = stringPreferencesKey("rss_feeds_json")
@@ -498,6 +531,7 @@ class AppPreferencesRepository(private val context: Context) {
         val COMPARE_SLOTS_JSON = stringPreferencesKey("compare_slots_json")
         val AI_COMPLETED_DEVICE_IDS_JSON = stringPreferencesKey("ai_completed_device_ids_json")
         val RECEIVE_BETA_UPDATES = booleanPreferencesKey("receive_beta_updates")
+        val NOTIFICATIONS_MASTER_ENABLED = booleanPreferencesKey("notifications_master_enabled")
         val NOTIFY_APP_UPDATES = booleanPreferencesKey("notify_app_updates")
         val NOTIFY_RETURN_REMINDERS = booleanPreferencesKey("notify_return_reminders")
         val NOTIFY_DEVICE_CONNECTION = booleanPreferencesKey("notify_device_connection")
@@ -526,6 +560,8 @@ class AppPreferencesRepository(private val context: Context) {
                 geminiModelId = prefs[Keys.GEMINI_MODEL_ID]?.ifBlank { GeminiModelPolicy.DEFAULT_FALLBACK_MODEL_ID }
                     ?: GeminiModelPolicy.DEFAULT_FALLBACK_MODEL_ID,
                 geminiGroundingEnabled = prefs[Keys.GEMINI_GROUNDING_ENABLED] ?: false,
+                geminiThinkingLevel = GeminiThinkingLevel.fromName(prefs[Keys.GEMINI_THINKING_LEVEL]),
+                pinnedAiChatThreadIds = AiCompletedDeviceIdsCodec.deserialize(prefs[Keys.PINNED_AI_CHAT_THREAD_IDS_JSON]),
                 aiAutoFallbackPersistModel = prefs[Keys.AI_AUTO_FALLBACK_PERSIST] ?: false,
                 cachedGeminiModels = GeminiModelOptionCodec.deserialize(prefs[Keys.CACHED_GEMINI_MODELS_JSON]),
                 rssFeeds = DefaultRssFeeds.deserialize(prefs[Keys.RSS_FEEDS_JSON]),
@@ -536,6 +572,7 @@ class AppPreferencesRepository(private val context: Context) {
                 returnTargetDateIso = prefs[Keys.RETURN_TARGET_DATE].orEmpty(),
                 aiCompletedDeviceIds = AiCompletedDeviceIdsCodec.deserialize(prefs[Keys.AI_COMPLETED_DEVICE_IDS_JSON]),
                 receiveBetaUpdates = prefs[Keys.RECEIVE_BETA_UPDATES] ?: false,
+                notificationsMasterEnabled = prefs[Keys.NOTIFICATIONS_MASTER_ENABLED] ?: true,
                 notifyAppUpdates = prefs[Keys.NOTIFY_APP_UPDATES] ?: false,
                 notifyReturnReminders = prefs[Keys.NOTIFY_RETURN_REMINDERS] ?: false,
                 notifyDeviceConnection = prefs[Keys.NOTIFY_DEVICE_CONNECTION] ?: false,
@@ -647,6 +684,31 @@ class AppPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setGeminiThinkingLevel(level: GeminiThinkingLevel) {
+        context.appPreferencesDataStore.edit { prefs ->
+            prefs[Keys.GEMINI_THINKING_LEVEL] = level.name
+        }
+    }
+
+    suspend fun togglePinnedAiChatThread(threadId: Long) {
+        if (threadId <= 0L) return
+        context.appPreferencesDataStore.edit { prefs ->
+            val current = AiCompletedDeviceIdsCodec.deserialize(prefs[Keys.PINNED_AI_CHAT_THREAD_IDS_JSON])
+            val updated = if (threadId in current) current - threadId else current + threadId
+            prefs[Keys.PINNED_AI_CHAT_THREAD_IDS_JSON] = AiCompletedDeviceIdsCodec.serialize(updated)
+        }
+    }
+
+    suspend fun unpinAiChatThread(threadId: Long) {
+        if (threadId <= 0L) return
+        context.appPreferencesDataStore.edit { prefs ->
+            val current = AiCompletedDeviceIdsCodec.deserialize(prefs[Keys.PINNED_AI_CHAT_THREAD_IDS_JSON])
+            if (threadId in current) {
+                prefs[Keys.PINNED_AI_CHAT_THREAD_IDS_JSON] = AiCompletedDeviceIdsCodec.serialize(current - threadId)
+            }
+        }
+    }
+
     suspend fun setAiAutoFallbackPersistModel(persist: Boolean) {
         context.appPreferencesDataStore.edit { prefs ->
             prefs[Keys.AI_AUTO_FALLBACK_PERSIST] = persist
@@ -693,6 +755,12 @@ class AppPreferencesRepository(private val context: Context) {
     suspend fun setReceiveBetaUpdates(enabled: Boolean) {
         context.appPreferencesDataStore.edit { prefs ->
             prefs[Keys.RECEIVE_BETA_UPDATES] = enabled
+        }
+    }
+
+    suspend fun setNotificationsMasterEnabled(enabled: Boolean) {
+        context.appPreferencesDataStore.edit { prefs ->
+            prefs[Keys.NOTIFICATIONS_MASTER_ENABLED] = enabled
         }
     }
 
@@ -805,6 +873,7 @@ class AppPreferencesRepository(private val context: Context) {
             prefs[Keys.NEURAL_GLOW_ENABLED] = settings.neuralGlowEnabled
             prefs[Keys.GEMINI_MODEL_ID] = settings.geminiModelId.ifBlank { GeminiModelPolicy.DEFAULT_FALLBACK_MODEL_ID }
             prefs[Keys.GEMINI_GROUNDING_ENABLED] = settings.geminiGroundingEnabled
+            prefs[Keys.GEMINI_THINKING_LEVEL] = settings.geminiThinkingLevel.name
             prefs[Keys.AI_AUTO_FALLBACK_PERSIST] = settings.aiAutoFallbackPersistModel
             prefs[Keys.RSS_FEEDS_JSON] = DefaultRssFeeds.serialize(settings.rssFeeds)
             prefs[Keys.NEWS_NG_WORDS_JSON] = NewsNgWordsCodec.serialize(settings.newsNgWords)
@@ -816,7 +885,12 @@ class AppPreferencesRepository(private val context: Context) {
                 prefs[Keys.AI_COMPLETED_DEVICE_IDS_JSON] =
                     AiCompletedDeviceIdsCodec.serialize(settings.aiCompletedDeviceIds)
             }
+            if (settings.pinnedAiChatThreadIds.isNotEmpty()) {
+                prefs[Keys.PINNED_AI_CHAT_THREAD_IDS_JSON] =
+                    AiCompletedDeviceIdsCodec.serialize(settings.pinnedAiChatThreadIds)
+            }
             prefs[Keys.RECEIVE_BETA_UPDATES] = settings.receiveBetaUpdates
+            prefs[Keys.NOTIFICATIONS_MASTER_ENABLED] = settings.notificationsMasterEnabled
         }
     }
 }

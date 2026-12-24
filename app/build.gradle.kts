@@ -16,8 +16,8 @@ android {
     applicationId = "com.amiami.gadgethub"
     minSdk = 24
     targetSdk = 37
-    versionCode = 10
-    versionName = "2.2-beta3"
+    versionCode = 11
+    versionName = "2.2-beta4"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

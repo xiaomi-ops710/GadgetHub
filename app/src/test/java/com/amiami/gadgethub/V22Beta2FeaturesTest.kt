@@ -43,8 +43,8 @@ class V22Beta2FeaturesTest {
     @Test
     fun versionAndUpdateChannelPolicy_workForBetaAndStable() {
         assertEquals("com.amiami.gadgethub", BuildConfig.APPLICATION_ID)
-        assertEquals("2.2-beta3", BuildConfig.VERSION_NAME)
-        assertEquals(10, BuildConfig.VERSION_CODE)
+        assertEquals("2.2-beta4", BuildConfig.VERSION_NAME)
+        assertEquals(11, BuildConfig.VERSION_CODE)
         assertTrue(UpdateChannelPolicy.isRunningBetaVersion(BuildConfig.VERSION_NAME))
         assertFalse(UpdateChannelPolicy.isRunningBetaVersion("2.2"))
 

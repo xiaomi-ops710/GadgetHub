@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
@@ -53,6 +56,8 @@ import com.amiami.gadgethub.ui.components.ExpressiveConnectedButtonGroup
 import com.amiami.gadgethub.ui.components.ExpressiveSectionLabel
 import com.amiami.gadgethub.ui.components.ExpressiveSettingsRow
 import com.amiami.gadgethub.ui.components.ExpressiveSwitch
+import com.amiami.gadgethub.ui.components.SettingHeroIllustrationBanner
+import com.amiami.gadgethub.ui.components.SettingIllustrationType
 import com.amiami.gadgethub.ui.components.segmentedItemShape
 import com.amiami.gadgethub.ui.haptics.rememberAppHaptics
 import com.amiami.gadgethub.ui.icons.AppIcons
@@ -67,11 +72,13 @@ private enum class PendingNotificationToggle {
 @Composable
 internal fun SettingsNotificationsSection(
     settings: AppSettings,
+    onToggleNotificationsMaster: (Boolean) -> Unit = {},
     onToggleNotifyAppUpdates: (Boolean) -> Unit,
     onToggleNotifyReturnReminders: (Boolean) -> Unit,
     onToggleNotifyDeviceConnection: (Boolean) -> Unit,
     onToggleNotifyLowBatteryAlert: (Boolean) -> Unit,
     onNotifyMessage: (String) -> Unit,
+    showHeroBanner: Boolean = true,
 ) {
     val context = LocalContext.current
     val haptics = rememberAppHaptics()
@@ -132,175 +139,278 @@ internal fun SettingsNotificationsSection(
         enableAction()
     }
 
-    val anyNotificationEnabled = settings.notifyAppUpdates ||
-        settings.notifyReturnReminders ||
-        settings.notifyDeviceConnection
-    val showDeniedBanner = permissionDeniedExplicitly || (anyNotificationEnabled && !hasNotifPermission)
+    val masterEnabled = settings.notificationsMasterEnabled
+    val anyNotificationEnabled = settings.effectiveNotifyAppUpdates ||
+        settings.effectiveNotifyReturnReminders ||
+        settings.effectiveNotifyDeviceConnection
+    val showDeniedBanner = masterEnabled && (permissionDeniedExplicitly || (anyNotificationEnabled && !hasNotifPermission))
     val rowCount = if (settings.notifyDeviceConnection) 4 else 3
+    val subRowAlpha = if (masterEnabled) 1f else 0.48f
 
-    Column(modifier = Modifier.testTag("settings_notifications_section")) {
-        ExpressiveSectionLabel("通知")
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            ExpressiveSettingsRow(
-                title = "アプリ更新通知",
-                subtitle = "更新チャンネル（${settings.updateChannel.label}）の新着を自動チェック",
-                leadingIcon = AppIcons.SystemUpdate,
-                iconContainerColor = if (settings.notifyAppUpdates) {
-                    MaterialTheme.colorScheme.primaryContainer
+    Column(
+        modifier = Modifier.testTag("settings_notifications_section"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (showHeroBanner) {
+            SettingHeroIllustrationBanner(
+                type = SettingIllustrationType.NOTIFICATIONS,
+                title = if (masterEnabled) "通知をカスタマイズ" else "すべての通知がオフです",
+                subtitle = if (masterEnabled) {
+                    "更新・返却期限・ワイヤレス機器の接続と電池残量をお知らせします"
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
+                    "下のスイッチをオンにすると各通知設定が再び有効になります"
                 },
-                iconTint = if (settings.notifyAppUpdates) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                shape = segmentedItemShape(index = 0, count = rowCount),
-                onClick = {
-                    val next = !settings.notifyAppUpdates
+                isActive = masterEnabled,
+            )
+        }
+
+        // Android 16 / Pixel Settings prominent master switch pill
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = if (masterEnabled) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(26.dp))
+                .clickable {
+                    val next = !masterEnabled
                     haptics.toggle(next)
-                    if (next) {
-                        requestEnableToggle(PendingNotificationToggle.APP_UPDATES) {
-                            onToggleNotifyAppUpdates(true)
-                        }
+                    onToggleNotificationsMaster(next)
+                }
+                .testTag("settings_notifications_master_row"),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "通知を受け取る",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (masterEnabled) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                    Text(
+                        text = if (masterEnabled) {
+                            "アプリ内の通知機能を有効にしています"
+                        } else {
+                            "すべての通知を一括で一時停止中（個別設定は保持）"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (masterEnabled) {
+                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.84f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+                ExpressiveSwitch(
+                    checked = masterEnabled,
+                    onCheckedChange = onToggleNotificationsMaster,
+                    modifier = Modifier.testTag("settings_notifications_master_switch"),
+                )
+            }
+        }
+
+        Column {
+            ExpressiveSectionLabel("個別の通知")
+            Column(
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.alpha(subRowAlpha),
+            ) {
+                ExpressiveSettingsRow(
+                    title = "アプリ更新通知",
+                    subtitle = "更新チャンネル（${settings.updateChannel.label}）の新着を自動チェック",
+                    leadingIcon = AppIcons.SystemUpdate,
+                    iconContainerColor = if (settings.effectiveNotifyAppUpdates) {
+                        MaterialTheme.colorScheme.primaryContainer
                     } else {
-                        onToggleNotifyAppUpdates(false)
-                    }
-                },
-                trailing = {
-                    ExpressiveSwitch(
-                        checked = settings.notifyAppUpdates,
-                        onCheckedChange = { checked ->
-                            if (checked) {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    iconTint = if (settings.effectiveNotifyAppUpdates) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    shape = segmentedItemShape(index = 0, count = rowCount),
+                    onClick = if (masterEnabled) {
+                        {
+                            val next = !settings.notifyAppUpdates
+                            haptics.toggle(next)
+                            if (next) {
                                 requestEnableToggle(PendingNotificationToggle.APP_UPDATES) {
                                     onToggleNotifyAppUpdates(true)
                                 }
                             } else {
                                 onToggleNotifyAppUpdates(false)
                             }
-                        },
-                        modifier = Modifier.testTag("settings_notify_app_updates_switch"),
-                    )
-                },
-                modifier = Modifier.testTag("settings_notify_app_updates_row"),
-            )
-
-            ExpressiveSettingsRow(
-                title = "返却予定日リマインダー",
-                subtitle = "30日前・7日前・前日にお知らせ",
-                leadingIcon = AppIcons.Today,
-                iconContainerColor = if (settings.notifyReturnReminders) {
-                    MaterialTheme.colorScheme.secondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                },
-                iconTint = if (settings.notifyReturnReminders) {
-                    MaterialTheme.colorScheme.onSecondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                shape = segmentedItemShape(index = 1, count = rowCount),
-                onClick = {
-                    val next = !settings.notifyReturnReminders
-                    haptics.toggle(next)
-                    if (next) {
-                        requestEnableToggle(PendingNotificationToggle.RETURN_REMINDERS) {
-                            onToggleNotifyReturnReminders(true)
                         }
                     } else {
-                        onToggleNotifyReturnReminders(false)
-                    }
-                },
-                trailing = {
-                    ExpressiveSwitch(
-                        checked = settings.notifyReturnReminders,
-                        onCheckedChange = { checked ->
-                            if (checked) {
+                        null
+                    },
+                    trailing = {
+                        ExpressiveSwitch(
+                            checked = settings.notifyAppUpdates,
+                            enabled = masterEnabled,
+                            onCheckedChange = { checked ->
+                                if (checked) {
+                                    requestEnableToggle(PendingNotificationToggle.APP_UPDATES) {
+                                        onToggleNotifyAppUpdates(true)
+                                    }
+                                } else {
+                                    onToggleNotifyAppUpdates(false)
+                                }
+                            },
+                            modifier = Modifier.testTag("settings_notify_app_updates_switch"),
+                        )
+                    },
+                    modifier = Modifier.testTag("settings_notify_app_updates_row"),
+                )
+
+                ExpressiveSettingsRow(
+                    title = "返却予定日リマインダー",
+                    subtitle = "30日前・7日前・前日にお知らせ",
+                    leadingIcon = AppIcons.Today,
+                    iconContainerColor = if (settings.effectiveNotifyReturnReminders) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    iconTint = if (settings.effectiveNotifyReturnReminders) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    shape = segmentedItemShape(index = 1, count = rowCount),
+                    onClick = if (masterEnabled) {
+                        {
+                            val next = !settings.notifyReturnReminders
+                            haptics.toggle(next)
+                            if (next) {
                                 requestEnableToggle(PendingNotificationToggle.RETURN_REMINDERS) {
                                     onToggleNotifyReturnReminders(true)
                                 }
                             } else {
                                 onToggleNotifyReturnReminders(false)
                             }
-                        },
-                        modifier = Modifier.testTag("settings_notify_return_reminders_switch"),
-                    )
-                },
-                modifier = Modifier.testTag("settings_notify_return_reminders_row"),
-            )
-
-            ExpressiveSettingsRow(
-                title = "イヤホン・ウォッチ接続＆電池残量通知",
-                subtitle = "紐づけ済み機器の接続状態と全体の電池残量を控えめに表示",
-                leadingIcon = AppIcons.Bluetooth,
-                iconContainerColor = if (settings.notifyDeviceConnection) {
-                    MaterialTheme.colorScheme.tertiaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                },
-                iconTint = if (settings.notifyDeviceConnection) {
-                    MaterialTheme.colorScheme.onTertiaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                shape = segmentedItemShape(index = 2, count = rowCount),
-                onClick = {
-                    val next = !settings.notifyDeviceConnection
-                    haptics.toggle(next)
-                    if (next) {
-                        requestEnableToggle(PendingNotificationToggle.DEVICE_CONNECTION) {
-                            onToggleNotifyDeviceConnection(true)
                         }
                     } else {
-                        onToggleNotifyDeviceConnection(false)
-                    }
-                },
-                trailing = {
-                    ExpressiveSwitch(
-                        checked = settings.notifyDeviceConnection,
-                        onCheckedChange = { checked ->
-                            if (checked) {
+                        null
+                    },
+                    trailing = {
+                        ExpressiveSwitch(
+                            checked = settings.notifyReturnReminders,
+                            enabled = masterEnabled,
+                            onCheckedChange = { checked ->
+                                if (checked) {
+                                    requestEnableToggle(PendingNotificationToggle.RETURN_REMINDERS) {
+                                        onToggleNotifyReturnReminders(true)
+                                    }
+                                } else {
+                                    onToggleNotifyReturnReminders(false)
+                                }
+                            },
+                            modifier = Modifier.testTag("settings_notify_return_reminders_switch"),
+                        )
+                    },
+                    modifier = Modifier.testTag("settings_notify_return_reminders_row"),
+                )
+
+                ExpressiveSettingsRow(
+                    title = "イヤホン・ウォッチ接続＆電池残量通知",
+                    subtitle = "紐づけ済み機器の接続状態と全体の電池残量を控えめに表示",
+                    leadingIcon = AppIcons.Bluetooth,
+                    iconContainerColor = if (settings.effectiveNotifyDeviceConnection) {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    iconTint = if (settings.effectiveNotifyDeviceConnection) {
+                        MaterialTheme.colorScheme.onTertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    shape = segmentedItemShape(index = 2, count = rowCount),
+                    onClick = if (masterEnabled) {
+                        {
+                            val next = !settings.notifyDeviceConnection
+                            haptics.toggle(next)
+                            if (next) {
                                 requestEnableToggle(PendingNotificationToggle.DEVICE_CONNECTION) {
                                     onToggleNotifyDeviceConnection(true)
                                 }
                             } else {
                                 onToggleNotifyDeviceConnection(false)
                             }
-                        },
-                        modifier = Modifier.testTag("settings_notify_device_connection_switch"),
-                    )
-                },
-                modifier = Modifier.testTag("settings_notify_device_connection_row"),
-            )
-
-            AnimatedVisibility(
-                visible = settings.notifyDeviceConnection,
-                enter = expandVertically(motion.defaultSpatialSpec()) +
-                    fadeIn(motion.defaultEffectsSpec()),
-                exit = shrinkVertically(motion.fastSpatialSpec()) +
-                    fadeOut(motion.fastEffectsSpec()),
-            ) {
-                ExpressiveSettingsRow(
-                    title = "電池残量 20% 以下でお知らせ",
-                    subtitle = "1回の充電サイクルにつき1回だけ通知（対応機器のみ）",
-                    leadingIcon = AppIcons.BatteryFull,
-                    iconContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    shape = segmentedItemShape(index = 3, count = 4),
-                    onClick = {
-                        val next = !settings.notifyLowBatteryAlert
-                        haptics.toggle(next)
-                        onToggleNotifyLowBatteryAlert(next)
+                        }
+                    } else {
+                        null
                     },
                     trailing = {
                         ExpressiveSwitch(
-                            checked = settings.notifyLowBatteryAlert,
-                            onCheckedChange = onToggleNotifyLowBatteryAlert,
-                            modifier = Modifier.testTag("settings_notify_low_battery_switch"),
+                            checked = settings.notifyDeviceConnection,
+                            enabled = masterEnabled,
+                            onCheckedChange = { checked ->
+                                if (checked) {
+                                    requestEnableToggle(PendingNotificationToggle.DEVICE_CONNECTION) {
+                                        onToggleNotifyDeviceConnection(true)
+                                    }
+                                } else {
+                                    onToggleNotifyDeviceConnection(false)
+                                }
+                            },
+                            modifier = Modifier.testTag("settings_notify_device_connection_switch"),
                         )
                     },
-                    modifier = Modifier.testTag("settings_notify_low_battery_row"),
+                    modifier = Modifier.testTag("settings_notify_device_connection_row"),
                 )
+
+                AnimatedVisibility(
+                    visible = settings.notifyDeviceConnection,
+                    enter = expandVertically(motion.defaultSpatialSpec()) +
+                        fadeIn(motion.defaultEffectsSpec()),
+                    exit = shrinkVertically(motion.fastSpatialSpec()) +
+                        fadeOut(motion.fastEffectsSpec()),
+                ) {
+                    ExpressiveSettingsRow(
+                        title = "電池残量 20% 以下でお知らせ",
+                        subtitle = "1回の充電サイクルにつき1回だけ通知（対応機器のみ）",
+                        leadingIcon = AppIcons.BatteryFull,
+                        iconContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        shape = segmentedItemShape(index = 3, count = 4),
+                        onClick = if (masterEnabled) {
+                            {
+                                val next = !settings.notifyLowBatteryAlert
+                                haptics.toggle(next)
+                                onToggleNotifyLowBatteryAlert(next)
+                            }
+                        } else {
+                            null
+                        },
+                        trailing = {
+                            ExpressiveSwitch(
+                                checked = settings.notifyLowBatteryAlert,
+                                enabled = masterEnabled,
+                                onCheckedChange = onToggleNotifyLowBatteryAlert,
+                                modifier = Modifier.testTag("settings_notify_low_battery_switch"),
+                            )
+                        },
+                        modifier = Modifier.testTag("settings_notify_low_battery_row"),
+                    )
+                }
             }
         }
 

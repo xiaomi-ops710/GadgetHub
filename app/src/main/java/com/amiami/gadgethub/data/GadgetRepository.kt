@@ -151,6 +151,18 @@ class GadgetRepository(
         preferencesRepository.setGeminiGroundingEnabled(enabled)
     }
 
+    suspend fun setGeminiThinkingLevel(level: GeminiThinkingLevel) {
+        preferencesRepository.setGeminiThinkingLevel(level)
+    }
+
+    suspend fun togglePinnedAiChatThread(threadId: Long) {
+        preferencesRepository.togglePinnedAiChatThread(threadId)
+    }
+
+    suspend fun unpinAiChatThread(threadId: Long) {
+        preferencesRepository.unpinAiChatThread(threadId)
+    }
+
     suspend fun setAiAutoFallbackPersistModel(persist: Boolean) {
         preferencesRepository.setAiAutoFallbackPersistModel(persist)
     }
@@ -181,6 +193,10 @@ class GadgetRepository(
 
     suspend fun setReceiveBetaUpdates(enabled: Boolean) {
         preferencesRepository.setReceiveBetaUpdates(enabled)
+    }
+
+    suspend fun setNotificationsMasterEnabled(enabled: Boolean) {
+        preferencesRepository.setNotificationsMasterEnabled(enabled)
     }
 
     suspend fun setNotifyAppUpdates(enabled: Boolean) {

@@ -119,6 +119,7 @@ fun SharedGadgetImportSheet(
         deviceName: String,
         targetCategory: DeviceCategory?,
         variantHint: String,
+        pageContextText: String,
         overrideUseGrounding: Boolean?,
         onStage: (String) -> Unit,
         onComplete: (Result<AiDeviceSpecDraft>) -> Unit,
@@ -183,6 +184,7 @@ fun SharedGadgetImportSheet(
                         cleanQuery,
                         hintCat,
                         cleanHint,
+                        fetchedMeta?.extractedSpecsText.orEmpty(),
                         overrideGrounding,
                         { stage -> stageMessage = stage },
                         { result ->
@@ -869,27 +871,50 @@ fun SharedGadgetImportSheet(
                                         modifier = Modifier.weight(1f),
                                         verticalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                        val filledSpecCount = remember(currentDraft, selectedCategory) {
+                                            currentDraft.countFilledSpecFields(selectedCategory)
+                                        }
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.primaryContainer,
                                             ) {
-                                                Icon(
-                                                    imageVector = deviceCategoryIcon(selectedCategory),
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                    modifier = Modifier.size(14.dp),
-                                                )
-                                                Text(
-                                                    text = selectedCategory.label,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                )
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = deviceCategoryIcon(selectedCategory),
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        modifier = Modifier.size(14.dp),
+                                                    )
+                                                    Text(
+                                                        text = selectedCategory.label,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    )
+                                                }
+                                            }
+                                            if (filledSpecCount > 0) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                                    modifier = Modifier.testTag("shared_import_spec_count_badge"),
+                                                ) {
+                                                    Text(
+                                                        text = "取得スペック：${filledSpecCount}項目",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                    )
+                                                }
                                             }
                                         }
                                         Text(
@@ -1309,6 +1334,9 @@ private fun buildSharedPreviewSpecCells(
             audio?.subtypeLabel?.takeIf { it.isNotBlank() }?.let {
                 SharedPreviewSpecCell("タイプ", it, AppIcons.Headphones)
             },
+            audio?.driverConfig?.takeIf { it.isNotBlank() }?.let {
+                SharedPreviewSpecCell("ドライバー", it, AudioIcons.GraphicEq)
+            },
             audio?.formatAncSummary()?.takeIf { it.isNotBlank() && it != "未設定" }?.let {
                 SharedPreviewSpecCell("ANC・外音", it, AudioIcons.NoiseControlOff)
             },
@@ -1319,44 +1347,78 @@ private fun buildSharedPreviewSpecCells(
                 ?.takeIf { it.isNotBlank() && it != "未設定" }?.let {
                     SharedPreviewSpecCell("バッテリー", it, AppIcons.BatteryFull)
                 },
-        )
+            audio?.bluetoothVersion?.takeIf { it.isNotBlank() }?.let {
+                SharedPreviewSpecCell("Bluetooth", "BT $it", AppIcons.Bluetooth)
+            },
+            audio?.waterResistance?.ifBlank { draft.waterResistance }?.takeIf { it.isNotBlank() }?.let {
+                SharedPreviewSpecCell("防水防塵", it, AppIcons.WaterDrop)
+            },
+            audio?.formatCompactWeightLabel()?.ifBlank { draft.weight }?.takeIf { it.isNotBlank() }?.let {
+                SharedPreviewSpecCell("重さ", it, AppIcons.Scale)
+            },
+        ).take(8)
     }
 
     DeviceCategory.SMARTWATCH -> {
         val watch = draft.watchSpecs
         listOfNotNull(
-            watch?.watchOsLabel?.takeIf { it.isNotBlank() }?.let {
+            watch?.watchOsLabel?.ifBlank { draft.osRom }?.takeIf { it.isNotBlank() }?.let {
                 SharedPreviewSpecCell("OS", it, AppIcons.Watch)
             },
             watch?.formatCaseSummary()?.takeIf { it.isNotBlank() && it != "未設定" }?.let {
                 SharedPreviewSpecCell("ケース", it, WatchIcons.Watch)
             },
+            watch?.formatDisplaySummary()?.ifBlank { draft.displaySpec }?.takeIf { it.isNotBlank() }?.let {
+                SharedPreviewSpecCell("ディスプレイ", it, AppIcons.Display)
+            },
             watch?.formatBatterySummary()?.ifBlank { draft.battery }
                 ?.takeIf { it.isNotBlank() && it != "未設定" }?.let {
                     SharedPreviewSpecCell("バッテリー", it, AppIcons.BatteryFull)
                 },
-            watch?.nfcPaymentLabel?.takeIf { it.isNotBlank() }?.let {
+            watch?.nfcPaymentLabel?.ifBlank { draft.felicaSupport }?.takeIf { it.isNotBlank() }?.let {
                 SharedPreviewSpecCell("NFC決済", it, AppIcons.Contactless)
             },
-        )
+            watch?.gpsTypeLabel?.takeIf { it.isNotBlank() }?.let {
+                SharedPreviewSpecCell("GPS", it, AppIcons.Public)
+            },
+            watch?.waterDurability?.ifBlank { draft.waterResistance }?.takeIf { it.isNotBlank() }?.let {
+                SharedPreviewSpecCell("防水・耐久", it, AppIcons.WaterDrop)
+            },
+            watch?.formatCompactWeightLabel()?.ifBlank { draft.weight }?.takeIf { it.isNotBlank() }?.let {
+                SharedPreviewSpecCell("重さ", it, AppIcons.Scale)
+            },
+        ).take(8)
     }
 
     DeviceCategory.PC -> {
         val pc = draft.pcSpecs
         listOfNotNull(
-            pc?.cpuModel?.takeIf { it.isNotBlank() }?.let {
+            pc?.cpuModel?.ifBlank { draft.soc }?.takeIf { it.isNotBlank() }?.let {
                 SharedPreviewSpecCell("CPU", it, AppIcons.Memory)
             },
-            pc?.formatMemorySummary()?.takeIf { it.isNotBlank() && it != "未設定" }?.let {
-                SharedPreviewSpecCell("メモリ", it, AppIcons.Memory)
-            },
+            pc?.formatMemorySummary()?.ifBlank { draft.memoryStorage }
+                ?.takeIf { it.isNotBlank() && it != "未設定" }?.let {
+                    SharedPreviewSpecCell("メモリ", it, AppIcons.Memory)
+                },
             pc?.storageSummary?.takeIf { it.isNotBlank() }?.let {
                 SharedPreviewSpecCell("ストレージ", it, AppIcons.Storage)
             },
             pc?.gpuModel?.takeIf { it.isNotBlank() }?.let {
                 SharedPreviewSpecCell("GPU", it, PcIcons.Monitor)
             },
-        )
+            pc?.formatDisplaySummary()?.ifBlank { draft.displaySpec }?.takeIf { it.isNotBlank() }?.let {
+                SharedPreviewSpecCell("ディスプレイ", it, AppIcons.Display)
+            },
+            pc?.osLabel?.ifBlank { draft.osRom }?.takeIf { it.isNotBlank() }?.let {
+                SharedPreviewSpecCell("OS", it, AppIcons.Devices)
+            },
+            pc?.formatPowerOrBatterySummary()?.ifBlank { draft.battery }?.takeIf { it.isNotBlank() }?.let {
+                SharedPreviewSpecCell("バッテリー・電源", it, AppIcons.BatteryFull)
+            },
+            pc?.weightLabel?.ifBlank { draft.weight }?.takeIf { it.isNotBlank() }?.let {
+                SharedPreviewSpecCell("重さ", it, AppIcons.Scale)
+            },
+        ).take(8)
     }
 
     else -> listOfNotNull(
@@ -1372,5 +1434,17 @@ private fun buildSharedPreviewSpecCells(
         draft.battery.takeIf { it.isNotBlank() }?.let {
             SharedPreviewSpecCell("バッテリー", it, AppIcons.BatteryFull)
         },
-    )
+        draft.cameraRear.takeIf { it.isNotBlank() }?.let {
+            SharedPreviewSpecCell("背面カメラ", it, AppIcons.PhotoCamera)
+        },
+        draft.weight.takeIf { it.isNotBlank() }?.let {
+            SharedPreviewSpecCell("重さ", it, AppIcons.Scale)
+        },
+        draft.felicaSupport.takeIf { it.isNotBlank() }?.let {
+            SharedPreviewSpecCell("FeliCa", it, AppIcons.Contactless)
+        },
+        draft.waterResistance.takeIf { it.isNotBlank() }?.let {
+            SharedPreviewSpecCell("防水防塵", it, AppIcons.WaterDrop)
+        },
+    ).take(8)
 }

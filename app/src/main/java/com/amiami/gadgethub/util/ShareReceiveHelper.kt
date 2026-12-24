@@ -31,6 +31,7 @@ data class SharedPageMetadata(
     val title: String = "",
     val description: String = "",
     val resolvedUrl: String = "",
+    val extractedSpecsText: String = "",
 )
 
 enum class SharedMetadataFetchOutcome {
@@ -56,7 +57,8 @@ object ShareReceiveHelper {
     private const val READ_TIMEOUT_MS = 4_000
     const val OVERALL_METADATA_TIMEOUT_MS = 6_000L
     private const val MAX_REDIRECTS = 3
-    private const val MAX_HTML_BYTES = 128 * 1024 // 128 KB
+    private const val MAX_HTML_BYTES = 384 * 1024 // 384 KB
+    private const val MAX_EXTRACTED_SPECS_CHARS = 10_000
     private const val USER_AGENT = "GadgetHub-Android/2.2"
 
     private val URL_REGEX = Regex("""https?://[^\s<>"'`\u3000]+""", RegexOption.IGNORE_CASE)
@@ -66,6 +68,25 @@ object ShareReceiveHelper {
     private val TITLE_TAG_REGEX = Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val META_TAG_REGEX = Regex("""<meta\s+[^>]*>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val ATTR_REGEX = Regex("""([a-zA-Z0-9:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+    private val HEADER_CHARSET_REGEX = Regex("""charset\s*=\s*["']?([a-zA-Z0-9._\-]+)""", RegexOption.IGNORE_CASE)
+    private val META_CHARSET_REGEX = Regex("""<meta[^>]+charset\s*=\s*["']?([a-zA-Z0-9._\-]+)""", RegexOption.IGNORE_CASE)
+    private val JSON_LD_SCRIPT_REGEX = Regex(
+        """<script[^>]*type\s*=\s*["']application/ld\+json["'][^>]*>(.*?)</script>""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val NOISE_BLOCK_REGEX = Regex(
+        """<(script|style|noscript|svg|iframe|nav|header|footer|aside)\b[^>]*>.*?</\1>""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val HTML_COMMENT_REGEX = Regex("""<!--.*?-->""", RegexOption.DOT_MATCHES_ALL)
+    private val TABLE_ROW_REGEX = Regex("""<tr\b[^>]*>(.*?)</tr>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val TABLE_CELL_REGEX = Regex("""<(?:th|td)\b[^>]*>(.*?)</(?:th|td)>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val DL_BLOCK_REGEX = Regex("""<dl\b[^>]*>(.*?)</dl>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val DT_DD_REGEX = Regex("""<(dt|dd)\b[^>]*>(.*?)</\1>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val LI_TAG_REGEX = Regex("""<li\b[^>]*>(.*?)</li>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val HTML_TAG_REGEX = Regex("""<[^>]+>""")
+    private val DEC_ENTITY_REGEX = Regex("""&#(\d{1,7});""")
+    private val HEX_ENTITY_REGEX = Regex("""&#[xX]([0-9a-fA-F]{1,6});""")
 
     private val SITE_SUFFIX_PATTERNS = listOf(
         Regex("""\s*[-|｜:：]\s*Amazon\.co\.jp.*$""", RegexOption.IGNORE_CASE),
@@ -422,9 +443,10 @@ object ShareReceiveHelper {
                     return@withContext null
                 }
 
-                val html = conn.inputStream.use { input ->
-                    readBoundedText(input, MAX_HTML_BYTES)
+                val rawBytes = conn.inputStream.use { input ->
+                    readBoundedBytes(input, MAX_HTML_BYTES)
                 }
+                val html = decodeHtmlBytes(rawBytes, conn.contentType)
                 return@withContext parseHtmlMetadata(html, resolvedUrl = currentUrl)
             }
             @Suppress("UNREACHABLE_CODE")
@@ -468,19 +490,229 @@ object ShareReceiveHelper {
 
         val chosenTitle = ogTitle.ifBlank { pageTitle }.take(180)
         val chosenDesc = ogDesc.ifBlank { metaDesc }.take(300)
-        if (chosenTitle.isBlank() && chosenDesc.isBlank()) return null
+        val extractedSpecs = extractStructuredSpecsText(html, MAX_EXTRACTED_SPECS_CHARS)
+        if (chosenTitle.isBlank() && chosenDesc.isBlank() && extractedSpecs.isBlank()) return null
 
         return SharedPageMetadata(
             title = chosenTitle,
             description = chosenDesc,
             resolvedUrl = resolvedUrl,
+            extractedSpecsText = extractedSpecs,
         )
+    }
+
+    /**
+     * Decodes raw HTML bytes using Content-Type header or embedded `<meta charset>` declarations,
+     * mapping Japanese legacy charsets (`Shift_JIS` -> `Windows-31J`, `EUC-JP`, `ISO-2022-JP`) safely.
+     */
+    fun decodeHtmlBytes(bytes: ByteArray, contentTypeHeader: String? = null): String {
+        if (bytes.isEmpty()) return ""
+        val headerCharset = contentTypeHeader?.let { HEADER_CHARSET_REGEX.find(it)?.groupValues?.getOrNull(1) }
+        val headProbe = String(bytes, 0, minOf(bytes.size, 4096), Charsets.ISO_8859_1)
+        val metaCharset = META_CHARSET_REGEX.find(headProbe)?.groupValues?.getOrNull(1)
+        val rawCharsetName = (headerCharset ?: metaCharset)?.trim().orEmpty()
+        val resolvedCharset = resolveJapaneseSafeCharset(rawCharsetName)
+        return runCatching { String(bytes, resolvedCharset) }
+            .getOrElse { String(bytes, Charsets.UTF_8) }
+    }
+
+    private fun resolveJapaneseSafeCharset(rawName: String): java.nio.charset.Charset {
+        if (rawName.isBlank()) return Charsets.UTF_8
+        val normalized = rawName.lowercase(Locale.US).replace("_", "-")
+        val targetName = when {
+            normalized == "shift-jis" || normalized == "sjis" || normalized == "x-sjis" ||
+                normalized == "ms932" || normalized == "cp932" || normalized == "windows-31j" -> "Windows-31J"
+            normalized == "euc-jp" || normalized == "x-euc-jp" -> "EUC-JP"
+            normalized == "iso-2022-jp" -> "ISO-2022-JP"
+            normalized == "utf-8" || normalized == "utf8" -> "UTF-8"
+            else -> rawName
+        }
+        return runCatching { java.nio.charset.Charset.forName(targetName) }
+            .getOrElse { Charsets.UTF_8 }
+    }
+
+    /**
+     * Extracts structured product specifications from raw HTML (JSON-LD Product, `<table>` spec rows,
+     * `<dl>` key-value definitions, informative `<li>` spec bullets, and cleaned body text) up to [maxChars].
+     */
+    fun extractStructuredSpecsText(html: String, maxChars: Int = MAX_EXTRACTED_SPECS_CHARS): String {
+        if (html.isBlank() || maxChars <= 0) return ""
+        val sections = mutableListOf<String>()
+        val seenLines = LinkedHashSet<String>()
+
+        fun addUniqueLine(target: MutableList<String>, rawLine: String) {
+            val cleaned = rawLine.replace(Regex("""\s+"""), " ").trim()
+            if (cleaned.length < 3 || cleaned.length > 320) return
+            if (seenLines.add(cleaned)) {
+                target += cleaned
+            }
+        }
+
+        // 1. JSON-LD Product / additionalProperty extraction
+        val jsonLdLines = mutableListOf<String>()
+        JSON_LD_SCRIPT_REGEX.findAll(html).forEach { match ->
+            val rawJson = match.groupValues[1].trim()
+            if (rawJson.isNotEmpty()) {
+                extractJsonLdProductLines(rawJson, jsonLdLines, ::addUniqueLine)
+            }
+        }
+        if (jsonLdLines.isNotEmpty()) {
+            sections += "[構造化データ]\n" + jsonLdLines.take(60).joinToString("\n")
+        }
+
+        // Strip scripts/styles/navigation/comments before DOM-like table/dl/li parsing
+        val cleanedHtml = HTML_COMMENT_REGEX.replace(NOISE_BLOCK_REGEX.replace(html, " "), " ")
+
+        // 2. HTML <table> key-value specification rows
+        val tableLines = mutableListOf<String>()
+        TABLE_ROW_REGEX.findAll(cleanedHtml).forEach { rowMatch ->
+            val cells = TABLE_CELL_REGEX.findAll(rowMatch.groupValues[1])
+                .map { stripTagsAndUnescape(it.groupValues[1]) }
+                .filter { it.isNotBlank() }
+                .toList()
+            if (cells.size >= 2) {
+                val key = cells[0].take(60)
+                val value = cells.drop(1).joinToString(" / ").take(240)
+                if (key.isNotBlank() && value.isNotBlank()) {
+                    addUniqueLine(tableLines, "$key: $value")
+                }
+            }
+        }
+        if (tableLines.isNotEmpty()) {
+            sections += "[仕様表]\n" + tableLines.take(120).joinToString("\n")
+        }
+
+        // 3. HTML <dl> (<dt>/<dd>) definition lists
+        val dlLines = mutableListOf<String>()
+        DL_BLOCK_REGEX.findAll(cleanedHtml).forEach { dlMatch ->
+            var currentKey = ""
+            DT_DD_REGEX.findAll(dlMatch.groupValues[1]).forEach { item ->
+                val tag = item.groupValues[1].lowercase(Locale.US)
+                val text = stripTagsAndUnescape(item.groupValues[2])
+                if (tag == "dt") {
+                    currentKey = text.take(60)
+                } else if (tag == "dd" && text.isNotBlank()) {
+                    if (currentKey.isNotBlank()) {
+                        addUniqueLine(dlLines, "$currentKey: ${text.take(240)}")
+                    } else {
+                        addUniqueLine(dlLines, text.take(240))
+                    }
+                }
+            }
+        }
+        if (dlLines.isNotEmpty()) {
+            sections += "[スペック一覧]\n" + dlLines.take(80).joinToString("\n")
+        }
+
+        // 4. Informative <li> spec items
+        val liLines = mutableListOf<String>()
+        LI_TAG_REGEX.findAll(cleanedHtml).forEach { liMatch ->
+            val text = stripTagsAndUnescape(liMatch.groupValues[1])
+            if (text.length in 6..220 &&
+                (text.contains(":") || text.contains("：") || text.contains("GB") ||
+                    text.contains("mAh") || text.contains("Hz") || text.contains("mm") ||
+                    text.contains("g") || text.contains("インチ") || text.contains("型") ||
+                    text.contains("対応") || text.contains("Bluetooth") || text.contains("CPU") ||
+                    text.contains("GPU") || text.contains("OLED") || text.contains("IP"))
+            ) {
+                addUniqueLine(liLines, "- $text")
+            }
+        }
+        if (liLines.isNotEmpty()) {
+            sections += "[主な特徴・箇条書き]\n" + liLines.take(50).joinToString("\n")
+        }
+
+        // 5. Fallback cleaned body excerpt if structured sections are sparse
+        val currentJoined = sections.joinToString("\n\n")
+        if (currentJoined.length < 1_500) {
+            val bodyPlain = stripTagsAndUnescape(cleanedHtml)
+            if (bodyPlain.length >= 20) {
+                val remaining = (maxChars - currentJoined.length - 24).coerceAtLeast(0)
+                if (remaining > 80) {
+                    sections += "[ページ本文抜粋]\n" + bodyPlain.take(remaining)
+                }
+            }
+        }
+
+        return sections.joinToString("\n\n").trim().take(maxChars)
+    }
+
+    private fun extractJsonLdProductLines(
+        rawJson: String,
+        out: MutableList<String>,
+        addLine: (MutableList<String>, String) -> Unit,
+    ) {
+        runCatching {
+            val trimmed = rawJson.trim()
+            val roots = mutableListOf<org.json.JSONObject>()
+            if (trimmed.startsWith("[")) {
+                val arr = org.json.JSONArray(trimmed)
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let { roots += it }
+                }
+            } else if (trimmed.startsWith("{")) {
+                val obj = org.json.JSONObject(trimmed)
+                val graph = obj.optJSONArray("@graph")
+                if (graph != null) {
+                    for (i in 0 until graph.length()) {
+                        graph.optJSONObject(i)?.let { roots += it }
+                    }
+                } else {
+                    roots += obj
+                }
+            }
+            for (obj in roots) {
+                val typeStr = obj.opt("@type")?.toString().orEmpty()
+                if (!typeStr.contains("Product", ignoreCase = true) && !obj.has("additionalProperty")) continue
+                obj.optString("name").trim().takeIf { it.isNotBlank() }?.let { addLine(out, "製品名: $it") }
+                val brand = obj.opt("brand")
+                val brandName = when (brand) {
+                    is org.json.JSONObject -> brand.optString("name").trim()
+                    is String -> brand.trim()
+                    else -> ""
+                }
+                if (brandName.isNotBlank()) addLine(out, "メーカー: $brandName")
+                obj.optString("sku").trim().takeIf { it.isNotBlank() }?.let { addLine(out, "型番/SKU: $it") }
+                obj.optString("mpn").trim().takeIf { it.isNotBlank() }?.let { addLine(out, "MPN: $it") }
+                obj.optString("color").trim().takeIf { it.isNotBlank() }?.let { addLine(out, "カラー: $it") }
+                obj.optString("description").trim().takeIf { it.isNotBlank() }?.let {
+                    addLine(out, "説明: ${unescapeHtml(it).take(260)}")
+                }
+                val offers = obj.opt("offers")
+                val offerObj = when (offers) {
+                    is org.json.JSONObject -> offers
+                    is org.json.JSONArray -> offers.optJSONObject(0)
+                    else -> null
+                }
+                val price = offerObj?.opt("price")?.toString()?.trim().orEmpty()
+                val currency = offerObj?.optString("priceCurrency")?.trim().orEmpty()
+                if (price.isNotBlank()) {
+                    addLine(out, "参考価格: $price ${currency.ifBlank { "JPY" }}".trim())
+                }
+                val props = obj.optJSONArray("additionalProperty")
+                if (props != null) {
+                    for (i in 0 until props.length()) {
+                        val prop = props.optJSONObject(i) ?: continue
+                        val k = prop.optString("name").trim()
+                        val v = prop.opt("value")?.toString()?.trim().orEmpty()
+                        if (k.isNotBlank() && v.isNotBlank()) {
+                            addLine(out, "$k: $v")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stripTagsAndUnescape(htmlFragment: String): String {
+        val noTags = HTML_TAG_REGEX.replace(htmlFragment, " ")
+        return unescapeHtml(noTags).replace(Regex("""\s+"""), " ").trim()
     }
 
     private fun stripUrls(input: String): String =
         URL_REGEX.replace(input, " ")
 
-    private fun readBoundedText(input: java.io.InputStream, maxBytes: Int): String {
+    private fun readBoundedBytes(input: java.io.InputStream, maxBytes: Int): ByteArray {
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(4096)
         var total = 0
@@ -491,11 +723,12 @@ object ShareReceiveHelper {
             out.write(buffer, 0, read)
             total += read
         }
-        return out.toByteArray().toString(Charsets.UTF_8)
+        return out.toByteArray()
     }
 
-    private fun unescapeHtml(text: String): String {
-        return text
+    internal fun unescapeHtml(text: String): String {
+        if (text.isEmpty() || !text.contains('&')) return text
+        var out = text
             .replace("&amp;", "&")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
@@ -503,5 +736,14 @@ object ShareReceiveHelper {
             .replace("&#39;", "'")
             .replace("&apos;", "'")
             .replace("&nbsp;", " ")
+        out = DEC_ENTITY_REGEX.replace(out) { m ->
+            val cp = m.groupValues[1].toIntOrNull()
+            if (cp != null && Character.isValidCodePoint(cp)) String(Character.toChars(cp)) else m.value
+        }
+        out = HEX_ENTITY_REGEX.replace(out) { m ->
+            val cp = m.groupValues[1].toIntOrNull(16)
+            if (cp != null && Character.isValidCodePoint(cp)) String(Character.toChars(cp)) else m.value
+        }
+        return out
     }
 }

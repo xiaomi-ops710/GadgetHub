@@ -3,6 +3,7 @@ package com.amiami.gadgethub.bluetooth
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.PendingIntent
+import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.companion.AssociationInfo
@@ -31,10 +32,17 @@ import com.amiami.gadgethub.util.AppDeepLinks
 import kotlinx.coroutines.flow.first
 import java.util.Locale
 
+enum class BondedBluetoothDeviceKind {
+    EARPHONES,
+    WATCH,
+    OTHER,
+}
+
 data class BondedBluetoothDeviceInfo(
     val name: String,
     val macAddress: String,
     val isCurrentlyConnected: Boolean = false,
+    val kind: BondedBluetoothDeviceKind = BondedBluetoothDeviceKind.OTHER,
 )
 
 /**
@@ -77,12 +85,69 @@ object CompanionBluetoothManager {
             )
             if (mac.isBlank()) return@mapNotNull null
             val name = runCatching { device.name }.getOrNull()?.trim().orEmpty().ifBlank { mac }
+            val btClass = runCatching { device.bluetoothClass }.getOrNull()
+            val kind = classifyDeviceKind(
+                majorDeviceClass = btClass?.majorDeviceClass,
+                deviceClass = btClass?.deviceClass,
+                name = name,
+            )
             BondedBluetoothDeviceInfo(
                 name = name,
                 macAddress = mac,
-                isCurrentlyConnected = false,
+                isCurrentlyConnected = isDeviceCurrentlyConnected(device),
+                kind = kind,
             )
-        }.sortedBy { it.name.lowercase(Locale.ROOT) }
+        }.sortedWith(
+            compareByDescending<BondedBluetoothDeviceInfo> { it.isCurrentlyConnected }
+                .thenBy { it.name.lowercase(Locale.ROOT) },
+        )
+    }
+
+    fun classifyDeviceKind(
+        majorDeviceClass: Int?,
+        deviceClass: Int?,
+        name: String,
+    ): BondedBluetoothDeviceKind {
+        val lower = name.lowercase(Locale.ROOT)
+        if (majorDeviceClass == BluetoothClass.Device.Major.WEARABLE ||
+            deviceClass == BluetoothClass.Device.WEARABLE_WRIST_WATCH ||
+            lower.contains("watch") ||
+            lower.contains("band") ||
+            lower.contains("garmin") ||
+            lower.contains("fitbit") ||
+            lower.contains("amazfit") ||
+            lower.contains("ウォッチ") ||
+            lower.contains("バンド")
+        ) {
+            return BondedBluetoothDeviceKind.WATCH
+        }
+        if (majorDeviceClass == BluetoothClass.Device.Major.AUDIO_VIDEO ||
+            deviceClass == BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES ||
+            deviceClass == BluetoothClass.Device.AUDIO_VIDEO_WEARABLE_HEADSET ||
+            deviceClass == BluetoothClass.Device.AUDIO_VIDEO_HANDSFREE ||
+            lower.contains("airpods") ||
+            lower.contains("buds") ||
+            lower.contains("ear") ||
+            lower.contains("wf-") ||
+            lower.contains("wh-") ||
+            lower.contains("headphone") ||
+            lower.contains("pod") ||
+            lower.contains("soundcore") ||
+            lower.contains("bose") ||
+            lower.contains("sennheiser") ||
+            lower.contains("イヤホン") ||
+            lower.contains("ヘッドホン")
+        ) {
+            return BondedBluetoothDeviceKind.EARPHONES
+        }
+        return BondedBluetoothDeviceKind.OTHER
+    }
+
+    private fun isDeviceCurrentlyConnected(device: BluetoothDevice): Boolean {
+        return runCatching {
+            val method = device.javaClass.getMethod("isConnected")
+            (method.invoke(device) as? Boolean) == true
+        }.getOrDefault(false)
     }
 
     /**
@@ -278,7 +343,7 @@ object CompanionBluetoothManager {
 
         val device = db.deviceDao().getAllDevicesOnce().firstOrNull { it.id == updated.deviceId } ?: return
         val settings = AppPreferencesRepository(context).settingsFlow.first()
-        if (settings.notifyDeviceConnection) {
+        if (settings.effectiveNotifyDeviceConnection) {
             postOrUpdateConnectionNotification(
                 context = context,
                 deviceId = device.id,
@@ -344,7 +409,7 @@ object CompanionBluetoothManager {
 
         val device = db.deviceDao().getAllDevicesOnce().firstOrNull { it.id == result.updated.deviceId } ?: return
         val settings = AppPreferencesRepository(context).settingsFlow.first()
-        if (!settings.notifyDeviceConnection) return
+        if (!settings.effectiveNotifyDeviceConnection) return
 
         // Update the existing connection notification in-place quietly when connected
         if (result.updated.isConnected) {
@@ -357,7 +422,7 @@ object CompanionBluetoothManager {
         }
 
         // Fire low-battery alert once per charge cycle if enabled & <= 20%
-        if (settings.notifyLowBatteryAlert && result.shouldTriggerLowBatteryAlert) {
+        if (settings.effectiveNotifyLowBatteryAlert && result.shouldTriggerLowBatteryAlert) {
             val pct = result.updated.validBatteryPercent ?: return
             postLowBatteryNotification(
                 context = context,

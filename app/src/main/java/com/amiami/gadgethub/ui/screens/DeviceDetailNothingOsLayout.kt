@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amiami.gadgethub.data.DeviceCategory
 import com.amiami.gadgethub.data.DeviceOwnershipStatus
-import com.amiami.gadgethub.ui.components.CompanionStatusPill
+import com.amiami.gadgethub.ui.components.CompanionLinkStatusRow
 import com.amiami.gadgethub.ui.components.DetailCircleEditButton
 import com.amiami.gadgethub.ui.components.DeviceArtwork
 import com.amiami.gadgethub.ui.components.ExpressiveTopBarIconButton
@@ -605,35 +605,16 @@ internal fun DeviceDetailNothingOsLayout(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.Bluetooth,
-                                    contentDescription = null,
-                                    tint = palette.iconTint,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                val link = state.companionLink
-                                if (link != null) {
-                                    CompanionStatusPill(
-                                        link = link,
-                                        showConnectionCount = true,
-                                    )
-                                } else {
-                                    Text(
-                                        text = "Bluetooth 機器を紐づける",
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontWeight = FontWeight.Medium,
-                                        ),
-                                        color = palette.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
+                            CompanionLinkStatusRow(
+                                link = state.companionLink,
+                                textColor = palette.textPrimary,
+                                secondaryColor = palette.textSecondary,
+                                accentColor = palette.iconTint,
+                                showConnectionCount = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 10.dp),
+                            )
                             Text(
                                 text = if (state.companionLink != null) "変更" else "設定",
                                 style = MaterialTheme.typography.labelMedium,
